@@ -718,6 +718,19 @@ power-off; Settings > System > Restore defaults asks first, then writes the boot
 neither an update over USB or BLE nor a first install by probe resets them. Record format and write rules:
 [internals.md](internals.md#settings-storage).
 
+## Keep a copy of the calibration
+
+Owon's factory calibration exists only in the scope itself. FreeHDS reads it and never writes it, and shows it as a file, so a copy takes a minute:
+
+1. Connect the scope to a computer over USB. A drive named `FREEHDS` appears.
+2. Copy `CAL.BIN` from it to a safe place, and add the scope's serial number to the copy's name: it fits this one scope alone.
+
+The file is 12 KB: the serial number, the model, the stock version and the calibration. It is no full backup: Owon's firmware and bootloader are not in it, only in the
+[backup by probe](hardware/README.md) taken before the first install. No tool of ours writes `CAL.BIN` back; the copy is there in case the original is ever damaged.
+
+FreeHDS's own trims from [Self calibration](#self-calibration) are not in it. They are kept with the settings, in another memory chip, and are corrections on top of Owon's values,
+not a replacement. Lost, they are made again by running Self calibration.
+
 ## Reference waveforms
 
 Settings > Reference keeps up to four traces, R1-R4, to compare a live signal against. Pick the **Source** (CH1 or CH2) and

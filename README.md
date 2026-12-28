@@ -21,7 +21,7 @@ refuses to install on them ([docs/models.md](docs/models.md)). Open checks: [doc
 > Owon's packages for the other models to their updater ([docs/models.md](docs/models.md)), so the only way back
 > is the full flash backup you take over SWD before the first install (a debug probe and the case open; see
 > [Install, update, restore](#install-update-restore)). FreeHDS never writes Owon's bootloader or the unit's
-> per-unit record (serial, calibration).
+> per-unit record (serial, calibration); [keep a copy of it](docs/user-guide.md#keep-a-copy-of-the-calibration) too.
 
 | | |
 |---|---|
