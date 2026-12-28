@@ -107,7 +107,7 @@ no screen's pattern repeats those.
   while stopped waits for Run.
 - Cursors (Analyze > Cursors): two time cursors and two voltage cursors in pink over the grid; the selected line(s)
   solid, the others dotted, tagged `T1`/`T2` and `V1`/`V2`. Above the measurements (`Cur`) stand T1, dT and 1/dT
-  (T2 in T1's place while the arrows move T2; both count from the trigger, before it negative; `----` while rolling), and below them V1, V2 and dV for the Measure menu's source channel. With the cursors on and more than the screen can hold (a decode strip
+  (T2 in T1's place while the arrows move T2; both count from the trigger, before it negative; `----` while rolling), and below them V1, V2 and dV for the Measure menu's source channel, all to three digits (a line's step is 1/25 of a division). With the cursors on and more than the screen can hold (a decode strip
   or a toast beside several measurements), the measurement strip is left out until there is room.
 - Rise and fall time (Measure menu, `:MEASure:CHANnel<n>:RTIMe?`/`FTIMe?`): 10-90 % (with FreeHDS's own FPGA design of maximum to minimum, overshoot included), within +0.3 to +1.3 % of ramps with
   known slopes from 2 us to 10 ms/div; `?` when the edges are faster than a sample (a square at 1 ms/div).

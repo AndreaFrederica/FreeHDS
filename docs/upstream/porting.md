@@ -91,7 +91,7 @@ only in the parts that leave the decision standing.
 | 2026-12-28 | OpenOSC's dBm reference list (4 to 600 Ω, Custom; `DBMREF`, `DBMCUSTOM`) is not taken: Off, 50, 600 Ω stay | Owner, PR #14: they cover the common cases |
 | 2026-12-28 | No platinum RTD temperature and no temperature offset (`SYST:DMM:TEMP:*`) | Owner, PR #14: the temperature function was removed 2026-12-01 |
 | 2026-12-28 | Trigger holdoff stays 0 to 1 s; OpenOSC's 10 s is not taken | Owner, PR #14: a longer one changes the settings record, for no known need |
-| 2026-12-28 | Taken from OpenOSC a84db4ca: the time cursors' times from the trigger, in the cursor strip's free place, so one at a time: the line the arrows move | Owner, PR #14: if it fits the strip; all four times don't fit on its row |
+| 2026-12-28 | Taken from OpenOSC a84db4ca: the time cursors' times from the trigger, in the cursor strip's free place, so one at a time: the line the arrows move | Owner, PR #14: if it fits the strip; all four times don't fit on its row, even at three digits, which all cursor values have now |
 
 ## The OpenOSC Panel (Fyfar/openosc-panel)
 

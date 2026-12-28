@@ -347,19 +347,20 @@ static void strip(int *bottom, const char *tag, uint8_t tag_bg, const ui_meas_t 
 }
 
 // The cursors' readout, always two rows: the time from the trigger of the time line the arrows move (T1 but for T2: all
-// four times don't fit), dT = T2 - T1, 1/dT; under them V1 and V2 from the channel's 0 V and dV = V2 - V1, in its colour
+// four times don't fit), dT = T2 - T1, 1/dT; under them V1 and V2 from the channel's 0 V and dV = V2 - V1, in its
+// colour. Three digits (owner, 2026-12-28): a cursor's step is 1/300 of the screen
 #define CUR_COL_W 83  // the widest V and a gap; the last column has the rest, for the widest 1/dT
 static void cursor_strip(const ui_scope_view_t *v, int *bottom) {
     char t[6][20];
     int k = v->cur_axis == 0 && v->cur_sel == 1 ? 1 : 0, pos = v->ch[v->cur_ch == 2 ? 1 : 0].pos;
     float dt = (float)(v->cur_x[1] - v->cur_x[0]) * v->cur_s_per_col, vpc = v->cur_v_per_count;
     float v1 = (float)(v->cur_y[0] - pos) * vpc, v2 = (float)(v->cur_y[1] - pos) * vpc;
-    ui_fmt_si(t[0], (float)(v->cur_x[k] - UI_CURSOR_COLS / 2 - v->cur_trig_x) * v->cur_s_per_col, "s");
-    ui_fmt_si(t[1], dt, "s");
-    const char *inv = dt != 0 ? ui_fmt_si(t[2], 1.0f / (dt < 0 ? -dt : dt), "Hz") : "----";
-    ui_fmt_si(t[3], v1, "V");
-    ui_fmt_si(t[4], v2, "V");
-    ui_fmt_si(t[5], v2 - v1, "V");
+    ui_fmt_si3(t[0], (float)(v->cur_x[k] - UI_CURSOR_COLS / 2 - v->cur_trig_x) * v->cur_s_per_col, "s");
+    ui_fmt_si3(t[1], dt, "s");
+    const char *inv = dt != 0 ? ui_fmt_si3(t[2], 1.0f / (dt < 0 ? -dt : dt), "Hz") : "----";
+    ui_fmt_si3(t[3], v1, "V");
+    ui_fmt_si3(t[4], v2, "V");
+    ui_fmt_si3(t[5], v2 - v1, "V");
     uint8_t c = ui_channel_colour(v->cur_ch);
     // Rolling there is no trigger to count from
     const ui_meas_t m[6] = {{k ? "T2" : "T1", v->trig_hidden ? "----" : t[0], 0}, {"dT", t[1], 0}, {"1/dT", inv, 0},
