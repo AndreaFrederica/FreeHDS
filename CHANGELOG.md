@@ -20,7 +20,8 @@ History was squashed on 2026-11-30 and again on 2026-12-01 (the old commits: tag
 - **For hosts: `CHAN<n>:UNIT`**, OpenOSC's probe type: `VOLT` here (`AMP` is `-241`), and `ACQ:SETT?` ends with the two channels' ([scpi.md](docs/scpi.md)).
 - **For hosts: `TRIG:HOLD` is OpenOSC's command too now**; ours is unchanged, 0 to 1 s where OpenOSC takes 100 µs to 10 s ([scpi.md](docs/scpi.md#scope)).
 - **The browser flasher and the SWD tools say when a scope's MCU is read-protected**, and stop before anything is written: it can't be backed up, so FreeHDS can't be installed. Such a scope could be
-  taken for one in an unfinished write, with the advice to install or restore. Not yet seen on a scope.
+  taken for one in an unfinished write, with the advice to install or restore. Owon's V3.3.3 to V5.7.1 switch that
+  protection on by themselves ([models.md](docs/models.md#stock-firmware-that-read-protects-the-mcu)). Not yet seen on a scope.
 
 ## 0.26.0 (2026-12-25)
 

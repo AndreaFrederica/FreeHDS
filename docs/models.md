@@ -86,7 +86,24 @@ First install (the backup comes first; the probe's interface as in [install-reco
   the HDS25), sine 10 MHz on the HDS25 and 25 on the others, square 2 and 5 MHz.
 - Firmware V3.3.3 to V6.1.0 writes and reads the same registers at boot as V8.8.2, with one first value different (`29`:
   0, not 5), but has other FPGA images: FreeHDS never writes the FPGA flash, so these units are likely candidates too.
-  V1.7.0 lacks 13 of the registers.
+  V1.7.0 lacks 13 of the registers. **But V3.3.3 to V5.7.1 lock the MCU:** next section.
+
+## Stock firmware that read-protects the MCU
+
+Read from the packages' code, 2026-12-28; *not yet seen on a unit*. `main` calls the routine behind `:SECurity ON` once at every start, with no condition (V3.3.3: `08036E5A`, routine `080146F0`), and it
+writes `0xFF` to the option byte SPC. From the next power-on the MCU is read-protected.
+
+| Packages here | Protection on at every start |
+|---|---|
+| HDS242, 242S, 272, 272S: V3.3.3, V4.6.1, V4.6.2, V5.6.2, V5.6.3, V5.7.1; HDS2102 and 2102S `_1`: V1.4.1, V1.5.1 | **yes** |
+| V1.7.0; V6.1.0; HDS272S V7.1.1; HDS2102 and 2102S `_LS`: V2.0.4; HDS2102S `_LS`: V4.7.1 | no, only by `:SECurity` |
+
+- **Such a scope can't be backed up over SWD, so FreeHDS can't be installed on it.** Under protection a debugger's flash read ends in a bus error (User Manual Rev3.5, 2.3.11).
+- **Taking the protection off mass-erases the main flash**, the only copy of the calibration with it. Stock's `:SECurity OFF` does just that.
+- An update to V6.1.0 or later *likely* leaves the protection on: that firmware doesn't set it, and clearing it would erase the MCU. The version on the About page is therefore no proof; the web flasher and
+  the SWD tools read `FMC_OBSTAT` (`0x4002201C`, bit 1 set: protected).
+- With a probe attached such a scope *likely* freezes, or doesn't switch on: in debug mode the flash is closed to the core too, and it is stock's program that holds the power (PA1).
+- These versions don't use the SWD pins: PA13 and PA14 are never configured, and nothing writes the pin remap (`AFIO_PCF0`) or looks for a debugger (V3.3.3's code).
 
 The front end differs: the HDS25S is -3 dB at 30-34 MHz (the owner's bench notes, `hds25s/results/generator.md`), while an HDS242
 owner measured a rise time of 5 ns or less (70 MHz). The parts are under the shield; firmware can't tell.

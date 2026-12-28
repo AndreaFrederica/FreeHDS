@@ -215,7 +215,7 @@ lists give the arguments. Bold rows are **not documented** in the owner's bench 
 | **`:AUToseton`** | S | autoset |
 | **`:Selfcorrec`**, **`:AUTocalibration`** | S | self-calibration: **rewrites calibration data** |
 | **`:SHUTdown:TIMe`** | S Q | auto power-off time |
-| **`:SECurity OFF\|ON`** | S | **Writes the option bytes. ON sets SPC to 0xFF (read protection: SWD loses flash access); clearing it later mass-erases the flash.** Never send |
+| **`:SECurity OFF\|ON`** | S | **Writes the option bytes. ON sets SPC to 0xFF (read protection: SWD loses flash access); clearing it later mass-erases the flash.** Never send. V3.3.3 to V5.7.1 do ON by themselves at every start ([models.md](../models.md#stock-firmware-that-read-protects-the-mcu)) |
 | **`:DISPlay:BRIGhtness\|BACKlighttime\|MENutime`** | S Q | |
 | `:DMM`, `:DMM:CONFigure`, `:CONFigure:VOLTage\|CURRent`, `:REL`, `:RANGe`, `:AUTo`, `:MEAS?` | S Q | documented |
 | **`:DMM:HOLD`** | S Q | reading hold |
