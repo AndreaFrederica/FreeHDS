@@ -46,6 +46,7 @@ class FakeGd32 {
   wip = 0; // status reads the data flash stays busy for
   flipAt = -1; // the data flash transaction in which one bit reads wrong
   hang = false; calls = 0;
+  spc = false; // read protection: a debugger's flash read faults
 
   constructor() {
     this.chips.fpgaflash.set([0xcc, 0x55, 0xaa, 0x33, 0xf0, 0, 0, 6, 0, 1, 0x4c, 0x35], 0x20);
@@ -103,11 +104,13 @@ class FakeGd32 {
   }
 
   read32(a: number): number {
+    if (this.spc && a >= FLASH && a < FLASH + FLASH_SIZE) throw new Error('flash read on a read-protected MCU');
     if (a >= FLASH && a < FLASH + FLASH_SIZE) return get32(this.flash, a - FLASH);
     if (a >= 0x1ffff7e8 && a < 0x1ffff7f4) return UID[(a - 0x1ffff7e8) / 4];
     if (a >= 0x20000000 && a < 0x20010000) return get32(this.ram, a - 0x20000000);
     if (a >= 0x1ffff800 && a < 0x1ffff810) return 0x00ff5aa5 + a;
     switch (a) {
+      case 0x4002201c: return this.spc ? 0x03fffffe : 0x03fffffc;
       case 0x4002101c: return this.apb1;
       case 0x40010c04: return this.ctl1B;
       case 0x1ffff7e0: return 0xffff0200;
@@ -516,6 +519,17 @@ const before = t.flash.slice();
     assert.equal(await contact((await session(u)).sw, quiet), 'halted', what); check();
     assert.ok(u.halted && !u.events.includes('run') && u.feeds === 1 && u.dbgmcu & 0x100, what); check();
   }
+}
+
+// --- a read-protected MCU: refused by name before any flash read, running or halted (wherever its PC is); only the watchdog touched
+for (const [halted, pc] of [[false, 0x08003456], [true, 0x08003456], [true, 0xfffffffe]] as const) {
+  const u = new FakeGd32();
+  u.spc = true;
+  u.halted = u.cHalt = u.debugen = halted;
+  u.pc = pc;
+  const said: string[] = [];
+  await assert.rejects(contact((await session(u)).sw, { ...quiet, log: (s) => said.push(s) }), /read-protected.*Nothing was written/); check();
+  assert.deepEqual([said, u.events, u.halted], [[], ['fwdgt-hold'], halted]); check();
 }
 
 // --- backup: the whole flash, read twice, the sidecar's fields; nothing written, nothing halted

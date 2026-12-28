@@ -115,7 +115,7 @@ FMC = 0x40022000  # KEY0 +0x04, STAT0 +0x0C, CTL0 +0x10, ADDR0 +0x14
 PATTERN = [0x1234, 0x5678, 0x9ABC, 0xDEF0, 0x0F0F, 0xA55A, 0x0000, 0xFFFE]
 
 GUARD = (HERE / "swd_guard.tcl").read_text()  # rd32, feed, contact, right_chip, reading, let_go
-WRONG_CHIP = r"refused: this MCU has \d+ KB of flash"  # right_chip's message, not the script's own text
+WRONG_CHIP = r"refused: this MCU (has \d+ KB of flash|is read-protected \(FMC_OBSTAT 0x)"  # right_chip's messages, not the script's own text
 
 
 def connect(speed: int, target: str = "", more: str = "", any_chip: bool = False, board: Board | None = None) -> str:
@@ -223,7 +223,13 @@ def openocd(interface: str, script: str) -> subprocess.CompletedProcess:
 
 def not_wrong_chip(said: str) -> None:
     """Ends the tool where right_chip refused."""
-    if re.search(WRONG_CHIP, said):
+    why = re.search(WRONG_CHIP, said)
+    if why and "read-protected" in why[0]:
+        print("refused: this MCU is read-protected: its flash can't be read, so it can't be backed up and FreeHDS can't be installed; "
+              "nothing was written.\nDon't let any tool unlock it or remove the protection: that erases the whole MCU, with the only "
+              "copy of the scope's calibration.")
+        raise SystemExit(2)
+    if why:
         print("refused: the MCU is not the one this file or command is for (docs/models.md, The 1 MB boards); "
               "nothing was written")
         raise SystemExit(2)

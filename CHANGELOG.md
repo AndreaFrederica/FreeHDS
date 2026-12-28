@@ -19,6 +19,8 @@ History was squashed on 2026-11-30 and again on 2026-12-01 (the old commits: tag
 - **Cursors: the time of T1 or T2 from the trigger** stands beside dT, after OpenOSC's a84db4ca: T2's while the arrows move T2, else T1's. The cursors' values have three digits, not four (a line's step is 1/25 of a division), and always two rows.
 - **For hosts: `CHAN<n>:UNIT`**, OpenOSC's probe type: `VOLT` here (`AMP` is `-241`), and `ACQ:SETT?` ends with the two channels' ([scpi.md](docs/scpi.md)).
 - **For hosts: `TRIG:HOLD` is OpenOSC's command too now**; ours is unchanged, 0 to 1 s where OpenOSC takes 100 µs to 10 s ([scpi.md](docs/scpi.md#scope)).
+- **The browser flasher and the SWD tools say when a scope's MCU is read-protected**, and stop before anything is written: it can't be backed up, so FreeHDS can't be installed. Such a scope could be
+  taken for one in an unfinished write, with the advice to install or restore. Not yet seen on a scope.
 
 ## 0.26.0 (2026-12-25)
 

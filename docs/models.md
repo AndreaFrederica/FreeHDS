@@ -64,7 +64,7 @@ emulator and the hardware:
 - On slow timebases a deep read under stock's image waits about a record's length (0.8 s at 50 ms/div; from 100 ms/div it gives up after 1 s), so the decoder
   leaves at least twice that free between its reads there (`scope_ui.c` `decode_gap`).
 - **The model string is the same**, `HDS242S_1`, so it can't tell the boards apart. The command-line tools go by the file (an install image or a stage 0 by where it is linked, a dump by its
-  size) and by the MCU: device ID and flash size must both be the board's, or every session but `resume`'s ends before anything is halted or written (`swd_guard.tcl` `right_chip`).
+  size) and by the MCU: device ID and flash size must both be the board's, or every session but `resume`'s ends before anything is halted or written (`swd_guard.tcl` `right_chip`, which refuses a read-protected MCU too).
 - The browser flasher updates a 1 MB scope over USB; its install by probe still refuses one (`identify`). Its page carries the release's files for the 512 KB boards' install only.
 
 First install (the backup comes first; the probe's interface as in [install-recovery.md](install-recovery.md)), then updates as on every scope:

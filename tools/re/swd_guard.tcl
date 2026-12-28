@@ -1,8 +1,8 @@
 # What every OpenOCD session with this scope starts and ends with; mcuflash.py, backup.py, spiflash.py and meterlink.py
 # put it before `init`, the commands in docs/hardware/README.md load it with -f. flasher/src/swd/gd32.ts keeps the same rules.
 #   contact          right after init, before any halt
-#   right_chip       then, inside reading: tells the board by its MCU, and refuses any other, before anything is halted or
-#                    written (left out by the commands in docs/hardware/README.md: they only read)
+#   right_chip       then, inside reading: tells the board by its MCU, and refuses any other and a read-protected one, before
+#                    anything is halted or written (left out by the commands in docs/hardware/README.md: they only read)
 #   reading {...}    read-only commands; a failure lets the core go before it ends the session
 #   let_go           at the end of a read-only session
 set found_halted 0
@@ -48,13 +48,16 @@ proc right_chip {} {
   if {$board == 0} { set other_chip 1; error "refused: $said, on no board FreeHDS runs on" }
   board_is $board
   if {$board_want != 0 && $board != $board_want} { error "refused: $said, but this is for the board with $board_want KB" }
+  # FMC_OBSTAT's SPC: a debugger can't read the flash, and taking the protection off wipes all of it
+  if {[catch {rd32 0x4002201C} ob]} { set ob [rd32 0x4002201C] }
+  if {$ob & 2} { set other_chip 1; error "refused: this MCU is read-protected (FMC_OBSTAT [format 0x%08x $ob])" }
 }
 
 # A core that ran at contact may run on. One found halted may not in an unfinished write (the bootloader's entry with
 # interrupts masked), in a tool's code in RAM, or without an app: the bootloader would then drop the power hold (PA1)
 proc may_run {} {
   global found_halted other_chip board_known board_app board_end
-  if {!$found_halted || $other_chip} { return 1 }  ;# nothing of ours was ever on another board
+  if {!$found_halted || $other_chip} { return 1 }  ;# nothing of ours was ever on another board, or on a read-protected one
   if {!$board_known} { catch { set is [chip_id]; set b [chip_board [lindex $is 0] [lindex $is 1]]; if {$b != 0} { board_is $b } } }
   set pc [core_reg 15]
   if {$pc < 0x08000000 || $pc >= $board_end} { return 0 }

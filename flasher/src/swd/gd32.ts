@@ -39,8 +39,9 @@ const PARAM = 0x0807d000, REC_VERSION = 0x0807d814, REC_MODEL = 0x0807d83c, REC_
 // The boards FreeHDS runs on, by the model string in the unit's record: as tools/re/mcuflash.py and src/model.c
 export const MODEL_RE = "^HDS2(-25-2|-25|42|52|72)S?_1$";
 const RCU_APB2EN = 0x40021018, GPIOA_CTL0 = 0x40010800, GPIOA_BOP = 0x40010810, FWDGT_CTL = 0x40003000;
-const FMC_KEY0 = 0x40022004, FMC_STAT0 = 0x4002200c, FMC_CTL0 = 0x40022010, FMC_ADDR0 = 0x40022014;
+const FMC_KEY0 = 0x40022004, FMC_STAT0 = 0x4002200c, FMC_CTL0 = 0x40022010, FMC_ADDR0 = 0x40022014, FMC_OBSTAT = 0x4002201c;
 const KEY1 = 0x45670123, KEY2 = 0xcdef89ab;
+const SPC = 0x2; // OBSTAT: read protection on
 const PG = 0x1, PER = 0x2, START = 0x40, LOCK = 0x80, BUSY = 0x1, ERRORS = 0x14, CLEAR = 0x34;
 const ERASE_MS = 800; // per page
 const ERASE_GROUP = 16; // pages between watchdog feeds, as mcuflash
@@ -190,9 +191,18 @@ async function inSpiRead(sw: Swd) {
   return (ours(DATA_FLASH) || ours(FPGA_FLASH)) && (await sw.read32(STAGE0_BASE)) !== 0xffffffff;
 }
 
+// Every flash read then ends in a FAULT, and taking the protection off erases the whole MCU: nothing here may go on
+async function refuseProtected(sw: Swd) {
+  if ((await sw.read32(FMC_OBSTAT)) & SPC)
+    throw new Refused("this MCU is read-protected: its flash can't be read, so it can't be backed up and FreeHDS can't be installed. Nothing was written. "
+      + "Don't let any tool unlock it or remove the protection: that erases the whole MCU, with the only copy of the scope's calibration. "
+      + 'Unplug the probe, then switch the scope off and on; if it stays frozen, unplug its USB cable and disconnect the battery briefly');
+}
+
 // Right after connecting. A probe may stop the core by itself (yapicoprobe, 2026-12-19): it is started again where safe
 export async function contact(sw: Swd, r: Report): Promise<'running' | 'resumed' | 'halted'> {
   await holdWatchdog(sw);
+  await refuseProtected(sw); // before any look at the flash
   if (!(await sw.halted())) return 'running';
   if (await inSpiRead(sw)) {
     await holdPower(sw);
