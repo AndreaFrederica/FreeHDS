@@ -86,6 +86,11 @@ only in the parts that leave the decision standing.
 | 2026-12-25 | The serial triggers are `TRIG:MODE UART` and `I2C` with `TRIG:UART:*` and `TRIG:I2C:*`, as `DEC:UART` and `DEC:I2C`; Keysight's `SBUS1` (0.24.0, 0.25.0) is gone, no alias kept | Owner: there is one bus only, and SBUS is a radio-control protocol's name in the panel |
 | 2026-12-26 | Min/Avg/Max in one font at the same places in every meter function | Owner: the row shrank in mA against A |
 | 2026-12-26 | The meter's current clamp (OpenOSC 9fe22c87): FreeHDS has had one since 0.22.0, which the 2026-12-26 review missed. Its `CLAMP` values and replies in amperes are OpenOSC's now; ours stay: any factor (`4` Custom, `CLAMPFACTOR`), our menu, and off at power-on | Owner, PR #13: one command set. Volts must not read as amperes after a power-off |
+| 2026-12-28 | The panel's decoder log to pcapng (panel 0.58.0) is hidden in the fork when it takes 0.58 (on 0.56.0 it has none); `DEC:RES?` and `DEC:DATA?` keep their forms, `SYST:PERF?` stays `NAN` | Owner, PR #14: the log needs both replies in OpenOSC's form, which existing hosts read in ours |
+| 2026-12-28 | No current probes on the scope channels: `CHAN<n>:UNIT` stays `VOLT` | Owner, PR #14: no clamp to test with, and the meter has one |
+| 2026-12-28 | OpenOSC's dBm reference list (4 to 600 Ω, Custom; `DBMREF`, `DBMCUSTOM`) is not taken: Off, 50, 600 Ω stay | Owner, PR #14: they cover the common cases |
+| 2026-12-28 | No platinum RTD temperature and no temperature offset (`SYST:DMM:TEMP:*`) | Owner, PR #14: the temperature function was removed 2026-12-01 |
+| 2026-12-28 | Trigger holdoff stays 0 to 1 s; OpenOSC's 10 s is not taken | Owner, PR #14: a longer one changes the settings record, for no known need |
 
 ## The OpenOSC Panel (Fyfar/openosc-panel)
 
