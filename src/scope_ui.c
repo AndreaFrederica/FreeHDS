@@ -1237,6 +1237,7 @@ static void fill(ui_scope_view_t *v) {
         v->cur_ch = (uint8_t)(k + 1);
         memcpy(v->cur_x, cu->x, sizeof cu->x);
         memcpy(v->cur_y, cu->y, sizeof cu->y);
+        v->cur_trig_x = d.trig_x;
         v->cur_s_per_col = d.s_per_col;
         v->cur_v_per_count = (float)sk_tip_uv(&c[k]) / (1e6f * COUNTS_PER_DIV);
     }

@@ -1580,6 +1580,16 @@ int main(int argc, char **argv) {
     view.cur_v_per_count = 0.04f;
     scope_screen();
     save(argv[1], "scope-cursors");
+    view.cur_sel = 1;  // T2's time instead, from a trigger 2 div left of the centre
+    view.trig_x = -50, view.cur_trig_x = -50;
+    strcpy(view.key_value[3], "T2");
+    scope_screen();
+    save(argv[1], "scope-cursors-t2");
+    view.trig_hidden = true;  // rolling
+    scope_screen();
+    save(argv[1], "scope-cursors-roll");
+    view.trig_hidden = false;
+    view.trig_x = 0, view.cur_trig_x = 0;
     view.cur_sel = 2;
     strcpy(view.key_value[3], "T1+2");
     view.key_title[3] = "Cursor";  // as scope_ui.c titles F4 with the cursors on

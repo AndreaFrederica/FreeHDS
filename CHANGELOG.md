@@ -16,6 +16,7 @@ History was squashed on 2026-11-30 and again on 2026-12-01 (the old commits: tag
   `FUNC?` and `SYST:DMM:RES?`, `STAT?` and `RANG:LIST?` answer in amperes, not volts ([scpi.md](docs/scpi.md#meter)). The menu is unchanged.
 - **Fixed:** a low battery's red icon couldn't be seen on the red bar of the current functions.
 - **After a finished Single, Auto or Normal chosen in the Trigger menu's Sweep starts capturing at once**, as OpenOSC; F3 and `TRIG:SWE` still keep the record until Run.
+- **Cursors: the time of T1 or T2 from the trigger** stands beside dT, after OpenOSC's a84db4ca: T2's while the arrows move T2, else T1's. The readout is always two rows now; the widest values took three.
 - **For hosts: `CHAN<n>:UNIT`**, OpenOSC's probe type: `VOLT` here (`AMP` is `-241`), and `ACQ:SETT?` ends with the two channels' ([scpi.md](docs/scpi.md)).
 - **For hosts: `TRIG:HOLD` is OpenOSC's command too now**; ours is unchanged, 0 to 1 s where OpenOSC takes 100 µs to 10 s ([scpi.md](docs/scpi.md#scope)).
 
