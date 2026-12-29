@@ -199,15 +199,18 @@ async function inSpiRead(sw: Swd) {
   const ram = await sw.readBlock(SPI_CODE, n);
   // At its entry it may have been cut short while the code was written, first word first
   const ours = ({ code }: { code: Uint8Array }) => same(ram, code) || (pc === SPI_CODE && same(ram.subarray(0, 4), code.subarray(0, 4)));
-  return (ours(DATA_FLASH) || ours(FPGA_FLASH)) && (await sw.read32(STAGE0_BASE)) !== 0xffffffff;
+  return (ours(DATA_FLASH) || ours(FPGA_FLASH)) && (await sw.read32(is1M(await chipOf(sw)) ? STAGE0_BASE_1M : STAGE0_BASE)) !== 0xffffffff;
 }
 
-// Every flash read then ends in a FAULT, and taking the protection off erases the whole MCU: nothing here may go on
+// Every flash read then ends in a FAULT, and taking the protection off erases the whole MCU: nothing here may go on.
+// Two reads must agree, as one garbled one must not start an unfinished write. Nothing of ours is on it: a core the probe
+// stopped runs on, as with swd_guard.tcl, or the held watchdog would keep the scope on and frozen
 async function refuseProtected(sw: Swd) {
-  if ((await sw.read32(FMC_OBSTAT)) & SPC)
-    throw new Refused("this MCU is read-protected: its flash can't be read, so it can't be backed up and FreeHDS can't be installed. Nothing was written. "
-      + "Don't let any tool unlock it or remove the protection: that erases the whole MCU, with the only copy of the scope's calibration. "
-      + 'Unplug the probe, then switch the scope off and on; if it stays frozen, unplug its USB cable and disconnect the battery briefly');
+  if (!((await sw.read32(FMC_OBSTAT)) & (await sw.read32(FMC_OBSTAT)) & SPC)) return;
+  if (await sw.halted().catch(() => false)) await sw.resume().catch(() => {}); // the refusal says what to do if it stays frozen
+  throw new Refused("this MCU is read-protected: its flash can't be read, so it can't be backed up and FreeHDS can't be installed. Nothing was written. "
+    + "Don't let any tool unlock it or remove the protection: that erases the whole MCU, with the only copy of the scope's calibration. "
+    + 'Unplug the probe, then switch the scope off and on; if it stays frozen, unplug its USB cable and disconnect the battery briefly');
 }
 
 // Right after connecting. A probe may stop the core by itself (yapicoprobe, 2026-12-19): it is started again where safe

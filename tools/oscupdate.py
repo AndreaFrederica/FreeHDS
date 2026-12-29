@@ -94,11 +94,13 @@ def connect(timeout_s: float = 10.0) -> hds25s.HDS25S:
 
 def idn_retry(s: hds25s.HDS25S, tries: int = 4) -> str:
     """*IDN? over BLE, where a hand-off may cost the first line (the USART restarts), and a cut-short
-    run's last reply can arrive first (a bare byte count): only a reply with commas is an identity."""
+    run's last reply can arrive first (a byte count, an error with its text): an identity has four fields. Anything
+    else with a comma is given back only if it stays."""
+    idn = ""
     for i in range(tries):
         try:
             idn = s.idn()
-            if "," in idn:
+            if idn.count(",") >= 3 or ("," in idn and i == tries - 1):
                 return idn
         except hds25s.HDS25SError:
             if i == tries - 1:
@@ -338,17 +340,20 @@ def store_fpga(s, data: bytes, window: int = WINDOW, say=print, sleep=time.sleep
     if idn_is_loader(idn):
         raise SystemExit("the loader runs: the FPGA image goes to the main image, start that first (power off and on)")
     only_freehds(idn)
-    held_back = None if anyway else stock_chosen(s)
-    if held_back is not None:
-        raise SystemExit("the scope keeps the FPGA image it has, by an earlier choice (Restore Stock, or a computer wrote its FPGA flash)"
-                         + (f": {held_back}" if held_back not in ("", "-") else "") + ". Our image isn't sent; --anyway sends it and ends that choice")
+    held_back = stock_chosen(s)
+    chosen = "the scope keeps the FPGA image it has, by an earlier choice (Restore Stock, or a computer wrote its FPGA flash)" \
+        + (f": {held_back}" if held_back not in (None, "", "-") else "")
     try:
         held = s.query(":SYST:GATE:STOR?")
     except hds25s.HDS25SError:
         raise SystemExit("this firmware takes no FPGA image: update it first (app.bin)") from None
     if held == f"{len(img)},{crc:08X},{build:08X},{version}":
+        if held_back is not None:  # sending the same one again would not end the choice (gwauto.c)
+            raise SystemExit(f"{chosen}. Image {build:08X} is stored on it already; to install it: System > FPGA image > Install FreeHDS")
         say(f"FPGA image {build:08X} is on the scope already")
         return
+    if held_back is not None and not anyway:
+        raise SystemExit(f"{chosen}. Our image isn't sent; --anyway sends it and ends that choice")
     end = time.monotonic() + FPGA_INSTALL_S
     while s.query(":SYST:GATE:INST?").startswith("busy"):
         if time.monotonic() > end:
@@ -694,8 +699,13 @@ def main() -> int:
     elif args.status or not args.image:
         status(ble)
     else:
-        for path in sort_files(args.image):
-            update(path, ble, args.window, args.hex, args.anyway)
+        for i, path in enumerate(sort_files(args.image)):
+            try:
+                update(path, ble, args.window, args.hex, args.anyway)
+            except (SystemExit, hds25s.HDS25SError):
+                if i:
+                    print("The firmware is updated; the FPGA image was not sent:")
+                raise
     return 0
 
 

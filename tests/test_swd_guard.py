@@ -290,6 +290,32 @@ class Sessions(unittest.TestCase):
 
         self.assertTrue(self.run_tool(mcuflash.let_go, "x", 500, halted=1, obstat="0x03fffffe")[0])  # resume
 
+    def test_one_garbled_protection_read_starts_nothing(self):
+        held = {"halted": 1, "pc": hex(ENTRY), "primask": 1}
+        for obstat in ("0xffffffff 0x03fffffc", "0x03fffffc 0xffffffff 0x03fffffc"):
+            with self.subTest(obstat):
+                ran, runs, _ = self.run_tool(mcuflash.let_go, "x", 500, obstat=obstat, **held)
+                self.assertEqual((ran, runs[0][1]["halted"]), (False, 1), runs)
+                r, runs, said = self.run_tool(self.read_mcu, obstat=obstat, **held)
+                self.assertEqual(runs[0][1]["halted"], 1, said)
+
+    def test_an_unfinished_write_without_a_backup(self):
+        """As gd32.ts pageBackup: the MCU's part is kept and named, no search takes it, and write-app goes on with it."""
+        self.flash[self.app:self.end] = b"\xff" * (self.end - self.app)
+        held = {"halted": 1, "pc": hex(ENTRY), "primask": 1}
+        r, runs, said = self.run_tool(backup.backup, argparse.Namespace(out=None, interface="x", speed=500), **held)
+        self.assertEqual((r, [s["halted"] for _, s in runs]), (1, [1, 1]), said)
+        kept = Path(said.split("--backup ")[1].split()[0])
+        self.assertEqual(kept.read_bytes(), self.flash)
+        self.assertIn(self.board is B1M and "build/install-1mb.bin " or "build/install.bin ", said)
+        image = self.image(bytes(self.install()))
+        r, runs, said = self.run_tool(mcuflash.write_app, self.args(image=image, backup=None), **held)
+        self.assertEqual((r, runs[0][1]["halted"]), (2, 1), said)
+        self.assertFalse({"erase", "write"} & set(runs[0][0]), runs)
+        self.assertIn("backup.py keeps the MCU's flash alone", said)
+        _, runs, said = self.run_tool(mcuflash.write_app, self.args(image=image, backup=str(kept)), **held)
+        self.assertIn("write", runs[0][0], said)
+
     def untouched(self, fn, args, why: str, **found):
         r, runs, said = self.run_tool(fn, args, **found)
         self.assertEqual((r, len(runs)), (2, 1), said)
@@ -344,8 +370,8 @@ class Sessions(unittest.TestCase):
         dump = lambda a: spiflash.dump(a, spiflash.BUSES["spi1"])  # noqa: E731
         ram = " ".join(hex(w) for w in SPI_WORDS)
         ours = {"halted": 1, "pc": "0x20000048", "ram": ram}
-        r, runs, said = self.run_tool(dump, self.args(), **ours)
-        self.assertEqual((r, runs[0][0][-1]), (0, "reset-run"), said)
+        r, runs, said = self.run_tool(dump, self.args(), ctl1="0xB4B34444", **ours)  # its pins, as the cut-short read left them
+        self.assertEqual((r, runs[0][0][-1], runs[0][1]["ctl1"]), (0, "reset-run", 0x44444444), said)
         full = self.flash
         blank = bytearray(full)
         blank[self.app:self.end] = b"\xff" * (self.end - self.app)

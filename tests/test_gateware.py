@@ -257,6 +257,10 @@ class StoreTest(ScopeTest):
             self.assertEqual((s.query(":SYST:GATE:STOR?"), s.query(":SYST:GATE:AUTO?").split(",")[0]), (before, "0"))
             oscupdate.store_fpga(s, self.file.read_bytes(), 4096, self.said.append, lambda t: None, anyway=True)
             self.assertIn("8D942482", s.query(":SYST:GATE:STOR?"))
+            s.write(":SYST:GATE:AUTO OFF")
+            for anyway in (False, True):  # stored already: sending it again would not end the choice
+                with self.assertRaisesRegex(SystemExit, "earlier choice.*Install FreeHDS"):
+                    oscupdate.store_fpga(s, self.file.read_bytes(), 4096, self.said.append, lambda t: None, anyway=anyway)
         finally:
             link.close()
 

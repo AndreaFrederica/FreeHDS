@@ -48,6 +48,7 @@ class FakeGd32 {
   hang = false; calls = 0;
   spc = false; // read protection: a debugger's flash read faults, and so does the flash size's (issue #15)
   idcode = 0x21040414; kb = 0x200;
+  garbled = new Map<number, number[]>(); // address: what its next reads give instead
 
   constructor() {
     this.chips.fpgaflash.set([0xcc, 0x55, 0xaa, 0x33, 0xf0, 0, 0, 6, 0, 1, 0x4c, 0x35], 0x20);
@@ -111,11 +112,11 @@ class FakeGd32 {
     if (a >= 0x20000000 && a < 0x20010000) return get32(this.ram, a - 0x20000000);
     if (a >= 0x1ffff800 && a < 0x1ffff810) return 0x00ff5aa5 + a;
     switch (a) {
-      case 0x4002201c: return this.spc ? 0x03fffffe : 0x03fffffc;
+      case 0x4002201c: if (this.garbled.get(a)?.length) return this.garbled.get(a)!.shift()!; return this.spc ? 0x03fffffe : 0x03fffffc;
       case 0x4002101c: return this.apb1;
       case 0x40010c04: return this.ctl1B;
       case 0x1ffff7e0: return (0xffff0000 | this.kb) >>> 0;
-      case 0xe0042000: return this.idcode;
+      case 0xe0042000: if (this.garbled.get(a)?.length) return this.garbled.get(a)!.shift()!; return this.idcode;
       case 0xe0042004: return this.dbgmcu;
       case 0xe000edf0: return (this.debugen ? 1 : 0) | (this.cHalt ? 2 : 0) | (1 << 16) | (this.halted ? 1 << 17 : 0);
       case 0xe000edf8: return this.dcrdr;
@@ -540,7 +541,20 @@ for (const [what, idcode, kb, pc, special, app, runs] of [
   await assert.rejects(identify(s), /not the scope's GD32F303/, what); check();
 }
 
-// --- a read-protected MCU: refused by name before any flash read, running or halted (wherever its PC is); only the watchdog touched
+// --- one garbled read, of the device ID or of the protection, must not start an unfinished write
+for (const [a, v] of [[0xe0042000, [0xffffffff]], [0x4002201c, [0xffffffff]], [0x4002201c, [0x03fffffc, 0xffffffff]]] as const) {
+  const u = new FakeGd32();
+  [u.pc, u.special] = [BOOT_ENTRY, 1];
+  u.halted = u.cHalt = u.debugen = true;
+  const { sw: s } = await session(u);
+  // The device ID is read for the SPI read's address only with the PC in RAM: here first by mayRun
+  u.garbled.set(a, [...v]);
+  assert.equal(await contact(s, quiet), 'halted'); check();
+  assert.deepEqual([u.halted, u.events], [true, ['fwdgt-hold']]); check();
+}
+
+// --- a read-protected MCU: refused by name before any flash read; one found halted (wherever its PC is) runs on, as with
+// swd_guard.tcl (test_swd_guard.py)
 for (const [halted, pc] of [[false, 0x08003456], [true, 0x08003456], [true, 0xfffffffe]] as const) {
   const u = new FakeGd32();
   u.spc = true;
@@ -548,7 +562,7 @@ for (const [halted, pc] of [[false, 0x08003456], [true, 0x08003456], [true, 0xff
   u.pc = pc;
   const said: string[] = [];
   await assert.rejects(contact((await session(u)).sw, { ...quiet, log: (s) => said.push(s) }), /read-protected.*Nothing was written/); check();
-  assert.deepEqual([said, u.events, u.halted], [[], ['fwdgt-hold'], halted]); check();
+  assert.deepEqual([said, u.events, u.halted], [[], halted ? ['fwdgt-hold', 'run'] : ['fwdgt-hold'], false]); check();
 }
 
 // --- backup: the whole flash, read twice, the sidecar's fields; nothing written, nothing halted

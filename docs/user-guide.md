@@ -397,7 +397,7 @@ take it with the same release's `app.bin`. It has run on an HDS242S; on the HDS2
 and shows the install until it is done, through the scope's restart with the new image (**Use my own files instead**
 takes a build of your own). After **Restore Stock** on the scope it sends no FPGA image unless you click **Install our
 FPGA image anyway**. Or with
-`python tools/oscupdate.py app.bin freehds-fpga-<version>.fpga` (or `--ble`; the `.fpga` file alone works too). Both only
+`python tools/oscupdate.py app.bin freehds-fpga-<version>.fpga` (or `--ble`; the `.fpga` file alone works too; after **Restore Stock** it needs `--anyway`). Both only
 hand it to the scope's firmware, which installs it.
 
 The scope then **installs it by itself**, within seconds: it keeps a copy of stock's image, the first time also tests putting that back, writes

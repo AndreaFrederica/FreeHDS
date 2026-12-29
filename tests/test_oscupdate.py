@@ -1,6 +1,8 @@
 """Offline tests: oscupdate's BLE send loop against a model of the loader's :LOADer:DATA? (update.c), with lines
 damaged, replies lost and lines lost on the way."""
 import base64
+import contextlib
+import io
 import random
 import re
 import sys
@@ -562,6 +564,20 @@ class OnlyFreeHds(unittest.TestCase):
             self.assertFalse(s.write.called or s.query.called or s.burst.called)
         for idn in ("FreeHDS,HDS25S,1,0.26.0", "OpenHDS,HDS25S,1,0.9", "OpenScopemeter,HDS25S,1,0.6", "OpenOSC,HDS25S,1,loader V24 slot A"):
             oscupdate.only_freehds(idn)
+
+    def test_a_stale_reply_is_no_identity(self):
+        with mock.patch.object(oscupdate.time, "sleep"):
+            s = mock.Mock(**{"idn.side_effect": ['0,"No error"', "4096", "FreeHDS,HDS25S,1,0.26.0"]})
+            self.assertEqual(oscupdate.idn_retry(s), "FreeHDS,HDS25S,1,0.26.0")
+            self.assertEqual(oscupdate.idn_retry(mock.Mock(**{"idn.return_value": "OWON,X"})), "OWON,X")  # stays: refused by name
+
+    def test_says_the_firmware_went(self):
+        said = io.StringIO()
+        with mock.patch.object(sys, "argv", ["oscupdate.py", "app.bin", "x.fpga"]), mock.patch.object(oscupdate, "sort_files", lambda p: p), \
+                mock.patch.object(oscupdate, "update", side_effect=[None, SystemExit("kept")]), contextlib.redirect_stdout(said), \
+                self.assertRaisesRegex(SystemExit, "kept"):
+            oscupdate.main()
+        self.assertIn("firmware is updated", said.getvalue())
 
 
 class Pair(unittest.TestCase):

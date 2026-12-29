@@ -38,10 +38,9 @@ proc chip_board {id kb} {
   if {$id == 0x430 && $kb == 1024} { return 1024 }
   return 0
 }
-proc read_protected {} {
-  if {[catch {rd32 0x4002201C} ob]} { set ob [rd32 0x4002201C] }
-  return [expr {($ob & 2) != 0}]
-}
+proc obstat {} { if {[catch {rd32 0x4002201C} ob]} { set ob [rd32 0x4002201C] }; return $ob }
+# Only when two reads agree: one garbled transfer must not start an unfinished write
+proc read_protected {} { return [expr {([obstat] & 2) != 0 && ([obstat] & 2) != 0}] }
 # The MCU is read twice where it does not fit at first, as one garbled transfer must not refuse the right one
 proc right_chip {} {
   global other_chip board_want

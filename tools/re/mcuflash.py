@@ -339,7 +339,8 @@ def program_app(args, board: Board, data: bytes, end: int, check: str = "") -> i
         return other_boot(args)
     if re.search(NO_BACKUP, proc.stdout):
         print("refused: no complete backup of this scope was found; nothing was written.\nMake one with tools/re/backup.py, or name one with "
-              "--backup (its folder, or a dump of the MCU's flash). --no-backup installs without: then there is no way back")
+              "--backup (its folder, or a dump of the MCU's flash). --no-backup installs without: then there is no way back.\n"
+              "On a scope in an unfinished write backup.py keeps the MCU's flash alone and says how to go on with it")
         return 2
     if check and "refused: FreeHDS does not run" in proc.stdout:
         print("refused: not a model FreeHDS runs on; nothing was written")

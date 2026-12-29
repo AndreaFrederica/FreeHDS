@@ -15,6 +15,7 @@ import re
 import struct
 import subprocess
 import sys
+import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -77,7 +78,10 @@ def problems(folder: Path) -> list[str]:
     """Why FOLDER is not a complete backup as it was read, empty if it is."""
     if missing := [n for n in (SUMS, *FILES) if not (folder / n).is_file()]:
         return [f"{n}: missing" for n in missing]
-    want = dict(reversed(line.split("  ", 1)) for line in (folder / SUMS).read_text().splitlines())
+    try:
+        want = dict(reversed(line.split("  ", 1)) for line in (folder / SUMS).read_text().splitlines())
+    except (ValueError, OSError):  # not our list (UnicodeDecodeError is a ValueError)
+        return [f"{SUMS}: unreadable"]
     bad = [n for n in FILES if hashlib.sha256((folder / n).read_bytes()).hexdigest() != want.get(n)]
     return bad + faults({n: (folder / n).read_bytes() for n in FILES})
 
@@ -86,6 +90,21 @@ def check(folder: Path) -> int:
     bad = problems(folder)
     print("\n".join(bad) if bad else f"{folder}: complete and as it was read")
     return bool(bad)
+
+
+def keep_mcu(uid: str, files: dict[str, bytes]):
+    """The rest could not be read (an unfinished write has no firmware to start again): the MCU's part, which holds the
+    calibration, kept in a folder of its own, which no search takes for a backup, and how to install with it."""
+    flash = files["gd32f303-flash-a.bin"]
+    out = ROOT / "out" / "backup" / f"{uid}-mcu-{zlib.crc32(flash):08x}"
+    out.mkdir(parents=True, exist_ok=True)
+    for name, data in files.items():
+        if name in ("gd32f303-flash-a.bin", "gd32f303-optbytes.bin"):
+            (out / name).write_bytes(data)
+    image = "install-1mb.bin" if BOARDS.get(len(flash)) is mcuflash.B1M else "install.bin"
+    print(f"The backup is not complete. The MCU's flash alone, with the bootloader and the calibration, is kept in {out}\n"
+          "If this scope is in an unfinished write, finish it with that:\n"
+          f"  python3 tools/re/mcuflash.py write-app build/{image} --backup {out / 'gd32f303-flash-a.bin'}")
 
 
 def backup(args) -> int:
@@ -99,6 +118,7 @@ def backup(args) -> int:
     uid = re.search(r"UID ((?:0x[0-9a-f]+ ?){3})", openocd(args, script + "}\nlet_go\nshutdown\n"))
     if not uid:
         raise SystemExit("FAIL: no unique ID")
+    unit = "".join(f"{int(w, 16):08x}" for w in uid[1].split())
     files = {}
     for name, stem in (("gd32f303-flash-a.bin", "flash"), ("gd32f303-optbytes.bin", "opt")):
         a, b = ((tmp / f"{stem}-{k}").read_bytes() for k in "ab")
@@ -109,10 +129,11 @@ def backup(args) -> int:
     for bus in ("spi1", "spi0"):  # the small one first
         print(f"{spiflash.BUSES[bus]['name']}, twice ...", flush=True)
         if spiflash.dump(args, spiflash.BUSES[bus]):
+            keep_mcu(unit, files)
             return 1
         name = f"{spiflash.BUSES[bus]['name']}.bin"
         files[name] = (tmp / name).read_bytes()
-    out = Path(args.out) if args.out else ROOT / "out" / "backup" / "".join(f"{int(w, 16):08x}" for w in uid[1].split())
+    out = Path(args.out) if args.out else ROOT / "out" / "backup" / unit
     out.mkdir(parents=True, exist_ok=True)
     for name, data in files.items():
         if (out / name).exists() and (out / name).read_bytes() != data:
