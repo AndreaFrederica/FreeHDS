@@ -567,7 +567,7 @@ class OnlyFreeHds(unittest.TestCase):
 
     def test_a_stale_reply_is_no_identity(self):
         with mock.patch.object(oscupdate.time, "sleep"):
-            s = mock.Mock(**{"idn.side_effect": ['0,"No error"', "4096", "FreeHDS,HDS25S,1,0.26.0"]})
+            s = mock.Mock(**{"idn.side_effect": ['0,"No error"', "50000,FD0A36C7,8D942482,1", "FreeHDS,HDS25S,1,0.26.0"]})
             self.assertEqual(oscupdate.idn_retry(s), "FreeHDS,HDS25S,1,0.26.0")
             self.assertEqual(oscupdate.idn_retry(mock.Mock(**{"idn.return_value": "OWON,X"})), "OWON,X")  # stays: refused by name
 

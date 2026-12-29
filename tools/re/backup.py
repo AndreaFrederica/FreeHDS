@@ -6,12 +6,14 @@
 
 Reads everything twice and compares: the MCU's flash (512 KB, or 1 MB: as its MCU says), its option
 bytes, the data flash (8 MB) and the FPGA's configuration flash (2 MB), then writes SHA256SUMS. Reads only; a file already there is never replaced. Takes about
-15 minutes at 500 kHz. The scope must be on; it starts again after each SPI flash. Afterwards: docs/gateware.md "When
+15 minutes at 500 kHz. The scope must be on; it starts again after each SPI flash. If those
+can't be read, the MCU's part alone is kept in out/backup/<ID>-mcu-<CRC>/ (whatever --out says). Afterwards: docs/gateware.md "When
 the hardware arrives".
 """
 import argparse
 import hashlib
 import re
+import shlex
 import struct
 import subprocess
 import sys
@@ -104,7 +106,7 @@ def keep_mcu(uid: str, files: dict[str, bytes]):
     image = "install-1mb.bin" if BOARDS.get(len(flash)) is mcuflash.B1M else "install.bin"
     print(f"The backup is not complete. The MCU's flash alone, with the bootloader and the calibration, is kept in {out}\n"
           "If this scope is in an unfinished write, finish it with that:\n"
-          f"  python3 tools/re/mcuflash.py write-app build/{image} --backup {out / 'gd32f303-flash-a.bin'}")
+          f"  python3 tools/re/mcuflash.py write-app build/{image} --backup {shlex.quote(str(out / 'gd32f303-flash-a.bin'))}")
 
 
 def backup(args) -> int:

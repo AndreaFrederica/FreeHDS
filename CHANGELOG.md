@@ -25,8 +25,9 @@ History was squashed on 2026-11-30 and again on 2026-12-01 (the old commits: tag
   the flash's size can't be read either, so the command-line tools stopped with a read error instead: fixed.
 - **The command-line tools check what the browser flasher does:** `mcuflash.py write-app` wants a backup of the connected scope (those in `out/backup`, or `--backup`; `--no-backup` goes without);
   `restore-app` refuses a dump with another bootloader, `--force` too; the SPI flash read refuses a scope with no firmware to start again; `oscupdate.py` sends nothing but `*IDN?` to a scope that isn't
-  FreeHDS's, and no FPGA image after Restore Stock without `--anyway`.
-- **The browser flasher starts a newer HDS242S (1 MB MCU) again that the probe stopped.** It still refuses to install there.
+  FreeHDS's, and no FPGA image after Restore Stock without `--anyway` (one that is stored already is installed from the scope's menu).
+- **An install by probe that was cut short, without a backup from before, can be finished:** `backup.py` keeps the MCU's flash alone there and prints the command that goes on with it.
+- **The browser flasher starts a scope again that the probe stopped on contact** also when it is a newer HDS242S (1 MB MCU) or read-protected. It still refuses to install on either.
 
 ## 0.26.0 (2026-12-25)
 

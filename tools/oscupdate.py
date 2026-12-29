@@ -94,13 +94,13 @@ def connect(timeout_s: float = 10.0) -> hds25s.HDS25S:
 
 def idn_retry(s: hds25s.HDS25S, tries: int = 4) -> str:
     """*IDN? over BLE, where a hand-off may cost the first line (the USART restarts), and a cut-short
-    run's last reply can arrive first (a byte count, an error with its text): an identity has four fields. Anything
-    else with a comma is given back only if it stays."""
+    run's last reply can arrive first (a byte count, an error with its text): only a name of ours is taken at
+    once. Anything else with a comma is given back only if it stays."""
     idn = ""
     for i in range(tries):
         try:
             idn = s.idn()
-            if idn.count(",") >= 3 or ("," in idn and i == tries - 1):
+            if idn_is_loader(idn) or hds25s.is_open_idn(idn) or ("," in idn and i == tries - 1):
                 return idn
         except hds25s.HDS25SError:
             if i == tries - 1:
