@@ -361,6 +361,19 @@ static void alarm(void) {
     CHECK(view.alarm == METERALARM_IDLE && beeps_in(5000) == 0 && current_selects == 0);
 }
 
+// --- the soft keys' texts -----------------------------------------------------------------------------------------
+static void key_texts(void) {  // each fits its card, in every function
+    static const struct { enum meter_func f; const char *unit; } t[] = {{METER_DCV, "V"}, {METER_OHM, UI_OHM}, {METER_DCA, "A"}, {METER_DCMA, "mA"}};
+    for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++) {
+        feed_as(t[i].f, t[i].unit, 1, 1000, 3, false);
+        for (int k = 0; k < 4; k++) {
+            const char *v = view.key_value[k];
+            CHECK(gfx_text_width(v, ui_card_value_font(v)) <= UI_KEY_W - 6);
+            if (gfx_text_width(v, ui_card_value_font(v)) > UI_KEY_W - 6) printf("  %s: %d\n", v, gfx_text_width(v, ui_card_value_font(v)));
+        }
+    }
+}
+
 // --- the live reading beside a held one, the alarm's limits --------------------------------------------------------
 static bool live_is(const char *s) { return !strcmp(view.live, s); }
 
@@ -633,6 +646,7 @@ int main(int argc, char **argv) {
     meter_ui_show_trend(false);
     clamp();
     alarm();
+    key_texts();
     state_row_texts();
     stat_texts();
     redraws();

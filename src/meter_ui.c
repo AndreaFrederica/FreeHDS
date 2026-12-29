@@ -414,7 +414,7 @@ static void fill(ui_meter_view_t *v, uint32_t now) {
     v->key_value[0] = fq ? "DC/AC/Hz" : "DC/AC";
     v->key_value[1] = UI_OHM_WIDE UI_SPEAKER UI_DIODE " F";
     v->key_value[2] = v->key_value[3] = "DC/AC";
-    if (cur) v->key_value[3] = "DC/AC/Loop";  // F4 in current: mA DC, mA AC, the 4-20 mA loop
+    if (cur) v->key_value[3] = "DC/AC/4-20";  // F4 in current: mA DC, mA AC, the 4-20 mA loop
     v->key_sel = (int8_t)(t == METER_DCV || t == METER_ACV || t == METER_FREQ ? 0
                           : t == METER_OHM || t == METER_CONT || t == METER_DIODE || t == METER_CAP ? 1
                           : t == METER_DCA || t == METER_ACA ? 2

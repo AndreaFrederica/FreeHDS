@@ -475,7 +475,7 @@ static void meter_screens(const char *dir) {
     meter_view("4-20mA", 3, "", "12.000", "mA");
     mv.jack = "mA jack";
     mv.current = mv.big = true;
-    mv.key_value[3] = "DC/AC/Loop";
+    mv.key_value[3] = "DC/AC/4-20";
     strcpy(mv.loop, "30.0" UI_DEGREE "C 50.0%");
     ui_meter_draw(&mv);
     save(dir, "meter-loop");

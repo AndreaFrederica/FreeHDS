@@ -634,7 +634,7 @@ Each needs two readings in a row and sounds once per contact: lift the leads (OL
 junctions shift with temperature and current. It is kept over power-off; `SYST:DMM:CONT DIODEBEEP,ON|OFF`.
 
 **4-20 mA loop** (OpenOSC's current loop): F4 in mA steps mA DC, mA AC, then the loop, then mA DC again (the card
-reads `DC/AC/Loop`). The loop is mA DC on the mA jack, so the status bar reads `4-20mA` and the big digits keep the
+reads `DC/AC/4-20`). The loop is mA DC on the mA jack, so the status bar reads `4-20mA` and the big digits keep the
 current; the state row adds where it sits in a transmitter's span: `50.0%` at 12 mA on the default 0..100 span, or the
 value in units and the percentage (`30.0°C 50.0%` with the -40..100 °C preset). The percentage is (mA - 4) x 100 / 16,
 so it runs below 0 and above 100 outside the span; tags follow it: `OPEN` under 1 mA either way (the value then
