@@ -10,6 +10,7 @@ export const RAM_BASE = 0x20000000;
 export const MAILBOX_ADDR = 0x2000fff0;
 export const GPIOB_CTL1 = 0x40010c04;
 export const STAGE0_BASE = 0x0800c800;
+export const STAGE0_BASE_1M = 0x0800d000; // only to start a stopped core again there
 export const STAGE0_SIZE = 0x800;
 export const COMMIT_PAGE = 0x0807c800;
 export const SLOT_SIZE = 0x8000;
@@ -173,12 +174,22 @@ export async function holdWatchdog(sw: Swd) {
 
 const bootEntry = async (sw: Swd) => ((await sw.read32(FLASH + 4)) & ~1) >>> 0;
 
-// May a core found halted run on? Not in an unfinished write (our session: the bootloader's entry with interrupts masked),
+// Device ID and flash size, both as read on a unit; only the two together name a board (swd_guard.tcl chip_board).
+// Nothing here installs on the newer HDS242S's 1 MB MCU, but a core the probe stopped there must run on
+const chipOf = async (sw: Swd) => ({ id: (await sw.read32(DBGMCU_IDCODE)) & 0xfff, kb: (await sw.read32(FLASH_KB)) & 0xffff });
+const is512K = (c: { id: number; kb: number }) => c.id === 0x414 && c.kb === 512;
+const is1M = (c: { id: number; kb: number }) => c.id === 0x430 && c.kb === 1024;
+
+// May a core found halted run on? On an MCU of no board of ours: nothing of ours was ever there. Else not in an unfinished write (our session: the bootloader's entry with interrupts masked),
 // not in a tool's code in RAM, not without an app: the bootloader would drop the power hold
 export async function mayRun(sw: Swd) {
+  let chip = await chipOf(sw);
+  if (!is512K(chip) && !is1M(chip)) chip = await chipOf(sw); // one garbled read must not start an unfinished write
+  if (!is512K(chip) && !is1M(chip)) return true;
+  const [app, size] = is1M(chip) ? [STAGE0_BASE_1M, 2 * FLASH_SIZE] : [STAGE0_BASE, FLASH_SIZE];
   const pc = await sw.readCoreReg(REG_PC), primask = (await sw.readCoreReg(REG_SPECIAL)) & 1;
-  if (pc < FLASH || pc >= FLASH + FLASH_SIZE || (primask && pc === await bootEntry(sw))) return false;
-  return (await sw.read32(STAGE0_BASE)) !== 0xffffffff;
+  if (pc < FLASH || pc >= FLASH + size || (primask && pc === await bootEntry(sw))) return false;
+  return (await sw.read32(app)) !== 0xffffffff;
 }
 
 // Halted in the full backup's code (spiflash.ts): its page was closed or the probe pulled out

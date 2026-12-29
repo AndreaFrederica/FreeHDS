@@ -1,6 +1,6 @@
 #!/usr/bin/env tclsh
 # A stand-in for `openocd` in test_swd_guard.py: runs the -c scripts against a small GD32F303. FAKE_FLASH: the MCU's flash, 512 KB or 1 MB;
-# FAKE_CHIP, FAKE_KB: its device ID and flash size; FAKE_OBSTAT: 0x03fffffe is a read-protected MCU; FAKE_HALTED, FAKE_PC, FAKE_PRIMASK: the core as the probe finds it; FAKE_FAIL "<command>:<n>": that call fails.
+# FAKE_CHIP, FAKE_KB: its device ID and flash size; FAKE_OBSTAT: 0x03fffffe is a read-protected MCU; FAKE_HALTED, FAKE_PC, FAKE_PRIMASK: the core as the probe finds it; FAKE_RAM: the words at its start; FAKE_FAIL "<command>:<n>": that call fails.
 # Writes what happened and the state at the end to FAKE_LOG, and the flash back when the FMC changed it (page erases and
 # half-word programs, which only clear bits; `flash erase_address` and `write_bank` are noted, not stored).
 proc env_or {k d} { global env; return [expr {[info exists env($k)] ? $env($k) : $d}] }
@@ -9,6 +9,7 @@ set flash_end [expr {0x08000000 + [string length $flash]}]
 set halted [env_or FAKE_HALTED 0]; set known 0; set pc [env_or FAKE_PC 0x08012344]; set primask [env_or FAKE_PRIMASK 0]
 array set mem {0xe0042004 0 0x40021018 0 0x40010800 0x44444444 0x40010c04 0x44444444 0x4002101c 0 0x4002200c 0 0x40022010 0x80}
 set mem(0x4002201c) [env_or FAKE_OBSTAT 0x03fffffc]
+set i 0; foreach w [env_or FAKE_RAM ""] { set mem([format 0x%08x [expr {0x20000000 + 4 * $i}]]) $w; incr i }
 set mem(0xe0042000) [env_or FAKE_CHIP 0x25040414]; set mem(0x1ffff7e0) [env_or FAKE_KB 512]
 array set calls {}
 set events {}; set selected 0; set pa1 0
@@ -101,6 +102,7 @@ proc word {a w} {
   }
   set a [format 0x%08x $a]
   switch $a {
+    0x1ffff7e0 { if {$mem(0x4002201c) & 2} { error "read-protected: the flash size faults as the flash does (issue #15)" } }
     0xe000edf0 { return [format 0x%x [expr {0x00010001 | ($halted ? 0x20002 : 0)}]] }
     0xe000edf8 { if {!$halted} { error "core register while running" }; return [expr {$selected == 15 ? $pc : $primask}] }
   }

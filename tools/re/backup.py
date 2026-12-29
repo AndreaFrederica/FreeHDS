@@ -73,10 +73,17 @@ def faults(files: dict[str, bytes]) -> list[str]:
     return out
 
 
-def check(folder: Path) -> int:
+def problems(folder: Path) -> list[str]:
+    """Why FOLDER is not a complete backup as it was read, empty if it is."""
+    if missing := [n for n in (SUMS, *FILES) if not (folder / n).is_file()]:
+        return [f"{n}: missing" for n in missing]
     want = dict(reversed(line.split("  ", 1)) for line in (folder / SUMS).read_text().splitlines())
     bad = [n for n in FILES if hashlib.sha256((folder / n).read_bytes()).hexdigest() != want.get(n)]
-    bad += faults({n: (folder / n).read_bytes() for n in FILES})
+    return bad + faults({n: (folder / n).read_bytes() for n in FILES})
+
+
+def check(folder: Path) -> int:
+    bad = problems(folder)
     print("\n".join(bad) if bad else f"{folder}: complete and as it was read")
     return bool(bad)
 

@@ -547,6 +547,23 @@ class RunCheck(unittest.TestCase):
         self.assertIn("no answer", str(e.exception))
 
 
+class OnlyFreeHds(unittest.TestCase):
+    """As update.ts isFreeHds: stock or OpenOSC gets *IDN? and nothing else, over either link and for every job."""
+
+    def test_others_get_nothing(self):
+        img = b"OSGW" + bytes(60)
+        for idn in ("OWON,HDS25S,123,V8.8.0", "OpenOSC,2C53T,1,2", "XFreeHDS,HDS25S,1,2"):
+            s = mock.Mock(**{"idn.return_value": idn})
+            for job in (oscupdate.into_loader, lambda: oscupdate.into_loader_ble(s), lambda: oscupdate.store_fpga(s, img),
+                        lambda: oscupdate.fpga_stock(s)):
+                with mock.patch.object(oscupdate, "connect", lambda *a: s), mock.patch.object(oscupdate, "fpga_package", lambda d: (d, 1, 1)), \
+                        mock.patch.object(oscupdate.time, "sleep"), self.assertRaisesRegex(SystemExit, "not a FreeHDS scope"):
+                    job()
+            self.assertFalse(s.write.called or s.query.called or s.burst.called)
+        for idn in ("FreeHDS,HDS25S,1,0.26.0", "OpenHDS,HDS25S,1,0.9", "OpenScopemeter,HDS25S,1,0.6", "OpenOSC,HDS25S,1,loader V24 slot A"):
+            oscupdate.only_freehds(idn)
+
+
 class Pair(unittest.TestCase):
     """Firmware and FPGA image in one command: the firmware first, nothing at all when they don't belong together."""
 

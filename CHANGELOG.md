@@ -21,7 +21,12 @@ History was squashed on 2026-11-30 and again on 2026-12-01 (the old commits: tag
 - **For hosts: `TRIG:HOLD` is OpenOSC's command too now**; ours is unchanged, 0 to 1 s where OpenOSC takes 100 µs to 10 s ([scpi.md](docs/scpi.md#scope)).
 - **The browser flasher and the SWD tools say when a scope's MCU is read-protected**, and stop before anything is written: it can't be backed up, so FreeHDS can't be installed. Such a scope could be
   taken for one in an unfinished write, with the advice to install or restore. Owon's V3.3.3 to V5.7.1 switch that
-  protection on by themselves ([models.md](docs/models.md#stock-firmware-that-read-protects-the-mcu)). Not yet seen on a scope.
+  protection on by themselves ([models.md](docs/models.md#stock-firmware-that-read-protects-the-mcu)). Confirmed on an owner's HDS272S with V3.3.3 (issue #15), where
+  the flash's size can't be read either, so the command-line tools stopped with a read error instead: fixed.
+- **The command-line tools check what the browser flasher does:** `mcuflash.py write-app` wants a backup of the connected scope (those in `out/backup`, or `--backup`; `--no-backup` goes without);
+  `restore-app` refuses a dump with another bootloader, `--force` too; the SPI flash read refuses a scope with no firmware to start again; `oscupdate.py` sends nothing but `*IDN?` to a scope that isn't
+  FreeHDS's, and no FPGA image after Restore Stock without `--anyway`.
+- **The browser flasher starts a newer HDS242S (1 MB MCU) again that the probe stopped.** It still refuses to install there.
 
 ## 0.26.0 (2026-12-25)
 

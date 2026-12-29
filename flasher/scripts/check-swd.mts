@@ -10,7 +10,7 @@ import { Dap, type Transport } from '../src/swd/dap.ts';
 import { Swd } from '../src/swd/adi.ts';
 import {
   MODEL_RE, APP_BASE, COMMIT_MAGIC, COMMIT_PAGE, FLASH, FLASH_END, FLASH_PAGE, FLASH_SIZE, LOADER_TAG_MAGIC, LOADER_TAG_OFF, SLOT_A_BASE,
-  SLOT_B_BASE, SLOT_MAGIC, SLOT_SIZE, STAGE0_BASE, STAGE0_TAG_MAGIC, STAGE0_TAG_OFF, STAGE0_VERSION, SWD_HZ,
+  SLOT_B_BASE, SLOT_MAGIC, SLOT_SIZE, STAGE0_BASE, STAGE0_BASE_1M, STAGE0_TAG_MAGIC, STAGE0_TAG_OFF, STAGE0_VERSION, SWD_HZ,
   backup, backupName, checkDump, checkInstall, checkRestore, contact, guard, identify, install, restore,
 } from '../src/swd/gd32.ts';
 import { DATA_FLASH, FPGA_FLASH, SPI_CODE } from '../src/swd/spicode.ts';
@@ -46,7 +46,8 @@ class FakeGd32 {
   wip = 0; // status reads the data flash stays busy for
   flipAt = -1; // the data flash transaction in which one bit reads wrong
   hang = false; calls = 0;
-  spc = false; // read protection: a debugger's flash read faults
+  spc = false; // read protection: a debugger's flash read faults, and so does the flash size's (issue #15)
+  idcode = 0x21040414; kb = 0x200;
 
   constructor() {
     this.chips.fpgaflash.set([0xcc, 0x55, 0xaa, 0x33, 0xf0, 0, 0, 6, 0, 1, 0x4c, 0x35], 0x20);
@@ -104,7 +105,7 @@ class FakeGd32 {
   }
 
   read32(a: number): number {
-    if (this.spc && a >= FLASH && a < FLASH + FLASH_SIZE) throw new Error('flash read on a read-protected MCU');
+    if (this.spc && ((a >= FLASH && a < FLASH + FLASH_SIZE) || a === 0x1ffff7e0)) throw new Error('flash read on a read-protected MCU');
     if (a >= FLASH && a < FLASH + FLASH_SIZE) return get32(this.flash, a - FLASH);
     if (a >= 0x1ffff7e8 && a < 0x1ffff7f4) return UID[(a - 0x1ffff7e8) / 4];
     if (a >= 0x20000000 && a < 0x20010000) return get32(this.ram, a - 0x20000000);
@@ -113,8 +114,8 @@ class FakeGd32 {
       case 0x4002201c: return this.spc ? 0x03fffffe : 0x03fffffc;
       case 0x4002101c: return this.apb1;
       case 0x40010c04: return this.ctl1B;
-      case 0x1ffff7e0: return 0xffff0200;
-      case 0xe0042000: return 0x21040414;
+      case 0x1ffff7e0: return (0xffff0000 | this.kb) >>> 0;
+      case 0xe0042000: return this.idcode;
       case 0xe0042004: return this.dbgmcu;
       case 0xe000edf0: return (this.debugen ? 1 : 0) | (this.cHalt ? 2 : 0) | (1 << 16) | (this.halted ? 1 << 17 : 0);
       case 0xe000edf8: return this.dcrdr;
@@ -519,6 +520,24 @@ const before = t.flash.slice();
     assert.equal(await contact((await session(u)).sw, quiet), 'halted', what); check();
     assert.ok(u.halted && !u.events.includes('run') && u.feeds === 1 && u.dbgmcu & 0x100, what); check();
   }
+}
+
+// --- a core the probe stopped on another MCU: as swd_guard.tcl may_run (test_swd_guard.py), it runs again, but for an
+// unfinished write on the 1 MB board; the install by probe refuses each all the same
+for (const [what, idcode, kb, pc, special, app, runs] of [
+  ['1 MB, its bootloader', 0x21040430, 1024, 0x08003456, 0, true, true], ['1 MB, flash bank 1', 0x21040430, 1024, 0x08090000, 0, true, true],
+  ['1 MB, an unfinished write', 0x21040430, 1024, BOOT_ENTRY, 1, true, false], ['1 MB, no app', 0x21040430, 1024, 0x08003456, 0, false, false],
+  ['1 MB, code in RAM', 0x21040430, 1024, 0x20000040, 0, true, false], ['an unknown MCU', 0x20036410, 128, 0x08003456, 0, true, true],
+] as const) {
+  const u = new FakeGd32();
+  [u.idcode, u.kb, u.pc, u.special] = [idcode, kb, pc, special];
+  u.halted = u.cHalt = u.debugen = true;
+  u.flash.fill(0xff, STAGE0_BASE - FLASH, FLASH_END - FLASH);
+  if (app) put32(u.flash, STAGE0_BASE_1M - FLASH, 0x2000a000); // Owon's app starts a page further on than on ours
+  const { sw: s } = await session(u);
+  assert.equal(await contact(s, quiet), runs ? 'resumed' : 'halted', what); check();
+  assert.deepEqual([u.halted, u.events], [!runs, runs ? ['fwdgt-hold', 'run'] : ['fwdgt-hold']], what); check();
+  await assert.rejects(identify(s), /not the scope's GD32F303/, what); check();
 }
 
 // --- a read-protected MCU: refused by name before any flash read, running or halted (wherever its PC is); only the watchdog touched
