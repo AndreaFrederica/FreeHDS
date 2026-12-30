@@ -1,4 +1,5 @@
 #include "meter_screen.h"
+#include "language.h"
 
 #include <string.h>
 
@@ -76,7 +77,7 @@ static uint8_t reading_colour(const ui_meter_view_t *v) {
 static void alarm_tag(const ui_meter_view_t *v, int x, int right) {
     static const char *const texts[][2] = {{"", ""}, {"(ALARM)", "(AL)"}, {"ALARM", "AL"}, {"ALARM HI", "HI"}, {"ALARM LO", "LO"}};
     if (v->alarm == METERALARM_IDLE || v->alarm > METERALARM_LOW) return;
-    const char *const *t = texts[v->alarm];
+    const char *t[] = {ui_tr(texts[v->alarm][0]), texts[v->alarm][1]};
     int room = right - x - (in_alarm(v) ? 8 : 2);  // a lit tag has a border
     int k = gfx_text_width(t[0], &font_small) > room;
     if (k && gfx_text_width(t[1], &font_small) > room) return;
@@ -91,15 +92,15 @@ static void status_bar(const ui_meter_view_t *v) {
     uint8_t text = v->current ? UI_WHITE : UI_TEXT;  // current mode: the whole bar red, nobody can miss it
     gfx_fill(0, 0, GFX_W, UI_STATUS_H - 1, v->current ? UI_RED : UI_BG);
     gfx_hline(0, UI_STATUS_H - 1, GFX_W, UI_FRAME);
-    int x = ui_tag(2, 1, 17, v->func, &font_small, v->current ? UI_WHITE : UI_CH1,
+    int x = ui_tag(2, 1, 17, ui_tr(v->func), &font_small, v->current ? UI_WHITE : UI_CH1,
                    v->current ? UI_RED : UI_BLACK) + 6;
     if (v->have_frame && v->ranged) {
         const char *manual = v->rec && v->alarm ? "MAN" : "MANUAL";  // both tags after it: no room for the word
-        x = gfx_text(x, ui_readout_y(0), v->autorange ? "AUTO" : manual, &font_small,
+        x = gfx_text(x, ui_readout_y(0), ui_tr(v->autorange ? "AUTO" : manual), &font_small,
                      v->autorange || v->current ? text : UI_ACCENT) + 6;
     }
     if (v->have_frame && v->range[0]) x = gfx_text(x, ui_readout_y(0), v->range, &font_small, text) + 6;
-    if (v->rec) x = ui_tag(x, 1, 17, "REC", &font_small, v->current ? UI_WHITE : UI_RED, v->current ? UI_RED : UI_WHITE) + 4;
+    if (v->rec) x = ui_tag(x, 1, 17, ui_tr("REC"), &font_small, v->current ? UI_WHITE : UI_RED, v->current ? UI_RED : UI_WHITE) + 4;
 
     int r = GFX_W - 2 - 17, sy = ui_readout_y(0);
     if (v->current && v->battery_low) gfx_round_fill(r - 2, 3, 21, 13, UI_BG);  // the red icon on the bar's usual colour
@@ -107,7 +108,7 @@ static void status_bar(const ui_meter_view_t *v) {
     r = ui_link_marks(ui_battery_text(r, v->battery, text), v->usb, v->ble) - 2;
     // The meter chip's link only when it is not up (owner: an OK link says nothing)
     static const char *const links[] = {"STARTING", "", "STALLED", "NO LINK"};
-    const char *ln = links[v->link & 3];
+    const char *ln = ui_tr(links[v->link & 3]);
     if (v->link == UI_LINK_DOWN) {
         r -= gfx_text_width(ln, &font_small) + 6;
         ui_tag(r, 4, 11, ln, &font_small, v->current ? UI_WHITE : UI_RED, v->current ? UI_RED : UI_WHITE);
@@ -128,17 +129,17 @@ typedef struct {
 
 static void row_fit(const ui_meter_view_t *v, row_t *r) {
     memset(r, 0, sizeof *r);
-    r->tag = v->hold ? "HOLD" : v->held || v->autohold ? "AUTO HOLD" : NULL;
+    r->tag = ui_tr(v->hold ? "HOLD" : v->held || v->autohold ? "AUTO HOLD" : NULL);
     bool tight = v->current && r->tag && (v->rel || v->loop[0]);  // all in 12 px, closer together
     r->f = v->current ? &font_small : &font_medium;
     r->head = tight ? &font_small : &font_medium;
     r->gap = tight ? 4 : v->current ? 6 : 8;
     r->head_gap = tight ? 6 : 8;
     int x = MARGIN, right = GFX_W - MARGIN;
-    if (v->current) x += gfx_text_width("CURRENT", r->head) + r->head_gap;
+    if (v->current) x += gfx_text_width(ui_tr("CURRENT"), r->head) + r->head_gap;
     if (v->current && v->jack) x += gfx_text_width(v->jack, r->head) + r->gap;
     if (r->tag) x += gfx_text_width(r->tag, r->f) + (v->hold || v->held ? 6 : 0) + r->gap;
-    if (v->rel) x += gfx_text_width("REL", r->f) + 6 + (tight ? 4 : 6);
+    if (v->rel) x += gfx_text_width(ui_tr("REL"), r->f) + 6 + (tight ? 4 : 6);
     r->x = x;
 
     if (v->hv) right -= STATE_H + STATE_H / 4 + 6;
@@ -158,7 +159,7 @@ static void row_fit(const ui_meter_view_t *v, row_t *r) {
     for (int i = 0; v->live[0] && !r->live && i < 2; i++) {  // else in the small font
         if (i) r->live_f = &font_small;
         // Room for a sign it may get: noise about zero doesn't make it come and go
-        w = gfx_text_width("LIVE", r->live_f) + 5 + gfx_text_width(v->live, r->live_f) + (v->live[0] == '-' ? 0 : gfx_text_width("-", r->live_f));
+        w = gfx_text_width(ui_tr("LIVE"), r->live_f) + 5 + gfx_text_width(v->live, r->live_f) + (v->live[0] == '-' ? 0 : gfx_text_width("-", r->live_f));
         r->live = x + w <= right;
     }
     // The reference goes before the live reading: it is known, and the tag stays
@@ -196,17 +197,17 @@ static void state_row(const ui_meter_view_t *v) {
     else if (v->dbm[0]) text_right(right, ty, v->dbm, &font_medium, UI_TEXT);  // AC volts as power (OpenOSC's dBm line; Meter > dBm)
 
     if (v->current) {
-        x = gfx_text(x, hy, "CURRENT", r.head, UI_RED) + r.head_gap;
+        x = gfx_text(x, hy, ui_tr("CURRENT"), r.head, UI_RED) + r.head_gap;
         if (v->jack) x = gfx_text(x, hy, v->jack, r.head, UI_TEXT) + r.gap;
     }
     if (v->hold || v->held) x = ui_tag(x, STATE_Y, STATE_H, r.tag, f, UI_RED, UI_WHITE) + r.gap;  // as the scope's STOP
     else if (r.tag) x = gfx_text(x, fy, r.tag, f, UI_MUTED) + r.gap;  // armed: waiting for a steady reading
-    if (v->rel) ui_tag(x, STATE_Y, STATE_H, "REL", f, UI_VIOLET, UI_BLACK);
+    if (v->rel) ui_tag(x, STATE_Y, STATE_H, ui_tr("REL"), f, UI_VIOLET, UI_BLACK);
     x = r.x;
     if (r.ref) x = gfx_text(x, fy, v->rel_ref, f, UI_TEXT) + r.gap;
     if (r.live) {
         int ly = gfx_text_top(STATE_Y, STATE_H, r.live_f);
-        x = gfx_text(x, ly, "LIVE", r.live_f, UI_MUTED) + 5;
+        x = gfx_text(x, ly, ui_tr("LIVE"), r.live_f, UI_MUTED) + 5;
         x = gfx_text(x, ly, v->live, r.live_f, UI_TEXT) + r.gap;
     }
     // Over the trend not beside another value: the colour runs
@@ -260,7 +261,7 @@ static void stats(const ui_meter_view_t *v, int y) {
     const char *const values[4] = {v->min, v->avg, v->max, n};
     const gfx_font_t *f = v->big ? &font_medium : &font_small;
     for (int i = 0; i < (v->big ? 3 : 4); i++) {
-        int x = gfx_text(places[v->big][i], y, labels[i], f, UI_MUTED) + (v->big ? 5 : 4);
+        int x = gfx_text(places[v->big][i], y, ui_tr(labels[i]), f, UI_MUTED) + (v->big ? 5 : 4);
         gfx_text(x, y, values[i], f, v->n ? UI_TEXT : UI_MUTED);
     }
 }

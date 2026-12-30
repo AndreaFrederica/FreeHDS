@@ -11,6 +11,7 @@
 #include "modes.h"
 #include "powermgr.h"
 #include "scheme.h"
+#include "ui/language.h"
 #include "settings.h"
 #include "ui/menu_scope.h"
 #include "ui/widgets.h"
@@ -52,6 +53,7 @@ bool sysmenu_get(uint16_t id, int32_t *v) {
     case UI_SYS_AUTOOFF: *v = powermgr_autooff(); return true;
     case UI_SYS_BEEP: *v = beep_enabled(); return true;
     case UI_SYS_WAKE: *v = powermgr_wake(); return true;
+    case UI_SYS_LANGUAGE: *v = ui_language; return true;
     case UI_SYS_SCHEME: *v = scheme_contrast(); return true;
     default: return false;
     }
@@ -69,6 +71,7 @@ SLOW bool sysmenu_set(uint16_t id, int32_t v) {
     case UI_SYS_AUTOOFF: powermgr_set_autooff((int)v); return true;
     case UI_SYS_BEEP: beep_set(v != 0); return true;
     case UI_SYS_WAKE: powermgr_set_wake((int)v); return true;
+    case UI_SYS_LANGUAGE: ui_language = v == UI_ZH_CN ? UI_ZH_CN : UI_EN; return true;
     case UI_SYS_SCHEME: sysmenu_set_scheme(v != 0); return true;
     default: return false;
     }

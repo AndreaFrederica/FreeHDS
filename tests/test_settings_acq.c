@@ -33,6 +33,7 @@
 #include "settings_log.h"
 #include "settings_level.h"
 #include "settings_record.h"
+#include "ui/language.h"
 #include "spi_hw.h"
 #include "sysmenu.h"
 #include "textwin.h"
@@ -326,10 +327,13 @@ static void ext_block(void) {
     settle();
     s = stored_rec();
     CHECK(memcmp(&s.ext, &zero, sizeof zero) == 0);  // the defaults are zeros
+    ui_language = UI_ZH_CN;
     clamp_factor = 6670, clamp_on = true;
     alarm_cfg = (struct meteralarm){99999999, -12345678, METERALARM_OUTSIDE, 5};  // every digit counts
     settle();
     s = stored_rec();
+    CHECK(s.ext.language == UI_ZH_CN && !strcmp(text_value("language="), "zh-CN"));
+    ui_language = UI_EN;
     CHECK(s.ext.clamp_factor == 6670 && settings_ext_valid(&s.ext));
     CHECK(strcmp(text_value("meter_clamp_uv_per_a="), "66700") == 0);
     CHECK(strcmp(text_value("meter_alarm="), "outside") == 0 && strcmp(text_value("meter_alarm_unit="), "kOhm") == 0);
@@ -338,17 +342,20 @@ static void ext_block(void) {
     alarm_cfg = (struct meteralarm){0};
     clamp_factor = METERCLAMP_DEFAULT;  // a power-on: the module's boot state, then the record
     settings_init(MODE_SCOPE);
+    CHECK(ui_language == UI_ZH_CN);
     CHECK(clamp_factor == 6670 && !clamp_on);
     CHECK(alarm_cfg.high == 99999999 && alarm_cfg.low == -12345678 && alarm_cfg.mode == METERALARM_OUTSIDE && alarm_cfg.unit == 5);
     clamp_on = true;
     settings_defaults();
     s = stored_rec();
+    CHECK(ui_language == UI_EN);
     CHECK(clamp_factor == METERCLAMP_DEFAULT && !clamp_on && memcmp(&s.ext, &zero, sizeof zero) == 0);
     CHECK(alarm_cfg.mode == METERALARM_OFF && alarm_cfg.high == 0 && alarm_cfg.low == 0 && alarm_cfg.unit == 0);
     alarm_cfg = (struct meteralarm){5000, 0, METERALARM_ABOVE, 0};
     clamp_factor = 6670;
     settle();
     s = stored_rec();
+    CHECK(s.ext.language == UI_EN);
     CHECK(s.ext.clamp_factor == 6670);
     CHECK(slog_write(&ring_fl, SETTINGS_VERSION, &s, SETTINGS_V1K_LEN));  // an older build saved in between
     clamp_factor = METERCLAMP_DEFAULT;

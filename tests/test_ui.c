@@ -16,6 +16,7 @@
 #include "ui/gfx.h"
 #include "ui/menu.h"
 #include "ui/menu_scope.h"
+#include "ui/language.h"
 #include "ui/meter_screen.h"
 #include "ui/scope_screen.h"
 #include "ui/widgets.h"
@@ -1080,7 +1081,10 @@ static void test_scope_softkeys(void) {
 static int32_t store[256];
 static int actions;
 static int32_t get(uint16_t id) { return store[id & 0xFF]; }
-static void set(uint16_t id, int32_t v) { store[id & 0xFF] = v; }
+static void set(uint16_t id, int32_t v) {
+    store[id & 0xFF] = v;
+    if (id == UI_SYS_LANGUAGE) ui_language = v == UI_ZH_CN ? UI_ZH_CN : UI_EN;
+}
 static void act(uint16_t id) { actions += id == UI_SYS_DEFAULTS; }
 // As scope_ui.c: unknown ids (submenu rows have 0) are disabled, yet submenus must open
 static bool enabled(uint16_t id) { return id != UI_ACQ_MODE && id != 0; }  // Mode stands in for a disabled row
@@ -1166,11 +1170,24 @@ static void test_menu(void) {
     ui_menu_open(&m, &ui_ch2_menu, &ops);
     CHECK(ui_menu_item(&m)->id == UI_CH2_ON && ui_menu_key(&m, KEY_BACK) == UI_MENU_CLOSED);
 
+    ui_menu_open(&m, &ui_system_menu, &ops);
+    ui_menu_key(&m, KEY_DOWN);
+    ui_menu_key(&m, KEY_DOWN);
+    CHECK(ui_menu_item(&m)->id == UI_SYS_LANGUAGE);
+    CHECK(ui_menu_key(&m, KEY_RIGHT) == UI_MENU_CHANGED && ui_language == UI_ZH_CN);
+    CHECK(!strcmp(ui_tr("Settings"), "设置") && !strcmp(ui_tr("Vpp"), "Vpp"));
+    CHECK(gfx_text_width("简体中文", &font_medium) == 48);
+    CHECK(gfx_text_halo(0, 0, "设置", &font_medium, UI_TEXT, UI_BG) == 24);
+    CHECK(gfx_text_scaled(0, 0, "语言", &font_medium, UI_TEXT, 2) == 48);
+    ui_menu_draw(&m);
+    CHECK(ui_menu_key(&m, KEY_LEFT) == UI_MENU_CHANGED && ui_language == UI_EN);
+    CHECK(!strcmp(ui_tr("Settings"), "Settings"));
+
     // System > Restore defaults runs the action; drawing a menu touches only the frame
     ui_menu_open(&m, &ui_settings_menu, &ops);
     ui_menu_key(&m, KEY_UP);
     ui_menu_key(&m, KEY_RIGHT);
-    for (int i = 0; i < 6; i++) {  // Brightness, Colors, Dim after, Auto off, Wake on, Key beep, Restore defaults
+    for (int i = 0; i < 7; i++) {  // Brightness, Colors, Language, Dim after, Auto off, Wake on, Key beep, Restore defaults
         ui_menu_key(&m, KEY_DOWN);
     }
     CHECK(ui_menu_item(&m)->id == UI_SYS_DEFAULTS);

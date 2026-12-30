@@ -1,4 +1,5 @@
 #include "widgets.h"
+#include "language.h"
 
 #include <string.h>
 
@@ -92,7 +93,7 @@ int ui_status_bar(const ui_status_t *s) {
     // One pill: the state's word (RUN/STOP without one), green running, orange waiting, red stopped
     const char *word = s->state ? s->state : s->running ? "RUN" : "STOP";
     bool stop = !s->running || word[0] == 'S', wait = !stop && word[0] == 'W';
-    ui_tag(2, 1, 17, word, &font_small, stop ? UI_RED : wait ? UI_ACCENT : UI_GREEN, stop ? UI_WHITE : UI_BLACK);
+    ui_tag(2, 1, 17, ui_tr(word), &font_small, stop ? UI_RED : wait ? UI_ACCENT : UI_GREEN, stop ? UI_WHITE : UI_BLACK);
     int r = GFX_W - 2 - 17;
     ui_battery(r, 5, s->battery, s->battery_low, s->battery_charging);
     r = ui_battery_text(r, s->battery, UI_TEXT);
@@ -112,7 +113,10 @@ void ui_softkeys(const ui_key_t keys[4], int y, int h, int selected) {
     gfx_fill(0, y, GFX_W, h, UI_BG);
     bool cards = h >= 26;
     for (int i = 0; i < 4; i++) {
-        const ui_key_t *k = &keys[i];
+        ui_key_t local = keys[i];
+        local.title = ui_tr(local.title);
+        local.value = ui_tr_value(local.value);
+        const ui_key_t *k = &local;
         int x = 2 + i * (UI_KEY_W + UI_KEY_GAP);
         int cy = y + 1, ch = h - 1;
         bool untitled = !k->title || !k->title[0], empty = untitled && !k->value;  // a value alone fills the key
@@ -153,7 +157,7 @@ void ui_softkeys(const ui_key_t keys[4], int y, int h, int selected) {
 }
 
 int ui_softkey_value_w(const char *title) {
-    return title && title[0] ? UI_KEY_W - 9 - gfx_text_width(title, &font_small) : UI_KEY_W - 6;
+    return title && title[0] ? UI_KEY_W - 9 - gfx_text_width(ui_tr(title), &font_small) : UI_KEY_W - 6;
 }
 
 #define READOUT_GAP 2
@@ -257,7 +261,7 @@ void ui_trend(int x, int y, int w, int h, const ui_trend_t *t, int most) {
         }
     }
     if (!have) {
-        gfx_text_box(x, y, gw, h, t->n ? "OL" : "no readings yet", &font_small, t->n ? UI_ACCENT : UI_MUTED,
+        gfx_text_box(x, y, gw, h, t->n ? "OL" : ui_tr("no readings yet"), &font_small, t->n ? UI_ACCENT : UI_MUTED,
                      GFX_CENTRE);
         return;
     }
@@ -300,7 +304,7 @@ static void msg_line(int x, int y, int w, int h, char *line) {
     int cells = 1;
     for (char *c = line; *c; c++) cells += *c == '\t';
     if (cells == 1) {
-        gfx_text_box(x, y, w, h, line, &font_medium, UI_TEXT, GFX_LEFT);
+        gfx_text_box(x, y, w, h, ui_tr(line), &font_medium, UI_TEXT, GFX_LEFT);
         return;
     }
     int first = 54, colw = (w - first) / (cells - 1);
@@ -336,7 +340,7 @@ void ui_msgbox(const char *title, const char *text, uint8_t accent) {
     gfx_fill(x, y, w, h, UI_PANEL);
     gfx_rect(x, y, w, h, accent);
     gfx_fill(x + 1, y + 1, w - 2, 16, accent);
-    gfx_text_box(x + 6, y + 1, w - 12, 16, title, &font_medium, UI_BLACK, GFX_LEFT);
+    gfx_text_box(x + 6, y + 1, w - 12, 16, ui_tr(title), &font_medium, UI_BLACK, GFX_LEFT);
     char line[48];
     int ly = y + 22;
     const char *p = text;
@@ -360,6 +364,7 @@ void ui_msgbox(const char *title, const char *text, uint8_t accent) {
 }
 
 void ui_toast_at(const char *text, uint8_t colour, int y) {
+    text = ui_tr(text);
     int w = gfx_text_width(text, &font_medium) + 16, h = 18;
     int x = (GFX_W - w) / 2;
     gfx_round_fill(x, y, w, h, colour);
@@ -377,10 +382,10 @@ void ui_progress_box(const char *title, int permille, const char *hint) {
     int x = (GFX_W - UI_PROGRESS_W) / 2, y = (GFX_H - UI_PROGRESS_H) / 2;
     gfx_fill(x, y, UI_PROGRESS_W, UI_PROGRESS_H, UI_PANEL);
     gfx_rect(x, y, UI_PROGRESS_W, UI_PROGRESS_H, UI_ACCENT);
-    gfx_text_box(x, y + 8, UI_PROGRESS_W, 16, title, &font_medium, UI_TEXT, GFX_CENTRE);
+    gfx_text_box(x, y + 8, UI_PROGRESS_W, 16, ui_tr(title), &font_medium, UI_TEXT, GFX_CENTRE);
     if (permille >= 0) {
         ui_progress_bar(x + 16, y + 34, UI_PROGRESS_W - 32, permille);
-        if (hint) gfx_text_box(x, y + 48, UI_PROGRESS_W, 12, hint, &font_small, UI_MUTED, GFX_CENTRE);
+        if (hint) gfx_text_box(x, y + 48, UI_PROGRESS_W, 12, ui_tr(hint), &font_small, UI_MUTED, GFX_CENTRE);
     }
 }
 

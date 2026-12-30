@@ -1,4 +1,5 @@
 #include "gen_screen.h"
+#include "language.h"
 
 #include <string.h>
 
@@ -109,11 +110,11 @@ static char *freq_exact(char *out, int32_t hz, unsigned mhz, const char *const *
 static void status_bar(const ui_gen_view_t *v) {
     gfx_fill(0, 0, GFX_W, UI_STATUS_H - 1, UI_BG);
     gfx_hline(0, UI_STATUS_H - 1, GFX_W, UI_FRAME);
-    int x = ui_tag(2, 1, 17, "GEN", &font_small, UI_ACCENT, UI_BLACK) + 4;
-    x = ui_tag(x, 1, 17, v->on ? "ON" : "OFF", &font_small, v->on ? UI_GREEN : UI_FRAME,
+    int x = ui_tag(2, 1, 17, ui_tr("GEN"), &font_small, UI_ACCENT, UI_BLACK) + 4;
+    x = ui_tag(x, 1, 17, ui_tr(v->on ? "ON" : "OFF"), &font_small, v->on ? UI_GREEN : UI_FRAME,
                v->on ? UI_BLACK : UI_TEXT) + 6;
     char f[24];
-    x = gfx_text(x, ui_readout_y(0), ui_gen_shape_label(v), &font_small, UI_TEXT) + 6;
+    x = gfx_text(x, ui_readout_y(0), ui_tr_value(ui_gen_shape_label(v)), &font_small, UI_TEXT) + 6;
     x = gfx_text(x, ui_readout_y(0), freq_exact(f, v->freq_hz, v->freq_mhz, hz_units), &font_small, UI_TEXT) + 6;
     if (v->load50) gfx_text(x, ui_readout_y(0), "50" UI_OHM, &font_small, UI_ACCENT);  // the figures are at 50 ohm
 
@@ -184,8 +185,8 @@ static void preview(const ui_gen_view_t *v) {
     for (int i = 0; i < 2; i++) {
         r -= gfx_text_width(ui_fmt_si_short(a, (float)level[i] / 1000.0f, "V"), &font_small);
         gfx_text(r, ty, a, &font_small, UI_TEXT);
-        r -= gfx_text_width(names[i], &font_small);
-        gfx_text(r, ty, names[i], &font_small, UI_MUTED);
+        r -= gfx_text_width(ui_tr(names[i]), &font_small);
+        gfx_text(r, ty, ui_tr(names[i]), &font_small, UI_MUTED);
         r -= 10;
     }
 
@@ -195,10 +196,10 @@ static void preview(const ui_gen_view_t *v) {
         int x = PREV_X + PREV_W - 6 - gfx_text_width(t, &font_small);
         int y = PREV_Y + PREV_H - 3 - font_small.height;
         gfx_text(x, y, t, &font_small, UI_TEXT);
-        gfx_text(x - gfx_text_width("Period ", &font_small), y, "Period ", &font_small, UI_MUTED);
+        gfx_text(x - gfx_text_width(ui_tr("Period "), &font_small), y, ui_tr("Period "), &font_small, UI_MUTED);
     }
     if (!v->on) {
-        gfx_text(PLOT_X + 4, PREV_Y + 3, "Output off", &font_small, UI_MUTED);
+        gfx_text(PLOT_X + 4, PREV_Y + 3, ui_tr("Output off"), &font_small, UI_MUTED);
     }
     if (v->lent_mv) {  // the rows are the generator's, for later; Output is the pulse's
         char t[24] = "Trigger out 0-";
@@ -209,7 +210,7 @@ static void preview(const ui_gen_view_t *v) {
     }
     if (v->load50) {  // Gen Out is a 50 ohm source: with nothing connected the jack carries twice the figures
         ui_fmt_si_short(a, (float)v->amp_mv / 500.0f, "Vpp");
-        int x = gfx_text(PLOT_X + 4, PREV_Y + PREV_H - 3 - font_small.height, "Open circuit ", &font_small, UI_MUTED);
+        int x = gfx_text(PLOT_X + 4, PREV_Y + PREV_H - 3 - font_small.height, ui_tr("Open circuit "), &font_small, UI_MUTED);
         gfx_text(x, PREV_Y + PREV_H - 3 - font_small.height, a, &font_small, UI_ACCENT);
     }
 }
@@ -271,10 +272,10 @@ static void row(const ui_gen_view_t *v, uint8_t id, int y, bool sel) {
         gfx_fill(x, y, 2, ROW_H, UI_ACCENT);
     }
     bool live = row_live(v, id);
-    gfx_text_box(x + 6, y, 120, ROW_H, row_name(id), &font_medium, live ? UI_TEXT : UI_MUTED, GFX_LEFT);  // as menu.c
+    gfx_text_box(x + 6, y, 120, ROW_H, ui_tr(row_name(id)), &font_medium, live ? UI_TEXT : UI_MUTED, GFX_LEFT);  // as menu.c
     int vx = x + w - 6;
     if (id == UI_GEN_ROW_OUTPUT) {
-        gfx_text_box(vx - 60, y, 60, ROW_H, v->on ? "ON" : "OFF", &font_medium, v->on ? UI_GREEN : UI_MUTED, GFX_RIGHT);
+        gfx_text_box(vx - 60, y, 60, ROW_H, ui_tr(v->on ? "ON" : "OFF"), &font_medium, v->on ? UI_GREEN : UI_MUTED, GFX_RIGHT);
         return;
     }
     if (sel && v->editing) {
@@ -282,7 +283,7 @@ static void row(const ui_gen_view_t *v, uint8_t id, int y, bool sel) {
         return;
     }
     char buf[24];
-    const char *s = row_value(v, id, buf);
+    const char *s = ui_tr_value(row_value(v, id, buf));
     uint8_t vc = !live ? UI_MUTED : sel ? UI_ACCENT : UI_TEXT;
     int ty = gfx_text_top(y, ROW_H, &font_medium);  // values in font_medium, as the names
     if (sel && (id == UI_GEN_ROW_SHAPE || id == UI_GEN_ROW_LOAD || id == UI_GEN_ROW_WAVE)) {  // a choice: Left and Right
@@ -294,7 +295,7 @@ static void row(const ui_gen_view_t *v, uint8_t id, int y, bool sel) {
     }
     gfx_text_box(vx - 140, y, 140, ROW_H, s, &font_medium, vc, GFX_RIGHT);
     if (!live && sel) {
-        gfx_text(x + 96, y + 3, "fixed: calibration", &font_small, UI_MUTED);
+        gfx_text(x + 96, y + 3, ui_tr("fixed: calibration"), &font_small, UI_MUTED);
     }
 }
 
@@ -324,7 +325,7 @@ SLOW void ui_gen_draw(const ui_gen_view_t *v) {
         }
         k[1] = (ui_key_t){rate ? "Sample rate" : "Frequency", f, 0, true};
         k[2] = (ui_key_t){"Amplitude", ui_fmt_si_short(a, (float)v->amp_mv / 1000.0f, "Vpp"), 0, !v->levels_fixed};
-        k[3] = (ui_key_t){"Output", v->on ? "ON" : "OFF", v->on ? UI_GREEN : 0, true};
+        k[3] = (ui_key_t){"Output", ui_tr(v->on ? "ON" : "OFF"), v->on ? UI_GREEN : 0, true};
     }
     ui_softkeys(k, UI_KEYS_Y, UI_KEYS_H, -1);
     if (v->toast[0]) {

@@ -1,4 +1,5 @@
 #include "menu.h"
+#include "language.h"
 
 #include "../hot.h"
 #include "../keys.h"
@@ -207,7 +208,7 @@ static void draw_title(const ui_menu_t *m, int x, int y, int w) {
     for (int i = 0; i < m->depth; i++) {
         bool last = i == m->depth - 1;
         int ty = gfx_text_top(y + 1, 16, &font_medium);  // the header: rows 1-16, its line at 17
-        tx = gfx_text(tx, ty, m->stack[i].page->title, &font_medium, last ? UI_ACCENT : UI_MUTED);
+        tx = gfx_text(tx, ty, ui_tr(m->stack[i].page->title), &font_medium, last ? UI_ACCENT : UI_MUTED);
         if (!last) {
             tx = gfx_text(tx + 3, ty, UI_TRI_RIGHT, &font_medium, UI_FRAME) + 3;
         }
@@ -231,7 +232,7 @@ static void draw_row(const ui_menu_t *m, const ui_item_t *it, int x, int y, int 
         gfx_fill(x, y, 2, UI_MENU_ROW, UI_ACCENT);
     }
     uint8_t nc = on ? UI_TEXT : UI_MUTED;
-    gfx_text_box(x + 6, y, w - 100, UI_MENU_ROW, it->name, &font_medium, nc, GFX_LEFT);  // name and value in one font
+    gfx_text_box(x + 6, y, w - 100, UI_MENU_ROW, ui_tr(it->name), &font_medium, nc, GFX_LEFT);  // name and value in one font
     int vx = x + w - 6;  // right edge of the value column
     char buf[24];
     switch (it->kind) {
@@ -240,7 +241,7 @@ static void draw_row(const ui_menu_t *m, const ui_item_t *it, int x, int y, int 
         break;
     case UI_ITEM_TOGGLE: {
         bool v = m->ops->get(it->id) != 0;
-        gfx_text_box(vx - 60, y, 60, UI_MENU_ROW, v ? "ON" : "OFF", &font_medium, v ? UI_GREEN : UI_MUTED, GFX_RIGHT);  // the row's font
+        gfx_text_box(vx - 60, y, 60, UI_MENU_ROW, ui_tr(v ? "ON" : "OFF"), &font_medium, v ? UI_GREEN : UI_MUTED, GFX_RIGHT);  // the row's font
         break;
     }
     case UI_ITEM_NUMBER:
@@ -250,7 +251,7 @@ static void draw_row(const ui_menu_t *m, const ui_item_t *it, int x, int y, int 
         }
         // fall through
     case UI_ITEM_CHOICE: {
-        const char *v = it->kind == UI_ITEM_NUMBER && !on ? "--" : ui_menu_value(m, it, buf);  // unused: no value
+        const char *v = it->kind == UI_ITEM_NUMBER && !on ? "--" : ui_tr_value(ui_menu_value(m, it, buf));  // unused: no value
         uint8_t vc = !on ? UI_MUTED : sel ? UI_ACCENT : UI_TEXT;
         int ty = gfx_text_top(y, UI_MENU_ROW, &font_medium);  // values in font_medium, as the names
         if (sel && it->kind == UI_ITEM_CHOICE && on) {

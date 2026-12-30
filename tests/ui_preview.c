@@ -15,6 +15,7 @@
 #include "ui/loader_screen.h"
 #include "ui/menu.h"
 #include "ui/menu_scope.h"
+#include "ui/language.h"
 #include "ui/meter_screen.h"
 #include "ui/scope_screen.h"
 #include "ui/widgets.h"
@@ -196,7 +197,10 @@ static void save(const char *dir, const char *name) {
 // Mock settings store behind the menu
 static int32_t store[256];
 static int32_t get(uint16_t id) { return store[id & 0xFF]; }
-static void set(uint16_t id, int32_t v) { store[id & 0xFF] = v; }
+static void set(uint16_t id, int32_t v) {
+    store[id & 0xFF] = v;
+    if (id == UI_SYS_LANGUAGE) ui_language = v == UI_ZH_CN ? UI_ZH_CN : UI_EN;
+}
 static bool enabled(uint16_t id) {  // every row, but the decode ones as scope_ui.c has them
     int p = store[UI_DEC_PROTO & 0xFF];
     bool pair = p == 5 || p == 7 || p == 8;  // RS-485, CAN, Modbus (decode_scpi.h)
@@ -1476,6 +1480,13 @@ int main(int argc, char **argv) {
     press(&m, to_sys, 4);
     ui_scope_draw(&view, &m);
     save(argv[1], "menu-system");
+    ui_menu_key(&m, KEY_RIGHT);
+    ui_scope_draw(&view, &m);
+    save(argv[1], "menu-system-zh");
+    ui_menu_key(&m, KEY_BACK);
+    ui_scope_draw(&view, &m);
+    save(argv[1], "menu-settings-zh");
+    set(UI_SYS_LANGUAGE, UI_EN);
 
     // Decode strip: UART at 9600 baud, "Hi" frames of 26 columns repeating, one framing error; a clipped frame
     strcpy(view.decode, "UART 9600");

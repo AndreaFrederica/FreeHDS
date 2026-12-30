@@ -331,9 +331,12 @@ PAGE(ui_reference_menu, "Reference", ref_items);
 static const char *const wakes[] = {"Keys only", "Meter", "Scope", "Both", 0};
 const char *const ui_scheme_names[] = {"Standard", "High contrast", 0};  // scheme.h
 
+static const char *const languages[] = {"English", "简体中文", 0};
+
 #define SYSTEM_ROWS                                                  \
     {"Brightness", UI_ITEM_NUMBER, UI_SYS_BRIGHTNESS, &brightness},  \
     {"Colors", UI_ITEM_CHOICE, UI_SYS_SCHEME, ui_scheme_names},     \
+    {"Language", UI_ITEM_CHOICE, UI_SYS_LANGUAGE, languages},        \
     {"Dim after", UI_ITEM_CHOICE, UI_SYS_DIM, dim},                  \
     {"Auto off", UI_ITEM_CHOICE, UI_SYS_AUTOOFF, autooff},           \
     {"Wake on", UI_ITEM_CHOICE, UI_SYS_WAKE, wakes},                 \

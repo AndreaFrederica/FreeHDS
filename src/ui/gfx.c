@@ -1,4 +1,5 @@
 #include "gfx.h"
+#include "language.h"
 
 #include <string.h>
 
@@ -261,9 +262,28 @@ int gfx_char_width(char ch, const gfx_font_t *f) {
     return w + f->spacing;
 }
 
+// The existing unit and icon codes are single bytes in the 0x80 range.
+// Only consume complete three-byte UTF-8 sequences from the Chinese labels.
+#ifndef FLASH_FOR_LOADER
+static uint16_t hanzi_code(const char *s) {
+    const unsigned char *p = (const unsigned char *)s;
+    if ((p[0] & 0xf0) != 0xe0 || (p[1] & 0xc0) != 0x80 || (p[2] & 0xc0) != 0x80) return 0;
+    return (uint16_t)(((p[0] & 15) << 12) | ((p[1] & 63) << 6) | (p[2] & 63));
+}
+
+static const gfx_font_t hanzi = {.width = 12, .height = 12, .row_bytes = 2};
+#endif
+
 int gfx_text_width(const char *s, const gfx_font_t *f) {
     int w = 0;
     for (; *s; s++) {
+#ifndef FLASH_FOR_LOADER
+        if (hanzi_code(s)) {
+            w += hanzi.width + f->spacing;
+            s += 2;
+            continue;
+        }
+#endif
         w += gfx_char_width(*s, f);
     }
     return w > 0 ? w - f->spacing : 0;
@@ -376,6 +396,20 @@ int gfx_text_zoom_xy(int x, int y, const char *s, const gfx_font_t *f, uint8_t c
     gfx_font_t own = *f;
 #endif
     for (; *s; s++) {
+#ifndef FLASH_FOR_LOADER
+        uint16_t code = hanzi_code(s);
+        if (code) {
+            const uint8_t *bits = rows_in ? ui_hanzi(code) : 0;
+            int top = (f->height - hanzi.height) / 2;
+            if (bits) {
+                if (xn == xd && yn == yd) glyph_1to1(x, y + top, bits, hanzi.width, &hanzi, c);
+                else glyph_zoom(x, y, bits, hanzi.width, &hanzi, c, top, xn, xd, yn, yd);
+            }
+            x += (hanzi.width + f->spacing) * xn / xd;
+            s += 2;
+            continue;
+        }
+#endif
         int g = rows_in ? glyph(f, *s) : -1;
         if (g >= 0) {
 #ifdef FLASH_FOR_LOADER
@@ -402,10 +436,28 @@ int gfx_text_halo(int x, int y, const char *s, const gfx_font_t *f, uint8_t c, u
     bool rows_in = y - 1 <= clip.y1 && y + f->height + 1 > clip.y0;
     gfx_font_t own = *f, of = *f;
     for (; *s; s++) {
-        int g = rows_in ? glyph(f, *s) : -1;
-        if (g >= 0) {
-            int gw = f->widths ? f->widths[g] : f->width, top;
-            const uint8_t *b = glyph_place(f, g, gw, &own, &top);
+        int gw = 0, top = 0, advance = gfx_char_width(*s, f);
+        const uint8_t *b = 0;
+#ifndef FLASH_FOR_LOADER
+        uint16_t code = hanzi_code(s);
+        if (code) {
+            own = hanzi;
+            gw = hanzi.width;
+            top = (f->height - hanzi.height) / 2;
+            advance = gw + f->spacing;
+            if (rows_in) b = ui_hanzi(code);
+            s += 2;
+        } else
+#endif
+        if (rows_in) {
+            int g = glyph(f, *s);
+            if (g >= 0) {
+                own = *f;
+                gw = f->widths ? f->widths[g] : f->width;
+                b = glyph_place(f, g, gw, &own, &top);
+            }
+        }
+        if (b) {
             of.height = (uint8_t)(own.height + 2);
             of.row_bytes = (uint8_t)(own.row_bytes + 1);  // 2 or 3 bytes cover the outline's gw + 2 columns
             int ob_rb = of.row_bytes, rows = of.height, rb = own.row_bytes;
@@ -424,7 +476,7 @@ int gfx_text_halo(int x, int y, const char *s, const gfx_font_t *f, uint8_t c, u
             glyph_1to1(x - 1, y + top - 1, ob, gw + 2, &of, halo);
             glyph_1to1(x, y + top, b, gw, &own, c);
         }
-        x += gfx_char_width(*s, f);
+        x += advance;
     }
     return x;
 }

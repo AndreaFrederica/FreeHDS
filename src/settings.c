@@ -29,6 +29,7 @@
 #include "powermgr.h"
 #include "refs_app.h"
 #include "scheme.h"
+#include "ui/language.h"
 #include "scope.h"
 #include "scope_ui.h"
 #include "scpi.h"
@@ -237,6 +238,7 @@ static void collect(struct settings *s) {
     s->loop_flags = lp->flags;
     settings_set_clamp_factor(s, meter_ui_clamp_factor());
     settings_set_alarm(s, meter_ui_alarm_settings());
+    s->ext.language = (uint8_t)ui_language;
     settings_ext_seal(&s->ext);
     s->probe[0] = (uint8_t)(1 + probe_idx(c1.probe));
     s->probe[1] = (uint8_t)(1 + probe_idx(c2.probe));
@@ -442,6 +444,7 @@ void settings_text(struct tw *w) {
     tw_kv(w, "measure_span", s.disp & SETTINGS_D_SPAN_RECORD ? "record" : "screen");
     tw_kv(w, "grid", s.flags & SETTINGS_F_NO_GRID ? "off" : "on");
     tw_kv(w, "key_beep", s.flags & SETTINGS_F_BEEP ? "on" : "off");
+    tw_kv(w, "language", s.ext.language == UI_ZH_CN ? "zh-CN" : "en");
     tw_kv(w, "colours", settings_more(&s) & SETTINGS_M_CONTRAST ? "high_contrast" : "standard");
 }
 
@@ -548,6 +551,7 @@ static void apply(const struct settings *s) {
     scope_ui_set_single_save(settings_more(s) & SETTINGS_M_SINGLE_SAVE);
     scope_ui_set_dec_table(settings_more(s) & SETTINGS_M_DEC_TABLE);
     logs_app_set_interval((settings_more(s) & SETTINGS_M_LOGINT) >> SETTINGS_M_LOGINT_SHIFT);
+    ui_language = s->ext.language == UI_ZH_CN ? UI_ZH_CN : UI_EN;
     bool contrast = settings_more(s) & SETTINGS_M_CONTRAST;
     if (contrast != scheme_contrast()) sysmenu_set_scheme(contrast);  // an unchanged boot writes nothing new
 

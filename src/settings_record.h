@@ -46,7 +46,7 @@ struct settings_ext {
     // Spare until 2026-12-22, zero: CH1's and CH2's vertical positions in counts (25 a division) from their defaults,
     // modulo 256: settings_pos()
     uint8_t pos[2];
-    uint8_t spare0;            // zero
+    uint8_t language;          // 0 English (formerly spare), 1 Simplified Chinese
     // The trigger's levels past 4 divisions from 0 V (a trace moved off the middle), in counts of the source's range; 0:
     // within them, so trig_mv, level2 or their range_ fields hold it. Those hold the 4 divisions for older builds
     int16_t level, level2;     // settings_far_level()

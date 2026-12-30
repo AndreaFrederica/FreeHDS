@@ -32,6 +32,7 @@
 #include "selfcal_ui.h"
 #include "settings.h"
 #include "ui/menu_scope.h"
+#include "ui/language.h"
 #include "ui/scope_screen.h"
 #include "ui_time.h"
 #include "sysmenu.h"
@@ -728,7 +729,7 @@ static bool op_enabled(uint16_t id) {
     case UI_TRGOUT_LEVEL: return trigout() != TRIGOUT_COMP;
     case UI_CH2_ON: case UI_CH1_VDIV: case UI_CH2_VDIV: case UI_TB_SCALE: case UI_TRIG_EDGE:
     case UI_TRIG_SWEEP: case UI_TRIG_SAVE: case UI_DISP_READOUTS: case UI_SYS_BRIGHTNESS: case UI_SYS_ABOUT:
-    case UI_GEN_OUTPUT: case UI_SYS_DIM: case UI_SYS_AUTOOFF: case UI_SYS_DEFAULTS: case UI_SYS_WAKE: case UI_SYS_SCHEME:
+    case UI_GEN_OUTPUT: case UI_SYS_DIM: case UI_SYS_AUTOOFF: case UI_SYS_DEFAULTS: case UI_SYS_WAKE: case UI_SYS_SCHEME: case UI_SYS_LANGUAGE:
     case UI_GEN_FREQ: case UI_GEN_AMP: case UI_GEN_OFFSET: case UI_GEN_SHAPE: case UI_DEC_PROTO:
         return true;
     case UI_GEN_LOAD: return !gen_levels_fixed();
@@ -1209,7 +1210,7 @@ static void fill(ui_scope_view_t *v) {
                          ui_input_names[sc->input <= SCOPE_IN_GND ? sc->input : 0], ui_probe_names[sk_probe_idx(sc)]);
     ch_name[2] = (char)('0' + t.source);
     cat3(v->key_value[2], sizeof v->key_value[2], t.gen ? "Gen" : ch_name, " ",
-         scope_hoff_rolling() ? "Roll" : ui_sweep_names[t.sweep % 3]);  // the menu's words
+         ui_tr(scope_hoff_rolling() ? "Roll" : ui_sweep_names[t.sweep % 3]));  // the menu's words
     copy(v->key_value[3], sizeof v->key_value[3], cu->on ? sk_cursor_name() : "Menu");  // the line the arrows move
     v->trig_edge = t.edge;
     if (t.gen) copy(v->trig_level, sizeof v->trig_level, "Gen");

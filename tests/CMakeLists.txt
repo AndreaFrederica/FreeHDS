@@ -152,7 +152,7 @@ set_target_properties(test_timebase PROPERTIES C_STANDARD 11)
 add_test(NAME timebase COMMAND test_timebase)
 
 # The UI toolkit (src/ui/): drawing, fonts, widgets, menus; also under test_gw_display
-set(UI_SOURCES ../src/ui/gfx.c ../src/ui/fonts.c ../src/ui/fonts_text.c ../src/ui/widgets.c ../src/ui/menu.c ../src/ui/menu_scope.c
+set(UI_SOURCES ../src/ui/gfx.c ../src/ui/language.c ../src/ui/fonts.c ../src/ui/fonts_text.c ../src/ui/widgets.c ../src/ui/menu.c ../src/ui/menu_scope.c
   ../src/ui/scope_screen.c ../src/ui/meter_screen.c ../src/ui/gen_screen.c ../src/ui/loader_screen.c ../src/genwave.c
   ../src/meterloop.c ../src/meterclamp.c ../src/meteralarm.c ../src/meterfmt.c)  # meterloop.c: the loop page's names
 
@@ -792,7 +792,7 @@ add_test(NAME record COMMAND test_record)
 
 # settings.c's Acquire block under stock's gateware: a stored Hi-res kept until another mode is picked, then given up;
 # Restore defaults through the real decode_scpi.c
-add_executable(test_settings_acq test_settings_acq.c ../src/settings.c ../src/decode_scpi.c ../src/scpi.c ${DECODE_SOURCES} ${SCOPE_SOURCES} ../src/settings_record.c
+add_executable(test_settings_acq test_settings_acq.c ../src/ui/language.c ../src/settings.c ../src/decode_scpi.c ../src/scpi.c ${DECODE_SOURCES} ${SCOPE_SOURCES} ../src/settings_record.c
   ../src/settings_level.c ../src/settings_log.c ../src/crc32.c ../src/meterfmt.c ../src/meterloop.c ../src/meterclamp.c ../src/meteralarm.c ../src/battery.c ../src/textwin.c)
 target_include_directories(test_settings_acq PRIVATE ../src)
 target_compile_options(test_settings_acq PRIVATE ${HOST_FLAGS}
@@ -804,7 +804,7 @@ set_target_properties(test_settings_acq PROPERTIES C_STANDARD 11)
 add_test(NAME settings_acq COMMAND test_settings_acq)
 # The same file under our gateware's core (gw_model.cmake): the trigger block applied, collected and changed
 function(gw_settings_test t model)
-  add_executable(test_${t} test_settings_acq.c ../src/settings.c ../src/decode_scpi.c ../src/scpi.c ${DECODE_SOURCES} ${SCOPE_SOURCES} ../src/settings_record.c
+  add_executable(test_${t} test_settings_acq.c ../src/ui/language.c ../src/settings.c ../src/decode_scpi.c ../src/scpi.c ${DECODE_SOURCES} ${SCOPE_SOURCES} ../src/settings_record.c
     ../src/settings_level.c ../src/settings_log.c ../src/crc32.c ../src/meterfmt.c ../src/meterloop.c ../src/meterclamp.c ../src/meteralarm.c ../src/battery.c ../src/textwin.c)
   target_include_directories(test_${t} PRIVATE ../src)
   target_compile_options(test_${t} PRIVATE ${HOST_FLAGS}
