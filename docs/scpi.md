@@ -294,7 +294,7 @@ reading (none yet, the link stalled) is `NAN` with `-230`.
 | `SYST:DMM:HOLD 0\|1`, `?`; `SYST:DMM:REL 0\|1`, `?` | MCU-side; `?` `1`/`0`. Hold reads `1` while auto hold holds a reading. Relative needs a reading (`-221`) |
 | `SYST:DMM:HOLD:MODE MAN\|AUTO`, `?` | Manual hold, or auto hold (user guide, Meter; holds a reading steady for a second). OpenOSC's `DEL` and `STAB` are not built: `-221` |
 | `SYST:DMM:STAT?`, `SYST:DMM:STAT:RES` | `count,min,max,average,quantity,sequence` (quantity 1 V, 2 A, 3 Ω, 4 F, 5 Hz); `NAN` when empty |
-| `SYST:DMM:TREN:SPAN 10\|60\|600\|3600`, `?` | Ours: the trend graph's span in seconds (the screen's Up/Down); kept over power-off; `-222` for other values |
+| `SYST:DMM:TREN:SPAN 10\|60\|600\|3600`, `?` | Ours: the trend graph's span in seconds (the trend view's Left/Right); kept over power-off; `-222` for other values |
 | `SYST:DMM:TREN:DISP ON\|OFF`, `SYST:DMM:DEB ON\|OFF`, `?` | Ours: Settings > Meter's Trend graph and Debug line (`0`/`1`) |
 
 Current is never selected unasked: only by `CONF:CURR`, `CONF:MCUR` or `CONF:LOOP`, F3 (A) or F4 from a current function (mA).

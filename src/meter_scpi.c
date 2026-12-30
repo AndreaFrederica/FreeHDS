@@ -368,7 +368,7 @@ static int number(const scpi_req_t *req, double *v) {
     return scpi_param_number(req->params, v, NULL) ? SCPI_OK : SCPI_ERR_DATA_TYPE;
 }
 
-// Ours: the meter trend's span in seconds, 10, 60, 600 or 3600 (the screen's Up/Down)
+// Ours: the meter trend's span in seconds, 10, 60, 600 or 3600 (the trend view's Left/Right)
 static const long span_s[METER_SPANS] = {10, 60, 600, 3600};
 
 static int s_trend_span(const scpi_req_t *req) {

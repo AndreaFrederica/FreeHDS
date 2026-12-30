@@ -120,6 +120,19 @@ const char *meterfmt_range_label(enum meter_func f, uint8_t range) {
     return NULL;
 }
 
+int meterfmt_range_next(enum meter_func f, uint8_t range, bool up) {
+    bool volts = f == METER_DCV || f == METER_ACV;
+    if (!volts && f != METER_OHM && f != METER_CAP) return METER_RANGE_NONE;
+    const char *from = meterfmt_range_label(f, range);
+    if (!from) return METER_RANGE_END;
+    for (int r = range + (up ? 1 : -1); r >= (volts ? 1 : 0) && r < 8; r += up ? 1 : -1) {
+        const char *to = meterfmt_range_label(f, (uint8_t)r);
+        if (!to) break;
+        if (strcmp(to, from)) return r;
+    }
+    return METER_RANGE_END;
+}
+
 void meterfmt_lcd_label(const char *label, char *out, int cap) {
     int k = 0;
     for (const char *s = label ? label : ""; *s && k + 1 < cap; s++) {
@@ -347,6 +360,12 @@ void meterfmt_session_restart(struct meter_session *s, enum meter_func f) {
 void meterfmt_session_clear_stats(struct meter_session *s) {
     s->n = 0;
     s->min = s->max = s->sum = 0;
+    s->by_range = false;
+}
+
+void meterfmt_session_clear_range(struct meter_session *s) {
+    meterfmt_session_clear_stats(s);
+    s->by_range = true;
 }
 
 static void show(struct meter_session *s) {

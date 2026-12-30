@@ -586,13 +586,13 @@ in the reading's unit and decimals, at the same places in the same font in every
 build with `-DMETER_NOTES=ON` to see them in the state row; the readings they flag stay out of the statistics either way.
 In any current mode the status bar turns red, the state row reads `CURRENT` and the jack to use (`A jack` for A,
 `mA jack` for mA: the case marks the jacks `A` and `mA`, owner 2026-11-30), then `HOLD`, `AUTO HOLD` and `REL` as elsewhere, and the reading turns red. The default
-view is big; Down shows the trend under smaller digits, with the unit beside them on their baseline. The reading is in seven
+view is big; HOR shows the trend under smaller digits, with the unit beside them on their baseline. The reading is in seven
 segments (about 110 px tall in the big view; Plex digits, OpenOSC's, reach only about 60 across the width), the unit
 beside it in Plex. The trend view is a graph of 10 s, 1 min,
-10 min or 1 h (Left/Right; 1 min at first; 240 columns, each the lowest and highest reading of its slice of time, drawn
+10 min or 1 h (Left/Right in this view; 1 min at first; 240 columns, each the lowest and highest reading of its slice of time, drawn
 as a bar, so a slow trend keeps its spikes; a very noisy one in wider bars; autoscaled, OL as orange marks along the top, gaps without a reading;
-frozen by hold, restarted by a function change, relative, the current clamp, Back or a change of span). The soft keys (cards, as on the scope) show each key's
-unit and group; the top bar names the function. Down shows the trend. System opens **Settings**: a Meter page (Log, Log interval, Trend span, Trend graph, Auto hold, Diode beep, dBm (OFF, 50 Ω, 600 Ω), 4-20mA loop, Voltage warning, Warn at DC, Warn at AC, Warning color, Debug line: frame and bad-frame counts, the last frame in hex, Current clamp, Limit alarm) and the System page the scope and generator share (Brightness, Colors, Dim after, Auto off, Wake on, Key beep, Restore defaults, About).
+frozen by hold, restarted by a function change, relative, the current clamp, Back or a change of span, but not by a change of range). The soft keys (cards, as on the scope) show each key's
+unit and group; the top bar names the function. System opens **Settings**: a Meter page (Log, Log interval, Trend span, Trend graph, Auto hold, Diode beep, dBm (OFF, 50 Ω, 600 Ω), 4-20mA loop, Voltage warning, Warn at DC, Warn at AC, Warning color, Debug line: frame and bad-frame counts, the last frame in hex, Current clamp, Limit alarm) and the System page the scope and generator share (Brightness, Colors, Dim after, Auto off, Wake on, Key beep, Restore defaults, About).
 
 **Meter log.** Settings > Meter > **Log** On records the reading every **Log interval** (1 s, 2 s, 5 s, 10 s, 30 s, 1 min, 2 min,
 5 min or 10 min; kept over power-off) until you switch it Off, leave the meter screen, or it is full (about 400,000 readings:
@@ -680,7 +680,7 @@ switches off). It is kept over power-off with its exact limits and unit. Over SC
 `SYST:DMM:CONT ALARM...` ([SCPI](scpi.md)).
 
 Hold, relative and the statistics are kept in the MCU, from U15's readings. A function change ends all three; relative,
-Back and a range chosen by hand (a key, `:DMM:RANGE`) restart the statistics, an autorange step keeps them (owner). OL readings are left out of them, and so are frames taken while U15 switches or within
+Back and a range chosen by hand (a key, `:DMM:RANGE`) restart the statistics, an autorange step keeps them (owner); the trend goes on over both. OL readings are left out of them, and so are frames taken while U15 switches or within
 500 ms after any change (they showed half-switched values), and the first frame after U15 changes range by itself in autorange (it can show 0 or the old digits at the new scale). The first reading comes about 1.1 s after a function key.
 
 | Key | Does |
@@ -689,10 +689,11 @@ Back and a range chosen by hand (a key, `:DMM:RANGE`) restart the statistics, an
 | F2 (Res/Cap) | Resistance, then continuity, then diode, then capacitance |
 | F3 (A) | Current, DC 10 A; again: AC 10 A (and back). The A jack |
 | F4 (mV, mA) | DC mV; again: AC mV. From a current function: DC mA, then AC mA (the mA jack) |
-| Measure | Range step (manual, then the next range, as Owon's key does) |
+| HOR | The trend view, or back to the big view |
+| Up, Down | The next higher or lower range, manual from then on; a toast names it, or says it is the highest or lowest. The meter chip can only step up, so Down goes round all ranges: up to about 2 s in volts, 4 s in ohms and capacitance. Presses add up. In mV, mA, A, Hz, diode and continuity there is none to choose. Volts end at 2 V: mV is F4 |
+| Measure | Range step (manual, then the next range, after the highest the lowest, as Owon's key does) |
 | Auto | Autorange |
-| Down, Up | Show the trend, hide it (the big view) |
-| Left, Right | The trend's span, shorter or longer: 10 s, 1 min, 10 min, 1 h (the graph's label shows it; a toast in the big view, `limit` at the ends; it restarts the trend) |
+| Left, Right | In the trend view its span, shorter or longer: 10 s, 1 min, 10 min, 1 h (a toast and the graph's label show it, `limit` at the ends; it restarts the trend). Nothing in the big view |
 | Play/Pause | Hold on/off (the trend freezes too). In auto hold it lets go of the held reading |
 | Trig/Δ | Auto hold on or off (owner, 2026-12-03: stock's tap was relative) |
 | Trig/Δ, held 1 s | Relative on/off, to the reading shown (the tap before it is taken back): Δ is the key's meter function |

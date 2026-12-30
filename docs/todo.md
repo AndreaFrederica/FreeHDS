@@ -46,8 +46,8 @@ overnight-run validation and the checks done since are in git history (tag `v0.9
     sector edge (6 min at 1 s) and its REC mark (done 2026-12-03 over BLE); a second log beside the first;
     a Save while stopped gives the CSV with the right volts and times (against `WAV:DATA?`), and Save right after says
     Busy until it is stored; a long log (hours) with the screen dimmed and auto off set.
-11. **Meter keys** (2026-12-03): F1/F2 taps checked over BLE; Down/Up showing and hiding the trend and Left/Right its
-    span not yet. Left for the owner (a current function puts a shunt across the leads): holding F1 for DC A and F2 for
+11. **Meter keys** (2026-12-03): F1/F2 taps checked over BLE; HOR for the trend view, Left/Right for its span and Up/Down for the range
+    (2026-12-29: each range up and down in V, ohms and capacitance, the time Down takes, the trend going on) not yet. Left for the owner (a current function puts a shunt across the leads): holding F1 for DC A and F2 for
     AC A, F1/F2 taps between A and mA, F1/F2 held again, F3 and F4 leaving current, and a tap never selecting current.
 
 ## Open, without the owner (Gen Out on CH1, USB, SWD)

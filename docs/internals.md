@@ -628,7 +628,12 @@ session itself isn't touched. Where it has no room (`ui_meter_shows_live`) it is
 top as before). `trend_tick` samples the reading shown every 20 ms (U15 converts about twice a second; the frames repeat the
 conversion), and `meterfmt_trend_step` closes a column when its time is up: numbers give the bar, only OL an OL mark, only gaps a gap.
 A hold stops the sampling, and the first sample after it closes one column and starts a fresh one (no catching up). A change of
-span, function, relative, Back or Clear restarts the ring. The span is saved (settings block at offset 120).
+span, function, relative, Back or Clear restarts the ring; a range chosen by hand clears the statistics alone (`by_range`; owner, 2026-12-29). The span is saved (settings block at offset 120).
+
+**Range steps by Up and Down** (`meter_range_nudge`, `meterfmt_range_next`): U15 knows only `03` (from autorange: manual in the same range; then the next range, round after the last) and `06`. So a step sends `03`
+until the frames show the range sought in manual, 500 ms and two frames apart as the seek of `RANG`, but without its `06` first, which would start from the signal's range. Down is all the way round: in the model
+(`test_meter_range.c`) 3.5 s at most in ohms. A press during a step moves the goal on. A range U15 turns out not to have ends the step once it is back at the first. That U15 goes round in every function, and its
+ranges in ohms and capacitance, are not measured yet (`docs/todo.md`).
 
 **Range changes by U15 itself** (OpenOSC #151: the first frame after an autorange switch can be 0 or the old digits at the new
 scale). `meterfmt_rangewatch` compares each frame's range index (and, for two numbers, its decimals) with the frame before and
