@@ -34,4 +34,6 @@ void analysis_key(int key);
 bool analysis_update(uint32_t now);
 void analysis_draw(void);
 unsigned analysis_export(void);
+// Bode state for desktop clients. points is the number of completed frequency points.
+bool analysis_bode_status(unsigned *points, unsigned *total);
 #endif

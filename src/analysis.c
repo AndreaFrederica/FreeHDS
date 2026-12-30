@@ -670,6 +670,12 @@ unsigned analysis_export(void) {
     return 4 + sizeof values + sizeof scope_work.fft.power;
 }
 
+bool analysis_bode_status(unsigned *points, unsigned *total) {
+    if (points) *points = plot.mode == ANALYSIS_BODE ? plot.captures : 0;
+    if (total) *total = SWEEP_CAP;
+    return analysis_active() && plot.mode == ANALYSIS_BODE;
+}
+
 static int label(int x, int y, const char *text, uint8_t colour) {
     return gfx_text(x, y, text, &font_small, colour) + 4;
 }

@@ -95,6 +95,30 @@ static int q_distortion(const scpi_req_t *req, scpi_out_t *out) {
     return SCPI_OK;
 }
 
+static int q_bode_state(const scpi_req_t *req, scpi_out_t *out) {
+    (void)req;
+    unsigned points, total;
+    if (!analysis_bode_status(&points, &total)) {
+        scpi_out_str(out, "IDLE,0,0");
+        return SCPI_OK;
+    }
+    scpi_out_str(out, points >= total ? "DONE," : "RUN,");
+    scpi_out_int(out, (long)points);
+    scpi_out_str(out, ",");
+    scpi_out_int(out, (long)total);
+    return SCPI_OK;
+}
+
+static int q_bode_data(const scpi_req_t *req, scpi_out_t *out) {
+    (void)req;
+    unsigned points, total;
+    if (!analysis_bode_status(&points, &total) || !points) return reply_nan(out, ERR_NO_DATA);
+    unsigned n = analysis_export();
+    if (n < 4 || memcmp(deep_buffer(), "BODE", 4) != 0) return reply_nan(out, ERR_NO_DATA);
+    scpi_out_block(out, deep_buffer() + 4, n - 4);
+    return SCPI_OK;
+}
+
 static int q_text(const scpi_req_t *req, scpi_out_t *out) {
     scpi_out_str(out, (const char *)req->ctx);
     return SCPI_OK;
@@ -1475,7 +1499,8 @@ static const scpi_cmd_t cmds[] = {
     {":SYSTem:CLOCk:MODE", NULL, q_nan, NULL},
     {":WAVeform:SPECtrum", NULL, q_spectrum, NULL},
     {":WAVeform:SPECtrum:DISTortion", NULL, q_distortion, NULL},
-    {":BODE:STATe", NULL, q_nan, NULL},
+    {":BODE:STATe", NULL, q_bode_state, NULL},
+    {":BODE:DATA", NULL, q_bode_data, NULL},
     {":MEASure:FCNT", NULL, q_fcnt, NULL},
     {":MEASure:FCNT:QUALity", NULL, q_fcnt, (void *)1},
     {":CHANnel#:FCNT", NULL, q_fcnt, NULL},
