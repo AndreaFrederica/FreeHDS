@@ -1159,8 +1159,15 @@ static void spectrum(void) {
         gfx_vline(32 + x, top, bar ? 185 - top : 1, UI_CH2);
     }
     for (int y = 0; y <= 4; y++) number(3, start - 5 + step * y, (float)(-db * y), 0, "");
+    // Keep the frequency scale visible at the lower edge of the spectrum.
+    // The marker readout remains on the line below so its unit cannot be mistaken for an axis label.
+    char axis[20];
+    gfx_fill(32, 186, 300, 13, UI_BG);
+    label(32, 190, ui_fmt_si_short(axis, 0, "Hz"), UI_MUTED);
+    const char *edge = ui_fmt_si_short(axis, plot.rate / 2, "Hz");
+    label(332 - gfx_text_width(edge, &font_small), 190, edge, UI_MUTED);
     if (!plot.tone.peaks[0]) {
-        label(32, 190, ui_tr("No signal"), UI_ACCENT);
+        label(32, 204, ui_tr("No signal"), UI_ACCENT);
         return;
     }
     int marker = 32 + plot.cursor / 2;
@@ -1169,14 +1176,14 @@ static void spectrum(void) {
         for (int y = start; y <= 184; y += 4) gfx_pixel(marker, y, UI_PINK);
     } else gfx_vline(marker, start, 185 - start, UI_PINK);
     float bin = plot.marker ? (float)plot.cursor : plot.tone.bin;
-    int x = frequency(12, 190, bin * plot.rate / N);
-    x = number(x + 4, 190, p[plot.cursor], 1, "dBFS");
+    int x = frequency(12, 204, bin * plot.rate / N);
+    x = number(x + 4, 204, p[plot.cursor], 1, "dBFS");
     if (plot.mode == ANALYSIS_GAIN) {
-        x = number(x + 4, 190, plot.transfer.gain_db, 2, "dB");
-        number(x, 190, plot.transfer.phase_deg, 1, UI_DEGREE);
+        x = number(x + 4, 204, plot.transfer.gain_db, 2, "dB");
+        number(x, 204, plot.transfer.phase_deg, 1, UI_DEGREE);
     } else if (plot.tone.thd >= 0) {
-        x = label(x + 8, 190, "THD", UI_MUTED);
-        number(x, 190, plot.tone.thd, 2, "%");
+        x = label(x + 8, 204, "THD", UI_MUTED);
+        number(x, 204, plot.tone.thd, 2, "%");
     }
 }
 
