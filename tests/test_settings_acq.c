@@ -136,6 +136,9 @@ bool meter_is_current(enum meter_func f) { return (void)f, false; }
 enum meter_func meter_saved_func(void) { return METER_DCV; }
 void meter_set_diode_beep(bool on) { (void)on; }
 void meter_set_resume(enum meter_func f) { (void)f; }
+static struct sensor_config sensor = SENSOR_DEFAULT;
+const struct sensor_config *meter_ui_sensor(void) { return &sensor; }
+void meter_ui_set_sensor(const struct sensor_config *cfg) { sensor = *cfg; }
 unsigned meter_ui_dbm_ref(void) { return 0; }
 unsigned meter_ui_hv_colour(void) { return 0; }
 bool meter_ui_hv_on(void) { return true; }
@@ -173,6 +176,10 @@ void refs_app_restore(uint16_t v) { (void)v; }
 uint16_t refs_app_state(void) { return 0; }
 bool scheme_contrast(void) { return false; }
 bool scope_ui_dec_table(void) { return false; }
+char ui_user_unit[5] = "User";
+static bool menu_first;
+bool scope_ui_menu_first(void) { return menu_first; }
+void scope_ui_set_menu_first(bool on) { menu_first = on; }
 static unsigned meter_display;
 unsigned scope_ui_meter_display(void) { return meter_display; }
 void scope_ui_set_meter_display(unsigned v) { meter_display = v; }
@@ -185,6 +192,9 @@ void scope_ui_set_meas_both(bool on) { (void)on; }
 void scope_ui_set_prefs(uint16_t m, uint8_t ch, bool r) { (void)m, (void)ch, (void)r; }
 void scope_ui_set_single_save(bool on) { (void)on; }
 void scope_ui_set_span_record(bool on) { (void)on; }
+uint32_t analysis_saved_uv(int ch, uint32_t uv) { (void)ch; return uv; }
+void analysis_saved_window(uint16_t *tb, int32_t *offset) { (void)tb; (void)offset; }
+unsigned scope_ui_saved_sweep(unsigned current) { return current; }
 bool scope_ui_single_save(void) { return false; }
 bool scope_ui_span_record(void) { return false; }
 void sysmenu_set_scheme(bool c) { (void)c; }
@@ -331,14 +341,19 @@ static void ext_block(void) {
     s = stored_rec();
     CHECK(memcmp(&s.ext, &zero, sizeof zero) == 0);  // the defaults are zeros
     ui_language = UI_ZH_CN;
+    memcpy(ui_user_unit, "Pa\0\0", 5);
+    menu_first = true;
     meter_display = SCOPE_DMM_TREND;
     ui_set_readout_language(READOUT_EN);
     clamp_factor = 6670, clamp_on = true;
+    sensor = (struct sensor_config){.kind = SENSOR_LINEAR, .gain = -123456, .offset = 99999999, .unit = 9, .temp_unit = 2, .cold_c = 50};
     alarm_cfg = (struct meteralarm){99999999, -12345678, METERALARM_OUTSIDE, 5};  // every digit counts
     settle();
     s = stored_rec();
     CHECK(s.ext.language == UI_ZH_CN && !strcmp(text_value("language="), "zh-CN"));
     CHECK(s.ext.meter_display == SCOPE_DMM_TREND);
+    memcpy(ui_user_unit, "User", 5);
+    menu_first = false;
     meter_display = 0;
     CHECK(s.ext.readout_language == READOUT_EN && !strcmp(text_value("readout_language="), "en"));
     ui_set_readout_language(READOUT_SYSTEM);
@@ -350,8 +365,12 @@ static void ext_block(void) {
           strcmp(text_value("meter_alarm_low_thousandths="), "-12345678") == 0);
     alarm_cfg = (struct meteralarm){0};
     clamp_factor = METERCLAMP_DEFAULT;  // a power-on: the module's boot state, then the record
+    sensor = (struct sensor_config)SENSOR_DEFAULT;
     settings_init(MODE_SCOPE);
-    CHECK(meter_display == SCOPE_DMM_TREND);
+    CHECK(sensor.kind == SENSOR_LINEAR && sensor.gain == -123456 && sensor.offset == 99999999);
+    CHECK(sensor.unit == 9 && sensor.temp_unit == 2 && sensor.cold_c == 50);
+    CHECK(!strcmp(ui_user_unit, "Pa"));
+    CHECK(menu_first && meter_display == SCOPE_DMM_TREND);
     CHECK(ui_language == UI_ZH_CN && ui_readout_language == READOUT_EN);
     CHECK(clamp_factor == 6670 && !clamp_on);
     CHECK(alarm_cfg.high == 99999999 && alarm_cfg.low == -12345678 && alarm_cfg.mode == METERALARM_OUTSIDE && alarm_cfg.unit == 5);
@@ -359,6 +378,7 @@ static void ext_block(void) {
     settings_defaults();
     s = stored_rec();
     CHECK(ui_language == UI_EN && ui_readout_language == READOUT_SYSTEM);
+    CHECK(sensor.kind == SENSOR_OFF && sensor.gain == 1000 && sensor.offset == 0 && sensor.cold_c == 25);
     CHECK(clamp_factor == METERCLAMP_DEFAULT && !clamp_on && memcmp(&s.ext, &zero, sizeof zero) == 0);
     CHECK(alarm_cfg.mode == METERALARM_OFF && alarm_cfg.high == 0 && alarm_cfg.low == 0 && alarm_cfg.unit == 0);
     alarm_cfg = (struct meteralarm){5000, 0, METERALARM_ABOVE, 0};

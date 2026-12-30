@@ -39,9 +39,13 @@ unsigned meter_ui_hv_colour(void) { return hv_col; }
 void meter_ui_set_hv_on(bool on) { hv_on = on; }
 bool meter_ui_set_hv_volts(bool ac, unsigned v) { return v >= 10 && v <= 250 && (hv_v[ac] = v, true); }
 bool meter_ui_set_hv_colour(unsigned c) { return c < 8 && (hv_col = c, true); }
+const char *const ui_sensors[] = {"OFF", "PT100", "PT1000", "TC K", "TC J", "TC T", "TC E", "TC N", "Scale", NULL};
+const char *const ui_sensor_units[] = {"%", "kPa", "bar", "V", "A", "mA", "rpm", "mm", "ppm", "lux", NULL};
+const char *const ui_search_modes[] = {"Any", "Error", "Byte", "NACK", "DMX", "RDM", "Response", "RDM NACK", "Discovery", "PID", "UID", NULL};
+static int32_t sensor_gain;
 static unsigned dbm_ref;
 unsigned meter_ui_dbm_ref(void) { return dbm_ref; }
-bool meter_ui_set_dbm_ref(unsigned r) { return r < 3 && (dbm_ref = r, true); }
+bool meter_ui_set_dbm_ref(unsigned r) { return r < METER_DBM_REFS && (dbm_ref = r, true); }
 static bool diode_beep;
 void meter_set_diode_beep(bool on) { diode_beep = on; }
 bool meter_diode_beep(void) { return diode_beep; }
@@ -51,6 +55,7 @@ static struct meteralarm alarm_cfg;
 static bool clamp_on;
 static int32_t clamp_factor = METERCLAMP_DEFAULT;
 int32_t meter_ui_setting(uint16_t id) {
+    if (id == UI_SENSOR_GAIN) return sensor_gain;
     switch (id) {
     case UI_METER_ALARM: return alarm_cfg.mode;
     case UI_METER_ALARM_UNIT: return alarm_cfg.unit;
@@ -69,6 +74,7 @@ int32_t meter_ui_setting(uint16_t id) {
     }
 }
 void meter_ui_set_setting(uint16_t id, int32_t v) {
+    if (id == UI_SENSOR_GAIN) sensor_gain = v;
     switch (id) {
     case UI_METER_ALARM: alarm_cfg.mode = (uint8_t)v; break;
     case UI_METER_ALARM_UNIT: alarm_cfg.unit = (uint8_t)v; break;
@@ -461,6 +467,10 @@ int main(void) {
     q("CHAN3:CONT? SCALE");
     CHECK(err() != 0);
     CHECK(!strcmp(q("ACQ:CONT? TIMEBASE"), "NAN") && err() == SCPI_ERR_ILLEGAL_VALUE);
+    q("ACQ:CONT UIDHIGH,16777215");
+    CHECK(err() == 0 && !strcmp(q("ACQ:CONT? UIDHIGH"), "16777215"));
+    q("ACQ:CONT PID,65536");
+    CHECK(err() == -222);
     q("MEAS:CONT BASIS,1");
     CHECK(err() == 0 && store[UI_MEAS_SPAN] == 1 && !strcmp(q("MEAS:CONT? BASIS"), "1,\"Record\""));
     busy = true;  // Auto Setup or Self calibration: writes refused, reads answer
@@ -521,8 +531,10 @@ int main(void) {
     CHECK(!strcmp(q("SYST:DMM:CONT? DBM"), "0,\"Off\""));  // off by default; plain ohms, no UI glyph
     q("SYST:DMM:CONT DBM,2");
     CHECK(err() == 0 && dbm_ref == 2 && !strcmp(q("SYST:DMM:CONT? DBM"), "2,\"600\""));
-    CHECK(!strcmp(q("SYST:DMM:CONT:OPT? DBM"), "3,3,\"Off\",\"50\",\"600\""));
-    q("SYST:DMM:CONT DBM,3");
+    CHECK(!strcmp(q("SYST:DMM:CONT:OPT? DBM"), "7,7,\"Off\",\"50\",\"600\",\"4\",\"8\",\"75\",\"dBV\""));
+    q("SYST:DMM:CONT GAIN,-125000");
+    CHECK(err() == 0 && !strcmp(q("SYST:DMM:CONT? GAIN"), "-125000"));
+    q("SYST:DMM:CONT DBM,7");
     CHECK(err() == -222 && dbm_ref == 2);
     CHECK(!strcmp(q("SYST:DMM:CONT? DIODEBEEP"), "0,\"Off\""));  // off by default
     q("SYST:DMM:CONT DIODEBEEP,ON");
@@ -580,7 +592,7 @@ int main(void) {
     // the limit alarm, ours: limits in thousandths of its unit
     CHECK(!strcmp(q("SYST:DMM:CONT? ALARM"), "0,\"Off\"") && !strcmp(q("SYST:DMM:CONT? ALARMHIGH"), "0"));
     CHECK(!strcmp(q("SYST:DMM:CONT:OPT? ALARM"), "4,4,\"Off\",\"Above\",\"Below\",\"Outside\""));
-    CHECK(!strncmp(q("SYST:DMM:CONT:OPT? ALARMUNIT"), "12,12,\"V\",\"mV\",\"A\",\"mA\",\"Ohm\",\"kOhm\",", 37));
+    CHECK(!strncmp(q("SYST:DMM:CONT:OPT? ALARMUNIT"), "13,13,\"V\",\"mV\",\"A\",\"mA\",\"Ohm\",\"kOhm\",", 37));
     q("SYST:DMM:CONT ALARMUNIT,5");
     q("SYST:DMM:CONT ALARMHIGH,99999999");
     q("SYST:DMM:CONT ALARMLOW,-4700");

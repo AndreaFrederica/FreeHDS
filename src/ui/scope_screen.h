@@ -54,7 +54,7 @@ typedef struct {
 
 struct ui_scope_meter {
     const char *mode, *range, *state;
-    char reading[22];
+    char reading[22], min[16], max[16];
     bool warning;
     ui_trend_t trend;
     uint32_t seq;

@@ -18,7 +18,7 @@
 // MDIO has MDC there and MDIO on the other channel.
 enum decode_proto {
     DECODE_OFF, DECODE_UART, DECODE_I2C, DECODE_SPI, DECODE_RS232, DECODE_RS485, DECODE_LIN, DECODE_CAN, DECODE_MODBUS,
-    DECODE_ONEWIRE, DECODE_MDIO, DECODE_IR, DECODE_WS2812, DECODE_PROTOS
+    DECODE_ONEWIRE, DECODE_MDIO, DECODE_IR, DECODE_WS2812, DECODE_DMX, DECODE_PROTOS
 };
 static inline int decode_is_uart(enum decode_proto p) { return p == DECODE_UART || p == DECODE_RS232 || p == DECODE_RS485; }
 static inline int decode_has_baud(enum decode_proto p) {
@@ -26,10 +26,10 @@ static inline int decode_has_baud(enum decode_proto p) {
 }
 // One line read by the protocol's own timing: no baud
 static inline int decode_single(enum decode_proto p) {
-    return p == DECODE_ONEWIRE || p == DECODE_IR || p == DECODE_WS2812;
+    return p == DECODE_ONEWIRE || p == DECODE_IR || p == DECODE_WS2812 || p == DECODE_DMX;
 }
 static inline int decode_has_input(enum decode_proto p) {  // CH1 - CH2 or one channel
-    return p == DECODE_RS485 || p == DECODE_CAN || p == DECODE_MODBUS;
+    return p == DECODE_RS485 || p == DECODE_CAN || p == DECODE_MODBUS || p == DECODE_DMX;
 }
 enum decode_state { DECODE_NONE, DECODE_OK, DECODE_NOSIGNAL, DECODE_TIMEOUT, DECODE_SLOW, DECODE_BUSY };
 

@@ -120,7 +120,7 @@ static void feed_as(enum meter_func f, const char *unit, double scale, int count
     if (ol) strcpy(newest.text, "OL");
     else meterfmt_fixed(newest.text, sizeof newest.text, newest.value / scale, decimals);
     seq++;
-    meterfmt_session_feed(&ses, &newest);
+    meterfmt_session_sample(&ses, &newest, now);
     pass(100);
 }
 static void volts(int count) { feed_as(METER_DCV, "V", 1, count, 3, false); }  // thousandths
@@ -667,6 +667,35 @@ int main(int argc, char **argv) {
     pass(100);
     CHECK(view.trend.lo == trend_store.lo);
     meter_ui_show_trend(false);
+    meter_ui_set_setting(UI_SENSOR_KIND, SENSOR_LINEAR);
+    meter_ui_set_trend_span(METER_SPAN_10S);
+    meter_ui_set_setting(UI_SENSOR_GAIN, 2000);
+    volts(1250);
+    CHECK(!strcmp(view.aux, "2.50%"));
+    meter_ui_show_trend(true);
+    volts(1750);
+    CHECK(!strcmp(view.trend.unit, "%") && fabsf(trend_last() - 3.5f) < 1e-5f);
+    CHECK(!strcmp(view.min, "2.5%") && !strcmp(view.max, "3.5%") && !strcmp(view.avg, "3%"));
+    set_alarm(METERALARM_ABOVE, 12, 3000, 0);
+    volts(1750);
+    CHECK(view.alarm == METERALARM_HIGH);
+    struct ui_scope_meter overlay = {0};
+    meter_ui_overlay(&overlay, true);
+    CHECK(overlay.warning && !strcmp(overlay.min, "2.5%") && !strcmp(overlay.max, "3.5%"));
+    meter_ui_set_setting(UI_DMM_HOLD, 1);
+    CHECK(meter_ui_setting(UI_DMM_HOLD));
+    meter_ui_set_setting(UI_DMM_HOLD, 0);
+    meter_ui_set_setting(UI_DMM_RESET, 0);
+    CHECK(!converted.count && !trend_store.n);
+    set_alarm(METERALARM_OFF, 0, 0, 0);
+    meter_ui_show_trend(false);
+    meter_ui_set_setting(UI_SENSOR_KIND, SENSOR_K);
+    meter_ui_set_setting(UI_SENSOR_TEMP, 1);
+    mv(0);
+    CHECK(!strcmp(view.aux, "77.0" UI_DEGREE "F"));
+    CHECK(fabsf(trend_last() - 77) < 0.01f);
+    meter_ui_set_setting(UI_SENSOR_KIND, SENSOR_OFF);
+    meter_clear_stats();  // the clamp test starts with its own first DC mV sample
     clamp();
     alarm();
     key_texts();

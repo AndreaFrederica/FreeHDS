@@ -74,6 +74,13 @@ static void meter_sample(struct mlog_sample *s) {
     if (clamp) {  // in amperes, as shown
         s->func = r.d.ac ? METER_LOG_CLAMP_AC : METER_LOG_CLAMP_DC;
         s->value *= (float)meterclamp_per_volt(clamp);
+    } else {
+        const struct sensor_config *cfg = meter_ui_sensor();
+        unsigned code = meterfmt_sensor_code(cfg, r.d.func);
+        if (code) {
+            s->func = (uint8_t)code;
+            s->ol = s->ol || r.d.ol || !meterfmt_sensor(cfg, r.d.func, s->value, &s->value);
+        }
     }
 }
 

@@ -11,5 +11,9 @@ extern uint16_t scheme_palette[13];  // what modes_send_palette() writes and scr
 
 void scheme_set_contrast(bool on);  // the caller resends the palette (modes_send_palette)
 bool scheme_contrast(void);
+#ifdef EXTERNAL_FONTS
+unsigned scheme_selected(void);
+void scheme_select(unsigned index);
+#endif
 
 #endif

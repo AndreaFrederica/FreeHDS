@@ -73,10 +73,52 @@ static void publish(void) {
     frames++;
 }
 
+#ifdef BENCH_U15
+// Single consumer in main. RX runs in the ISR and TX serializes its write with RX.
+// Each word is milliseconds modulo 65536, direction/error bits, UART byte.
+#define TRACE_CAP 1024U
+static volatile uint32_t trace_events[TRACE_CAP], trace_head;
+static uint32_t trace_tail;
+static volatile bool tracing;
+
+static void trace_byte(uint8_t c, uint8_t flags) {
+    if (!tracing) return;
+    uint32_t pos = trace_head;
+    trace_events[pos % TRACE_CAP] = (board_millis() << 16) | ((uint32_t)flags << 8) | c;
+    trace_head = pos + 1;
+}
+
+SLOW void meter_trace_start(void) {
+    uint32_t pm = __get_PRIMASK();
+    __disable_irq();
+    trace_head = trace_tail = 0;
+    tracing = true;
+    __set_PRIMASK(pm);
+}
+
+SLOW unsigned meter_trace_read(uint32_t *events, unsigned capacity, uint32_t *first) {
+    uint32_t pm = __get_PRIMASK();
+    __disable_irq();
+    uint32_t head = trace_head;
+    if (head - trace_tail > TRACE_CAP) trace_tail = head - TRACE_CAP;
+    *first = trace_tail;
+    unsigned n = 0;
+    while (trace_tail != head && n < capacity) {
+        events[n++] = trace_events[trace_tail % TRACE_CAP];
+        trace_tail++;
+    }
+    __set_PRIMASK(pm);
+    return n;
+}
+#endif
+
 void USART1_IRQHandler(void) {
     uint32_t stat = USART_STAT0(USART1);
     if (!(stat & (USART_STAT0_RBNE | USART_STAT0_ORERR))) return;
     uint8_t c = (uint8_t)USART_DATA(USART1);  // reading DATA after STAT0 clears the error flags too
+#ifdef BENCH_U15
+    trace_byte(c, stat & (USART_STAT0_ORERR | USART_STAT0_FERR | USART_STAT0_NERR));
+#endif
     if (stat & (USART_STAT0_ORERR | USART_STAT0_FERR | USART_STAT0_NERR)) {
         line_errors++;
         if (rx_state != RX_IDLE) bad++;
@@ -139,9 +181,50 @@ void meter_gateware_again(void) { fpga_write(FPGA_METER, aa); }
 static void send(uint8_t b) {
     for (uint32_t i = 0; i < 200000U && !(USART_STAT0(USART1) & USART_STAT0_TBE); i++) {
     }
+#ifdef BENCH_U15
+    uint32_t pm = __get_PRIMASK();
+    __disable_irq();
+#endif
     USART_DATA(USART1) = b;
+#ifdef BENCH_U15
+    trace_byte(b, 0x80);
+    __set_PRIMASK(pm);
+#endif
     last_sent = b;
 }
+
+#ifdef BENCH_U15
+static uint8_t active_trace_key;
+
+// Paired toggles only. A HOLD may stop frames and REL can invalidate them, so
+// allow the matching exit even when the last reading is no longer usable.
+SLOW bool meter_trace_key(uint8_t key, bool release) {
+    if (key != 1 && key != 2 && key != CMD_FREQ) return false;
+    if (!tracing || suspended || meter_busy() || target != METER_DCV ||
+        !(USART_STAT0(USART1) & USART_STAT0_TBE)) return false;
+    if (release) {
+        if (active_trace_key != key) return false;
+    } else {
+        struct meter_reading r;
+        if (active_trace_key || failed || board_millis() - last_frame_ms > 100 || !meter_latest(&r) ||
+            r.d.func != METER_DCV || !r.d.valid || r.d.ol) return false;
+    }
+    active_trace_key = release ? 0 : key;
+    send(key);
+    return true;
+}
+
+SLOW bool meter_probe_once(void) {
+    static bool sent;
+    struct meter_reading r;
+    if (sent || active_trace_key || !tracing || suspended || meter_busy() || failed || target != METER_DCV ||
+        board_millis() - last_frame_ms > 100 || !meter_latest(&r) || !r.d.valid || r.d.func != METER_DCV ||
+        !(USART_STAT0(USART1) & USART_STAT0_TBE)) return false;
+    sent = true;
+    send(0x04);
+    return true;
+}
+#endif
 
 static void pin(uint32_t port, uint32_t bit, uint8_t level) {
     if (level) GPIO_BOP(port) = bit;
@@ -339,7 +422,7 @@ static const uint16_t autohold_beep[] = {BEEP_MS};
 
 // A frame into the session: held on a steady reading in auto hold (with a beep), else shown as it is
 static void feed(const struct meter_decoded *d, uint32_t now) {
-    if (!session.autohold) meterfmt_session_feed(&session, d);
+    if (!session.autohold) meterfmt_session_sample(&session, d, now);
     else if (meterfmt_session_feed_auto(&session, d, now)) beep_play(autohold_beep, 1, now);
 }
 
@@ -395,11 +478,13 @@ static void update_session(uint32_t now) {
     if (!seq || seq == session_seq) return;
     session_seq = seq;
     if (state != ST_IDLE || (int32_t)(now - holdoff_until) < 0) {
+        session.charge_link = false;
         diode_cancel();  // a switch: the next function starts armed
         return;
     }
     meterfmt_decode(raw, &d);
     if (meterfmt_rangewatch(&rangewatch, &d)) {  // U15 changed range itself: its first frame can be false
+        session.charge_link = false;
         log_printf("meter: range now %u (%s), frame left out", d.range, d.range_label);
         return;
     }

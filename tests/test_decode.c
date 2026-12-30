@@ -1065,7 +1065,66 @@ static void test_autobaud_8192(void) {
     CHECK(uart_bit_samples(&d) == 0);
 }
 
+static void test_dmx(void) {
+    for (int bad = 0; bad < 3; bad++) {
+        struct synth y;
+        synth_init(&y, raw, N, -40, 40, 0, 0);
+        synth_hold(&y, 1, 32);
+        for (int i = 0; i < 7; i++) synth_uart(&y, 8, 0xFE, 8, 0, 2);
+        synth_uart(&y, 8, 0xAA, 8, 0, 2);
+        // Masked sum = 6 * 255 + 1 + ... + 6 = 0x060F.
+        uint8_t bytes[] = {1, 2, 3, 4, 5, 6, 6, 15};
+        if (bad == 1) bytes[7]++;
+        for (int i = 0; i < 8; i++) {
+            synth_uart(&y, 8, bad == 2 && !i ? 0 : bytes[i] | 0xAA, 8, 0, 2);
+            synth_uart(&y, 8, bytes[i] | 0x55, 8, 0, 2);
+        }
+        synth_hold(&y, 1, N);
+        struct dig d = to_dig(raw, bits, false);
+        CHECK(dmx_decode(&d, 2, &res) == 9);
+        CHECK(items[0].flags == (DEC_F_ADDR | DEC_F_READ));
+        CHECK(items[6].value == 6 && (items[8].flags & DEC_F_STOP));
+        CHECK(!!(items[8].flags & DEC_F_PARITY) == !!bad);
+        CHECK(!!(items[1].flags & DEC_F_FRAMING) == (bad == 2));
+    }
+    for (int bad = 0; bad <= 1; bad++) {
+        struct synth y;
+        synth_init(&y, raw, N, -40, 40, 0, 0);
+        synth_hold(&y, 1, 32);
+        synth_hold(&y, 0, 200);
+        synth_hold(&y, 1, bad ? 10 : 20);
+        uint8_t bytes[26] = {0xCC, 1, 24};
+        bytes[25] = 0xCC + 1 + 24 + bad;
+        for (int i = 0; i < 26; i++) synth_uart(&y, 8, bytes[i], 8, 0, 2);
+        synth_hold(&y, 1, N);
+        struct dig d = to_dig(raw, bits, false);
+        CHECK(dmx_decode(&d, 2, &res) == 27);
+        CHECK(items[0].flags == (DEC_F_START | (bad ? DEC_F_FRAMING : 0)));
+        CHECK(items[1].value == 0xCC && items[1].flags == DEC_F_ADDR);
+        CHECK(items[26].flags == (DEC_F_STOP | (bad ? DEC_F_PARITY : 0)));
+        CHECK(items[0].value == 200);
+        CHECK(dmx_decode(&d, 0.125f, &res) < 0);
+    }
+    for (int stride = 1; stride <= 4; stride++) {
+        struct synth y;
+        synth_init(&y, raw, N, -40, 40, 0, 0);
+        synth_hold(&y, 1, 10);
+        for (int i = 0; i < 2; i++) {
+            synth_hold(&y, 0, 25 * stride);
+            synth_hold(&y, 1, 3 * stride);
+            synth_uart(&y, stride, 0, 8, 0, 2);
+            synth_uart(&y, stride, 0xA5, 8, 0, 2);
+        }
+        synth_hold(&y, 1, N);
+        struct dig d = to_dig(raw, bits, false);
+        CHECK(dmx_decode(&d, stride * 0.25f, &res) == 6);
+        CHECK(items[2].value == 0xA5 && items[5].value == 0xA5);
+        CHECK(items[0].flags == DEC_F_START && (items[3].flags & DEC_F_FRAMING));
+    }
+}
+
 int main(void) {
+    test_dmx();
     test_keep();
     test_modbus_dropped();
     test_modbus_dropped_fast();

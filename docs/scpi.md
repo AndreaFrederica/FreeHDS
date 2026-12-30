@@ -80,7 +80,7 @@ The rows here:
 | `CHAN<n>` | `ENABLED` (FreeHDS supports CH2 alone with dual capture. Owon requires CH1. Disabling the last trace enables the other channel), `COUPLING` (DC, AC, GND), `PROBE` (1X ... 1000X), `SCALE` (V/div at the probe tip, 10mV ... 10kV as the menu; the probe allows ten of them, from 10 mV times its factor: others `-222`; at a fine V/div the query names the nearest step, and a write sets the step it names) |
 | `ACQ` | none (OpenOSC's `TIMEBASE`, `ROLLING`, ... are `TIM:SCAL` and `ACQ:*` here): every row `-224` |
 | `MEAS` | `BASIS` (Screen, Record: Measure > Span) |
-| `SYST:DMM` | `RELATIVE` (Off, On; On needs a reading, `-221`), `RESETSTATISTICS` (an action), `LOGSTART` (an action: starts a new meter log, or stops the one running; `-221` without a data flash), `LOGINTERVAL` (1 s ... 10 min, OpenOSC's nine: the next log's; Settings > Meter's rows), the voltage warning (OpenOSC #327): `WARNING` (Off, On), `WARNDC` and `WARNAC` (whole volts 10-250, replied bare; defaults 60 and 30, as OpenOSC), `WARNCOLOR` (`0` Red, the default, then Orange, Yellow, Pink, Violet, Blue, Green, White (unchanged): the reading's colour while it warns), `DBM` (ours: `0` Off, the default, `1` 50, `2` 600, the reference in ohms of the dBm readout in AC V and AC mV), `DIODEBEEP` (ours: Off, the default, On; the diode test's beeps, OpenOSC's diode tones, which have no row there), the 4-20 mA loop's (OpenOSC 0.23.30, Settings > Meter > 4-20mA loop): `LOOPPRESET` (`0` Custom, then OpenOSC's eleven: `0..100%`, `0..60 Hz`, ... `0..500 kW`; a preset sets the two ends, the unit and the resolution), `LOOPLOW` and `LOOPHIGH` (the values at 4 mA, or 0 mA with a 0-20 mA input, and at 20 mA, in tenths, -1000000 to 1000000, replied bare; rounded to whole units with `LOOPRES` 1), `LOOPUNIT` (`0` Auto: `%` on 0..100, else none; then `%`, `°F`, `°C`, `psi`, `bar`, `Pa`, `kPa`, `"WC`, `CFM`, `GPM`, `ppm`, `%RH`, `Hz`, `A`, `kW`), `LOOPRES` (`0` 0.1, `1` whole units), `LOOPINPUT` (`0` 4-20 mA, `1` 0-20 mA), `LOOPXFER` (`0` Linear, `1` Square root), `LOOPNAMUR` (Off, On: NAMUR NE43's FAULT LO and FAULT HI), `LOOPDIGITS` (`0` mA, `1` Scaled: the value in the big digits), `LOOPRESET` (an action: every loop row back to its default), the current clamp's (Settings > Meter > Current clamp): `CLAMP` (OpenOSC's `0` Off, `1` 100 mV/A, `2` 10 mV/A, `3` 1 mV/A, and ours, `4` Custom: on with `CLAMPFACTOR`; off at power-on, where OpenOSC keeps it: DC and AC mV and V in amperes on the screen, in the meter log and in [the replies](#meter), and no function is selected; to 0.26.0 it was Off, On and the replies stayed in volts), `CLAMPPRESET` (ours, the factor alone, on or off: `0` Custom, `1` 1mV/A, `2` 10mV/A, `3` 100mV/A), `CLAMPFACTOR` (ours: hundredths of a mV per A, 10 to 1000000, replied bare; default 1000), the limit alarm's (ours too; Settings > Meter > Limit alarm): `ALARM` (`0` Off, `1` Above, `2` Below, `3` Outside), `ALARMUNIT` (`V`, `mV`, `A`, `mA`, `Ohm`, `kOhm`, `MOhm`, `nF`, `uF`, `Hz`, `kHz`, `Loop`: what the limits are in, and so the readings it watches), `ALARMHIGH` and `ALARMLOW` (thousandths of that unit, -99999999 to 99999999, replied bare); set the unit and the limits before switching it on. A warning is no proof that a circuit is dead |
+| `SYST:DMM` | `RELATIVE` (Off, On; On needs a reading, `-221`), `RESETSTATISTICS` (an action), `LOGSTART` (an action: starts a new meter log, or stops the one running; `-221` without a data flash), `LOGINTERVAL` (1 s ... 10 min, OpenOSC's nine: the next log's; Settings > Meter's rows), the voltage warning (OpenOSC #327): `WARNING` (Off, On), `WARNDC` and `WARNAC` (whole volts 10-250, replied bare; defaults 60 and 30, as OpenOSC), `WARNCOLOR` (`0` Red, the default, then Orange, Yellow, Pink, Violet, Blue, Green, White (unchanged): the reading's colour while it warns), `DBM` (ours: `0` Off, the default, `1` 50, `2` 600, 3 to 5 for 4, 8 and 75 ohms, 6 for dBV, the reference of the AC readout in AC V and AC mV), `DIODEBEEP` (ours: Off, the default, On; the diode test's beeps, OpenOSC's diode tones, which have no row there), the 4-20 mA loop's (OpenOSC 0.23.30, Settings > Meter > 4-20mA loop): `LOOPPRESET` (`0` Custom, then OpenOSC's eleven: `0..100%`, `0..60 Hz`, ... `0..500 kW`; a preset sets the two ends, the unit and the resolution), `LOOPLOW` and `LOOPHIGH` (the values at 4 mA, or 0 mA with a 0-20 mA input, and at 20 mA, in tenths, -1000000 to 1000000, replied bare; rounded to whole units with `LOOPRES` 1), `LOOPUNIT` (`0` Auto: `%` on 0..100, else none; then `%`, `°F`, `°C`, `psi`, `bar`, `Pa`, `kPa`, `"WC`, `CFM`, `GPM`, `ppm`, `%RH`, `Hz`, `A`, `kW`), `LOOPRES` (`0` 0.1, `1` whole units), `LOOPINPUT` (`0` 4-20 mA, `1` 0-20 mA), `LOOPXFER` (`0` Linear, `1` Square root), `LOOPNAMUR` (Off, On: NAMUR NE43's FAULT LO and FAULT HI), `LOOPDIGITS` (`0` mA, `1` Scaled: the value in the big digits), `LOOPRESET` (an action: every loop row back to its default), the current clamp's (Settings > Meter > Current clamp): `CLAMP` (OpenOSC's `0` Off, `1` 100 mV/A, `2` 10 mV/A, `3` 1 mV/A, and ours, `4` Custom: on with `CLAMPFACTOR`; off at power-on, where OpenOSC keeps it: DC and AC mV and V in amperes on the screen, in the meter log and in [the replies](#meter), and no function is selected; to 0.26.0 it was Off, On and the replies stayed in volts), `CLAMPPRESET` (ours, the factor alone, on or off: `0` Custom, `1` 1mV/A, `2` 10mV/A, `3` 100mV/A), `CLAMPFACTOR` (ours: hundredths of a mV per A, 10 to 1000000, replied bare; default 1000), the limit alarm's (ours too; Settings > Meter > Limit alarm): `ALARM` (`0` Off, `1` Above, `2` Below, `3` Outside), `ALARMUNIT` (`V`, `mV`, `A`, `mA`, `Ohm`, `kOhm`, `MOhm`, `nF`, `uF`, `Hz`, `kHz`, `Loop`, `Sensor`: what the limits are in, and so the readings it watches), `ALARMHIGH` and `ALARMLOW` (thousandths of that unit, -99999999 to 99999999, replied bare); set the unit and the limits before switching it on. A warning is no proof that a circuit is dead |
 
 Errors, as OpenOSC's: an unknown row `-224`, an index off the list or a fraction `-222`, a greyed row or a write while Auto
 Setup or Self calibration runs `-221`, the scope's menus off the scope screen and the meter's off the meter screen `-113`. A
@@ -105,7 +105,7 @@ every path, for a group (`"power"`) the paths under it, for a path its offered v
 | `power.wake` | `"off"`, `"dmm"`, `"scope"`, `"both"` (System > Wake on) |
 | `hold_ms` | 1000 (the power key's hold, fixed) |
 | `generator.startup_output` | `"off"` (the output is always off at power-up) |
-| `scope.appearance.scheme` | `"current"`, `"high_contrast"` (System > Colors; OpenOSC's daylight and amber `-224`) |
+| `scope.appearance.scheme` | `"current"`, `"high_contrast"` plus amber, ice, green, neon, sunset, silver and user1 through user8 on the SPI0 font build |
 | `scope.decoder.view` | `"annotations"` (the strip), `"table"` (Decode > View; OpenOSC's split `-224`) |
 
 Errors, as OpenOSC's: an unknown path or a name not offered `-224`, a number not offered `-222`, a value of the wrong kind
@@ -267,7 +267,38 @@ record (8000 samples with Owon's gateware) in buckets of two or more samples, th
 the meter and generator pages, FFT and Bode. Two-channel frames work over BLE as over USB since 2026-12-03 (USART0 refills
 a streamed reply with 56 bytes unsent, which fit in front of the second channel's whole record).
 
+## FreeHDS analysis and palette
+
+- `ANAL:DATA?` reads the current chart as a definite block. The first four bytes identify the layout.
+  `FFT1` contains little-endian float32 bin spacing in Hz, peak Hz, THD %, THD+N %, SINAD dB and ENOB,
+  then 512 float32 bins in dBFS. Negative THD or THD+N indicates an unavailable estimate. SINAD and ENOB
+  require valid THD+N. `BODE` contains float32 triples of Hz, gain dB and phase degrees. Error −230 indicates
+  no readable chart or a busy record buffer. Use this extension for the handheld chart.
+- `DEC:STAM?` returns the decode counter and trigger sample (NAN during roll). Read it before and after
+  paging through DEC:DATA? and discard the pages if the counter changed. The counter counts decode attempts.
+  A DMX BREAK entry carries the low sample count in its hex value. Its inclusive end includes the mark.
+  The host CSV reports both durations and intervals between successive breaks within each snapshot.
+- `DISP:THEM?` returns ten comma-separated RGB565 integers in register order C0, C1, C4, C5, C6, C8–CC.
+  Set them in one command with `DISP:THEM` and ten decimal values, 0 through 65535. Applies to this session.
+- `DISP:THEM:SAVE? 1` through `DISP:THEM:SAVE? 8` saves the current palette on the SPI0 build and
+  selects it. Replies OK, BUSY or FAILED. The verified font pack owns the journal sector.
+
 ## Meter
+
+On the meter screen, use `SYST:DMM:CONT` with these saved settings. Each row supports query and set.
+
+| Row | Values |
+|---|---|
+| SENSOR | 0 off, 1 PT100, 2 PT1000, 3 through 7 thermocouple K/J/T/E/N, 8 linear scale |
+| COLD | Cold junction in whole degrees Celsius, 0 to 50 |
+| TEMPUNIT | 0 Celsius, 1 Fahrenheit, 2 kelvin |
+| GAIN, OFFSET | Signed thousandths, −99999999 to 99999999. The input is in volts. |
+| UNIT | 0 through 9 for %, kPa, bar, V, A, mA, rpm, mm, ppm, lux and 10 for the user label |
+
+`SYST:DMM:SENSor?` returns the converted reading in the selected unit, or NAN and −230 when unavailable.
+`SYST:DMM:CONT ALARMUNIT,12` selects the sensor for limit checks. Limits use thousandths of its current unit.
+`SYST:DMM:CHARge?` returns signed mAh for a DC current session with a reading. Otherwise it replies NAN and queues −230.
+Reset statistics to clear charge. The session retains its accumulated charge during an overload or hold.
 
 `src/meter_scpi.c`, OpenOSC's DMM commands (its `meter.cpp`; the Owon `:DMM:*` forms are gone since 2026-11-30).
 Those below without `SYST:DMM` are also taken as `DMM:<command>` (`DMM:CONF:VOLT:DC`, `DMM:FUNC?`, `DMM:AUTO`, `DMM:RANG 2`), OpenOSC's
@@ -299,7 +330,29 @@ reading (none yet, the link stalled) is `NAN` with `-230`.
 
 Current is never selected unasked: only by `CONF:CURR`, `CONF:MCUR` or `CONF:LOOP`, F3 (A) or F4 from a current function (mA).
 
+## External fonts
+
+With `EXTERNAL_FONTS`, `SYST:FONT?` returns the required payload length, eight-digit hexadecimal CRC32 and
+`READY` or `MISSING`. The host command `oscm.py font-install` checks both fields, sends `SYST:FONT? BEGIN,<length>,<crc>`,
+then `SYST:FONT? <offset>,<unpadded base64>,<chunk crc>` for successive pieces of up to 144 bytes and
+`SYST:FONT? END`. Each piece returns the next offset. BEGIN and END return OK on success. A BUSY reply
+allows retry. See [installation and recovery](development.md#optional-spi0-fonts).
+
 ## Serial decode
+
+`DEC:PROT DMX` selects DMX512 and automatic RDM checks. With DMX selected, use `DEC:RS485:SOUR` to choose
+CHAN1, CHAN2 or DIFF, and `DEC:RS485:POL` for NORM or INV. BRK marks a break,
+S prefixes the start code, ! marks a timing or framing problem, and ? flags an RDM checksum mismatch.
+For stopped-record search on the scope, `ACQ:CONT MATCH,2` and `ACQ:CONT BYTE,85` select the item value 0x55.
+MATCH accepts 0 Any, 1 Error, 2 Byte, 3 I²C NACK, 4 DMX start code 00, 5 RDM, 6 RDM response, 7 RDM NACK,
+8 RDM discovery command or reply, 9 PID or 10 UID. BYTE accepts 0 through 255. Set PID as a decimal integer
+from 0 to 65535. UIDHIGH and UIDLOW each take 24 bits in decimal, most significant half first.
+For example, `ACQ:CONT PID,96` and `ACQ:CONT MATCH,9` select PID 0x0060. Send `ACQ:CONT SEARCH`
+to start, or send it again while searching to cancel. The hit stays stopped for `DEC:DATA?`.
+A discovery response uses flags 96 for the AA separator, followed by six unmasked UID and two checksum bytes.
+For long DMX records, stop acquisition and read `DEC:RES?` for the count. Use `DEC:DATA? 0`, `DEC:DATA? 200`
+and `DEC:DATA? 400` up to that count. Each zero-based offset returns up to 200 entries. An unpaged reply
+must fit the 8000-byte transfer buffer. The host's `oscm.py packets` command handles paging.
 
 OpenOSC's `DEC` names (its `decode.cpp`, `decode_settings.cpp`) for what we decode, UART, I2C, SPI, RS-232, RS-485, LIN, CAN, Modbus RTU, 1-Wire, MDIO, IR remote codes and WS2812 LEDs (`src/decode_scpi.c`). The
 scope screen decodes the record every 0.5 s while a protocol is on (and at once on Run/Stop); `DEC:DATA?` and `DEC:RES?` give that
@@ -308,10 +361,10 @@ that we have not built `-241`.
 
 | Command | Reply / effect |
 |---|---|
-| `DEC:PROT OFF\|UART\|I2C\|SPI\|RS232\|RS485\|LIN\|CAN\|CANFD\|MODBUS\|ONEWIRE\|MDIO\|IR\|WS2812`, `?` | The protocol; RS232 decodes as UART, inverted whatever `DEC:UART:POL` says, with the `DEC:UART:*` framing and baud (no `DEC:RS232:THR`: the threshold is found from the signal); RS485 as UART too, see `DEC:RS485:*`; LIN see `DEC:LIN:*`; CAN see `DEC:CAN:*` (`CANFD` selects it too and `?` answers `CAN`, as OpenOSC: one decoder for both); MODBUS is UART's framing and baud on RS-485's input and polarity (`DEC:RS485:*`), its bytes grouped into frames by 3.5 characters of silence (1750 µs above 19200 baud): `DEC:DATA?` text `A11` the address, `F03` the function, the data, `CK8776` the CRC-16 as sent (low byte first; `?` wrong), `!` after a framing error or a silence over 1.5 characters inside a frame; a frame without the silence before it is dropped, one cut by the record's end has no CRC item; ONEWIRE reads the `DEC:UART:SOUR` channel at standard speed by its timing (a reset low at least 480 µs, a slot low up to 15 µs a 1, up to 120 µs a 0; 15 µs need 4 samples, else `SLOW`): `RST` a reset (`-` no presence pulse), `C33` the ROM command, data bytes LSB first, `CK5A` the CRC of a ROM code after Read ROM or Match ROM (`?` wrong), `!` a slot too long or under 60 µs after the last; MDIO reads MDC on the `DEC:UART:SOUR` channel and MDIO on the other (one record, as I2C), clause 22 frames read just before MDC's rising edge, after at least one idle 1: `R0C.01` a read of PHY 0Ch's register 01h (`W` a write, `X` a clause 45 frame by position, `:op` after it), then the 16 data bits `7849` (`-` a read no PHY answered in the turnaround, `!` a bad op code or write turnaround); a frame cut by the record's end is its header with `!`; `SLOW` when an MDC half period is under 2 samples; IR reads an IR receiver module's output (low during a burst) on the `DEC:UART:SOUR` channel: NEC, RC-5 and RC-6 told apart by the first burst after an idle line, each frame a header `NEC`, `RPT` (NEC's repeat), `RC5` or `RC6` (`RC6M6` another mode; `T` after it the toggle bit), then `00.45` address.command (NEC's 16-bit address `1234.45`; a short NEC frame or an RC-6 mode past 0 its bytes in hex), `?` a failed NEC command check, `!` timing outside 25 % or a short frame; `SLOW` when a 560 µs burst is under 4 samples; WS2812 reads DIN (idle low) on the `DEC:UART:SOUR` channel: a bit is a 1 when high 0.6 µs or more, 24 bits a LED, a low of 50 µs or more a reset (bits before the record's first are skipped): `3:FF8000` the LED's number in its cycle and its green, red, blue (the strip shows `FF8000`), `?` a high time between the codes (0.55-0.65 µs), `!` timing outside the datasheet's or a LED short of 24 bits; `SLOW` when 0.4 µs are under 2 samples (20 MSa/s or more separates the codes at any phase). OpenOSC's others, `-224`: DMX512, and since 0.23.20 MAVLINK, SBUS, CRSF, DSHOT, and later SDI12, DCF77, and since 0.23.30 SMBUS, SWD, and since 0.24.2 CJTAG, I3C; their nodes `DEC:SBUS:POL`, `DEC:DSHOT:MODE`, `DEC:SMB:PEC`, `DEC:SWD:TURN`, `DEC:SWD:DATA`, `DEC:CRSF:BAUD` (0.24.3) and the rest are undefined headers |
+| `DEC:PROT OFF\|UART\|I2C\|SPI\|RS232\|RS485\|LIN\|CAN\|CANFD\|MODBUS\|ONEWIRE\|MDIO\|IR\|WS2812\|DMX`, `?` | The protocol; RS232 decodes as UART, inverted whatever `DEC:UART:POL` says, with the `DEC:UART:*` framing and baud (no `DEC:RS232:THR`: the threshold is found from the signal); RS485 as UART too, see `DEC:RS485:*`; LIN see `DEC:LIN:*`; CAN see `DEC:CAN:*` (`CANFD` selects it too and `?` answers `CAN`, as OpenOSC: one decoder for both); MODBUS is UART's framing and baud on RS-485's input and polarity (`DEC:RS485:*`), its bytes grouped into frames by 3.5 characters of silence (1750 µs above 19200 baud): `DEC:DATA?` text `A11` the address, `F03` the function, the data, `CK8776` the CRC-16 as sent (low byte first; `?` wrong), `!` after a framing error or a silence over 1.5 characters inside a frame; a frame without the silence before it is dropped, one cut by the record's end has no CRC item; ONEWIRE reads the `DEC:UART:SOUR` channel at standard speed by its timing (a reset low at least 480 µs, a slot low up to 15 µs a 1, up to 120 µs a 0; 15 µs need 4 samples, else `SLOW`): `RST` a reset (`-` no presence pulse), `C33` the ROM command, data bytes LSB first, `CK5A` the CRC of a ROM code after Read ROM or Match ROM (`?` wrong), `!` a slot too long or under 60 µs after the last; MDIO reads MDC on the `DEC:UART:SOUR` channel and MDIO on the other (one record, as I2C), clause 22 frames read just before MDC's rising edge, after at least one idle 1: `R0C.01` a read of PHY 0Ch's register 01h (`W` a write, `X` a clause 45 frame by position, `:op` after it), then the 16 data bits `7849` (`-` a read no PHY answered in the turnaround, `!` a bad op code or write turnaround); a frame cut by the record's end is its header with `!`; `SLOW` when an MDC half period is under 2 samples; IR reads an IR receiver module's output (low during a burst) on the `DEC:UART:SOUR` channel: NEC, RC-5 and RC-6 told apart by the first burst after an idle line, each frame a header `NEC`, `RPT` (NEC's repeat), `RC5` or `RC6` (`RC6M6` another mode; `T` after it the toggle bit), then `00.45` address.command (NEC's 16-bit address `1234.45`; a short NEC frame or an RC-6 mode past 0 its bytes in hex), `?` a failed NEC command check, `!` timing outside 25 % or a short frame; `SLOW` when a 560 µs burst is under 4 samples; WS2812 reads DIN (idle low) on the `DEC:UART:SOUR` channel: a bit is a 1 when high 0.6 µs or more, 24 bits a LED, a low of 50 µs or more a reset (bits before the record's first are skipped): `3:FF8000` the LED's number in its cycle and its green, red, blue (the strip shows `FF8000`), `?` a high time between the codes (0.55-0.65 µs), `!` timing outside the datasheet's or a LED short of 24 bits; `SLOW` when 0.4 µs are under 2 samples (20 MSa/s or more separates the codes at any phase). OpenOSC's others, `-224`: DMX512, and since 0.23.20 MAVLINK, SBUS, CRSF, DSHOT, and later SDI12, DCF77, and since 0.23.30 SMBUS, SWD, and since 0.24.2 CJTAG, I3C; their nodes `DEC:SBUS:POL`, `DEC:DSHOT:MODE`, `DEC:SMB:PEC`, `DEC:SWD:TURN`, `DEC:SWD:DATA`, `DEC:CRSF:BAUD` (0.24.3) and the rest are undefined headers |
 | `DEC:STAT 0\|1`, `?` | Decoding off, or on with the protocol it had (UART at first) |
 | `DEC:DATA?` | The last decode as a definite block (`#<d><n>`), CSV, one line an item: `start,end,value,flags,text` (record samples, hex, `decode.h`'s `DEC_F_*`, the item as the table shows it: UART/SPI `48`, `!` framing error or cut-short word, `?` parity error; I2C `S50W+`, `12+`, `34-P`: S start, 7-bit address and R/W, + ACK, - NACK, P stop). An empty block when nothing decoded (`DEC:RES?` says why). `NAN` and `-230` until a decode has run since the last setting change (or it timed out, or the record buffer is lent to the meter); protocol OFF `-221`. Was `:DECode:UART?`, `:DECode:LIST?` |
-| `DEC:RES?` | `status,protocol,events` (OpenOSC's first three fields), then ours: `rate Hz,baud,low,high,low2,high2,overflow,inverted` (levels in counts, overflow 1 past `DECODE_MAX` items, 200: the first, or of a record longer than 8000 values those from 8 divisions before its middle; inverted, last since 0.22.0, 1 when CAN was read with its input the other way round, see `DEC:CAN:SOUR`, else 0). Status `OK`, `NONE` (none since the last change), `NOSIGNAL`, `SLOW` (under 4 samples a bit), `TIMEOUT`, `BUSY`. Was `:DECode:STATus?` |
+| `DEC:RES?` | `status,protocol,events` (OpenOSC's first three fields), then ours: `rate Hz,baud,low,high,low2,high2,overflow,inverted` (levels in counts, overflow 1 past `DECODE_MAX` items, 514 for DMX and 200 otherwise: the first, or of a record longer than 8000 values those from 8 divisions before its middle; inverted, last since 0.22.0, 1 when CAN was read with its input the other way round, see `DEC:CAN:SOUR`, else 0). Status `OK`, `NONE` (none since the last change), `NOSIGNAL`, `SLOW` (under 4 samples a bit), `TIMEOUT`, `BUSY`. Was `:DECode:STATus?` |
 | `DEC:UART:BAUD <n>\|AUTO`, `?` | Baud (50-10M) or detection (default `AUTO`, ours) |
 | `DEC:UART:BITS 5-8`, `DEC:UART:PAR NONE\|ODD\|EVEN`, `DEC:UART:STOP 1\|2` | The frame (default 8, NONE, 1; OpenOSC's 9 bits `-222`, MARK, SPACe and 1.5 stop bits `-241`). Was `:DECode:UART:FORMat 8N1` |
 | `DEC:UART:POL NORM\|INV`, `DEC:UART:SOUR CHAN1\|CHAN2` | Idle high or low; the channel |
@@ -585,3 +638,13 @@ Checked on the scope on battery: `*IDN?`, `:SYSTem:LOADer:SLOTs?`, scope queries
 the deep record, and (at 115200 baud, as RGB565) five `DISP:DATA? PNG` in a row (18.0-18.1 s each, no loss) with the fixed bridge image (the
 scope-off check needs the line low for 1 ms: `docs/bridge-ota.md`). How the link is built (rings,
 RAM, pacing): [internals.md](internals.md#scpi-over-usart0).
+### Spectrum and distortion queries
+
+WAVeform:SPECtrum? and WAVeform:SPECtrum:DISTortion?
+
+The spectrum query pauses the current acquisition long enough to read 1024 samples from the selected
+waveform source and returns an IEEE block containing 512 little-endian IEEE-754 single-precision power
+values. The distortion query returns six comma-separated values in this order: THD percent, THD+N percent,
+SINAD dB, ENOB bits, fundamental level dB and fundamental bin. Both queries use the same FFT implementation
+as the on-device analysis page and return -221 when a stable record cannot be read.
+

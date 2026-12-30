@@ -461,8 +461,8 @@ def c_halves(data):
 
 def meter_font(root):
     cells = meter_cells(root)
-    # One record for each group of identical scanlines: exclusive end row,
-    # number of edge coordinates, then left/right pairs in quarter pixels.
+    # Header: delta flag, 3-bit span count, 4-bit repeat count minus one.
+    # Small movements of the two quarter-pixel edges fit in one byte per span.
     data, offsets = [], [0]
     for cell, width in cells:
         previous = None
@@ -476,21 +476,31 @@ def meter_font(root):
                     inside = ink
             if inside:
                 edges.append(4 * width)
-            if edges != previous:
-                start = len(data)
-                data.extend([y + 1, len(edges), *edges])
-                previous = edges
-            else:
-                data[start] = y + 1
+            if edges == previous and (data[start] & 15) != 15:
+                data[start] += 1
+                continue
+            if len(edges) > 14:
+                raise ValueError("meter glyph has more than seven spans")
+            start = len(data)
+            header = (len(edges) // 2) << 4
+            payload = edges
+            if edges and previous and len(edges) == len(previous):
+                delta = [x - old + 8 for x, old in zip(edges, previous)]
+                if all(0 <= d < 16 for d in delta):
+                    header |= 0x80
+                    payload = [(a << 4) | b for a, b in zip(delta[::2], delta[1::2])]
+            data.extend([header, *payload])
+            previous = edges
         offsets.append(len(data))
     widths = ", ".join(str(w) for _, w in cells)
     return ["#ifndef FLASH_FOR_LOADER",
-            "static const uint8_t large_bits[] = {", c_bytes(data), "};",
+            "static const uint8_t large_bits[] __attribute__((unused)) = {", c_bytes(data), "};",
             "static const uint16_t large_offsets[] = {", c_halves(offsets), "};",
             f"static const uint8_t large_widths[] = {{{widths}}};",
             "const gfx_font_t font_large = {  // Plex SemiBold, 4x horizontal and 2x vertical sampling",
             f"    .height = {SH}, .width = {SW}, .spacing = 8, .ascent = {SH},",
-            f'    .chars = "{METER_CHARS}", .widths = large_widths, .bits = large_bits, .outlines = large_offsets,',
+            f'    .chars = "{METER_CHARS}", .widths = large_widths, .outlines = large_offsets,',
+            "#ifndef EXTERNAL_FONTS", "    .bits = large_bits,", "#endif",
             "};", "#endif", ""]
 
 

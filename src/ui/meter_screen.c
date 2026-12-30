@@ -131,7 +131,7 @@ typedef struct {
     const gfx_font_t *f, *head, *loop_f, *live_f;  // the tags and what follows; CURRENT and the jack; the loop's text; LIVE
     const char *tag, *loop;               // HOLD or AUTO HOLD, NULL for none; the loop's text, or its end that fits
     int head_gap, gap, x, right;          // X: after the tags; RIGHT: where the items at the right begin
-    bool ref, live;
+    bool ref, live, aux;
 } row_t;
 
 static void row_fit(const ui_meter_view_t *v, row_t *r) {
@@ -171,6 +171,8 @@ static void row_fit(const ui_meter_view_t *v, row_t *r) {
     }
     // The reference goes before the live reading: it is known, and the tag stays
     r->ref = v->rel && x + gfx_text_width(v->rel_ref, r->f) + (r->live ? r->gap + w : 0) <= right;
+    if (v->aux[0] && !last[0] && !v->limits[0] && !r->live && !r->ref)
+        r->aux = x + gfx_text_width(v->aux, &font_medium) <= right;
 }
 
 bool ui_meter_shows_live(const ui_meter_view_t *v) {
@@ -202,6 +204,7 @@ static void state_row(const ui_meter_view_t *v) {
     if (r.loop[0]) right = text_right(right, gfx_text_top(STATE_Y, STATE_H, r.loop_f), r.loop, r.loop_f, UI_TEXT) - 8;
     if (v->note) text_right(right, ty, v->note, &font_medium, v->note_colour ? v->note_colour : UI_ACCENT);
     else if (v->dbm[0]) text_right(right, ty, v->dbm, &font_medium, UI_TEXT);  // AC volts as power (OpenOSC's dBm line; Meter > dBm)
+    else if (r.aux) text_right(right, ty, v->aux, &font_medium, UI_TEXT);
 
     if (v->current) {
         x = gfx_text(x, hy, ui_tr("CURRENT"), r.head, UI_RED) + r.head_gap;

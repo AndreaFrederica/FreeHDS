@@ -27,17 +27,23 @@ static void check_outlines(void) {
     bool ok = sizeof large_widths == count && sizeof large_offsets / sizeof large_offsets[0] == count + 1;
     size_t at = 0;
     for (size_t g = 0; ok && g < count; g++) {
-        unsigned end = 0;
+        unsigned end = 0, previous = 0;
+        int edges[14];
         ok = at == large_offsets[g] && large_offsets[g + 1] <= sizeof large_bits;
         while (ok && at < large_offsets[g + 1]) {
-            if (at + 2 > sizeof large_bits) { ok = false; break; }
-            unsigned next = large_bits[at++], n = large_bits[at++];
-            ok = end < next && n % 2 == 0 && at + n <= large_offsets[g + 1];
+            unsigned header = large_bits[at++], n = (header >> 4 & 7) * 2;
+            bool delta = (header & 0x80) != 0;
+            ok = (!delta || (n && previous == n)) && at + (delta ? n / 2 : n) <= large_offsets[g + 1];
             for (unsigned i = 0; ok && i < n; i++) {
-                ok = large_bits[at] <= 4 * large_widths[g] && (!i || large_bits[at - 1] < large_bits[at]);
-                at++;
+                if (delta) {
+                    int pair = large_bits[at + i / 2];
+                    edges[i] += ((i % 2 ? pair : pair >> 4) & 15) - 8;
+                } else edges[i] = large_bits[at + i];
+                ok = edges[i] >= 0 && edges[i] <= 4 * large_widths[g] && (!i || edges[i - 1] < edges[i]);
             }
-            end = next;
+            at += delta ? n / 2 : n;
+            previous = n;
+            end += (header & 15) + 1;
         }
         ok = ok && end == 2 * font_large.height;
     }

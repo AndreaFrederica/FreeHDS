@@ -7,8 +7,8 @@ _Static_assert((int)METERALARM_V == (int)BASE_V && (int)METERALARM_HZ == (int)BA
 
 const char *const meteralarm_mode_names[] = {"Off", "Above", "Below", "Outside", 0};
 const char *const meteralarm_unit_names[] = {"V", "mV", "A", "mA", UI_OHM, "k" UI_OHM, "M" UI_OHM, "nF", UI_MICRO "F",
-                                             "Hz", "kHz", "Loop", 0};
-const char *const meteralarm_scpi_units[] = {"V", "mV", "A", "mA", "Ohm", "kOhm", "MOhm", "nF", "uF", "Hz", "kHz", "Loop", 0};
+                                             "Hz", "kHz", "Loop", "Sensor", 0};
+const char *const meteralarm_scpi_units[] = {"V", "mV", "A", "mA", "Ohm", "kOhm", "MOhm", "nF", "uF", "Hz", "kHz", "Loop", "Sensor", 0};
 
 static const struct {
     float scale;  // a thousandth of the unit in base units
@@ -17,6 +17,7 @@ static const struct {
     {1e-3f, METERALARM_V},   {1e-6f, METERALARM_V},  {1e-3f, METERALARM_A},  {1e-6f, METERALARM_A},
     {1e-3f, METERALARM_OHM}, {1.0f, METERALARM_OHM}, {1e3f, METERALARM_OHM}, {1e-12f, METERALARM_F},
     {1e-9f, METERALARM_F},   {1e-3f, METERALARM_HZ}, {1.0f, METERALARM_HZ},  {1e-3f, METERALARM_LOOP},
+    {1e-3f, METERALARM_SENSOR},
 };
 
 static bool limit_ok(int32_t v) { return v >= -METERALARM_MAX && v <= METERALARM_MAX; }

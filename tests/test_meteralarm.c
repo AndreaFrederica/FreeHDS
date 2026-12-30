@@ -62,7 +62,8 @@ int main(void) {
     // Every unit watches its own quantity alone, at the right size
     static const struct { int qty; float one; } units[METERALARM_UNITS] = {
         {METERALARM_V, 1}, {METERALARM_V, 1e-3f}, {METERALARM_A, 1}, {METERALARM_A, 1e-3f}, {METERALARM_OHM, 1}, {METERALARM_OHM, 1e3f},
-        {METERALARM_OHM, 1e6f}, {METERALARM_F, 1e-9f}, {METERALARM_F, 1e-6f}, {METERALARM_HZ, 1}, {METERALARM_HZ, 1e3f}, {METERALARM_LOOP, 1}};
+        {METERALARM_OHM, 1e6f}, {METERALARM_F, 1e-9f}, {METERALARM_F, 1e-6f}, {METERALARM_HZ, 1}, {METERALARM_HZ, 1e3f}, {METERALARM_LOOP, 1},
+        {METERALARM_SENSOR, 1}};
     for (uint8_t u = 0; u < METERALARM_UNITS; u++) {
         c = (struct meteralarm){.high = 2500, .mode = METERALARM_ABOVE, .unit = u};
         CHECK(meteralarm_valid(&c) && (int)meteralarm_qty(&c) == units[u].qty);

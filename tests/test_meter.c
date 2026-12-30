@@ -221,6 +221,50 @@ static void test_numbers(void) {
 
 // dBm (OpenOSC d733ac4): across 50 ohm 0.2236 V is 0 dBm, 1 V +13.01, 1 mV -46.99; across 600 ohm 0.7746 V is 0 dBm
 // (0 dBu), 1 V +2.22. AC V and AC mV only; the reference is Settings > Meter > dBm's (0: off)
+static void test_sensor_charge(void) {
+    struct sensor_config cfg = {.kind = SENSOR_PT100};
+    float v;
+    CHECK(meterfmt_sensor(&cfg, METER_OHM, 138.5055f, &v) && fabsf(v - 100) < 0.01f);
+    cfg.kind = SENSOR_PT1000;
+    CHECK(meterfmt_sensor(&cfg, METER_OHM, 602.558f, &v) && fabsf(v + 100) < 0.01f);
+    CHECK(!meterfmt_sensor(&cfg, METER_OHM, 5, &v));
+    cfg.kind = SENSOR_K;
+    CHECK(meterfmt_sensor(&cfg, METER_DCMV, 0.004096f, &v) && fabsf(v - 100) < 0.1f);
+    cfg.cold_c = 25;
+    for (int i = SENSOR_K; i <= SENSOR_N; i++) {
+        cfg.kind = (enum meter_sensor)i;
+        CHECK(meterfmt_sensor(&cfg, METER_DCMV, 0, &v) && fabsf(v - 25) < 0.01f);
+        CHECK(!meterfmt_sensor(&cfg, METER_ACMV, 0, &v));
+    }
+    cfg.kind = SENSOR_LINEAR;
+    cfg.gain = 250000;
+    cfg.offset = -125000;
+    CHECK(meterfmt_sensor(&cfg, METER_DCV, 2.5f, &v) && v == 500);
+    struct meter_session s;
+    meterfmt_session_reset(&s, METER_DCMA);
+    struct meter_decoded d = dec(F_DCMA_069);
+    d.value = 0.1;
+    uint32_t at = UINT32_MAX - 500;
+    for (unsigned i = 0; i <= 3600; i++, at += 1000) meterfmt_session_sample(&s, &d, at);
+    CHECK(near(s.charge_coulombs / 3.6, 100));
+    d.value = -0.1;
+    meterfmt_session_sample(&s, &d, at);
+    meterfmt_session_sample(&s, &d, at + 2001);
+    meterfmt_session_hold(&s, true);
+    meterfmt_session_hold(&s, false);
+    meterfmt_session_sample(&s, &d, at + 3001);
+    d.ol = true;
+    meterfmt_session_sample(&s, &d, at + 4001);
+    d.ol = false;
+    meterfmt_session_sample(&s, &d, at + 5001);
+    CHECK(near(s.charge_coulombs, 360));
+    meterfmt_session_sample(&s, &d, at + 6001);
+    CHECK(near(s.charge_coulombs, 359.9));
+    d = dec(F_DCV_2948);
+    meterfmt_session_sample(&s, &d, at + 7001);
+    CHECK(s.charge_coulombs == 0 && !s.charge_link);
+}
+
 static void test_dbm(void) {
     float d = 99;
     CHECK(meterfmt_dbm(METER_ACV, 0.2236068, 50, &d) && fabsf(d) < 0.001f);
@@ -550,6 +594,8 @@ static bool have_frame;
 static uint32_t frame_seq;
 static const uint8_t *pending;  // the frame meter_poll() delivers next (READ?)
 static enum meter_link link_state = METER_LINK_OK;
+static struct sensor_config sensor = SENSOR_DEFAULT;
+const struct sensor_config *meter_ui_sensor(void) { return &sensor; }
 static struct meter_session session;
 static char last_action[32];
 static int seek_range = -1;
@@ -626,7 +672,7 @@ static void receive(const uint8_t *raw) {
     have_frame = true;
     frame_seq++;
     struct meter_decoded d = dec(raw);
-    meterfmt_session_feed(&session, &d);
+    meterfmt_session_sample(&session, &d, now_ms);
 }
 
 void meter_poll(void) {
@@ -759,6 +805,8 @@ static void test_range_list(void) {
     // the range in force is an index into that list: U15's own number for 10 A is 1
     target = METER_DCA;
     receive(F_DCA_0);
+    session.charge_coulombs = 3.6;
+    EXPECT("SYST:DMM:CHAR?", "1.000000e+00\n");
     EXPECT("RANG?", "1\n");
     EXPECT_PREFIX("SYST:DMM:RES?", "6,0.000000e+00,0,NAN,0,1,");
     target = METER_DCMA;
@@ -777,6 +825,10 @@ static void test_scpi(void) {
     EXPECT_PREFIX("SYST:DMM:RES?", "0,NAN,1,NAN,0,0,-1,0,0,0,");
     receive(F_DCV_2948);
     EXPECT("MEAS?", "2.948000e+00\n");
+    sensor.kind = SENSOR_LINEAR;
+    sensor.gain = 2000;
+    EXPECT("SYST:DMM:SENS?", "5.896000e+00\n");
+    sensor.kind = SENSOR_OFF;
     EXPECT("meas1?", "2.948000e+00\n");
     EXPECT("FETC?", "2.948000e+00\n");
     EXPECT("MEAS2?", "NON\n");
@@ -1190,6 +1242,7 @@ int main(void) {
     test_temp_func();
     test_numbers();
     test_dbm();
+    test_sensor_charge();
     test_jack();
     test_hazard();
     test_diode_beep();

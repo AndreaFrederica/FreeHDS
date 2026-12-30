@@ -53,7 +53,9 @@ struct settings_ext {
     uint8_t readout_language;  // 0 follow system, 1 English, 2 Simplified Chinese
     uint8_t meter_display;     // scope overlay: off (formerly zero), value, trend
     uint8_t ch1_hidden;       // zero in older settings
-    uint8_t spare[6];          // zero
+    uint8_t menu_first;        // 0 quick cards, 1 open the menu directly
+    char scale_unit[4];       // ASCII, zero padded
+    uint8_t spare[1];          // SPI0 build: extended colour scheme 2..15, zero for legacy schemes
     uint8_t check;             // settings_ext_seal's: 0 with every byte zero
 };
 
@@ -66,7 +68,9 @@ struct settings_serial {
     uint8_t event;             // 0: Data, else 1 + enum scope_serial_event
     uint8_t qual, value, ascii;
     uint8_t ac;                // 1: Coupling AC or LF reject, set aside while `on` (trig_ac is then 0, as the level is DC's)
-    uint8_t spare[11];         // zero
+    // Formerly spare, covered by the same block check. Zero encodes the sensor defaults.
+    uint8_t sensor_kind, sensor_units, sensor_cold;
+    uint8_t sensor_gain[4], sensor_offset[4];
     uint8_t check;             // settings_serial_seal's
 };
 
@@ -187,6 +191,9 @@ int64_t settings_far_level(int16_t v, long tip_range_mv, int64_t within_uv);  //
 bool settings_ext_valid(const struct settings_ext *e);
 void settings_ext_seal(struct settings_ext *e);
 struct scope_serial;
+struct sensor_config;
+void settings_set_sensor(struct settings_serial *b, const struct sensor_config *cfg);
+void settings_sensor(const struct settings_serial *b, struct sensor_config *cfg);
 bool settings_serial(const struct settings_serial *b, struct scope_serial *v);  // its settings; true: UART is the type
 void settings_set_serial(struct settings_serial *b, const struct scope_serial *v, bool on, bool ac);  // sealed
 struct scope_i2c;

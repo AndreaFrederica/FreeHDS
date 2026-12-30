@@ -18,6 +18,7 @@ static inline const char *ui_tr_value(const char *value) { return value; }
 #else
 const char *ui_tr_value(const char *value);
 const char *ui_tr(const char *label);
-const uint8_t *ui_hanzi(uint16_t code);
+// Expand the 11 ink rows into two MSB-first bytes each. NULL for missing glyphs.
+const uint8_t *ui_hanzi(uint16_t code, uint8_t rows[22]);
 #endif
 #endif

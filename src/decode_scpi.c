@@ -6,6 +6,7 @@
 #include "deepread.h"
 #include "hot.h"
 #include "scope.h"
+#include "scope_workspace.h"
 #include "scpi.h"
 #include "uart_scpi.h"
 #include "usb.h"
@@ -25,13 +26,17 @@ static struct dec_cfg {
     uint16_t can_dsp;
     uint8_t can_diff;    // CANH - CANL; else RXD on uart_src
     uint8_t ascii;       // UART bytes as characters on the strip
+    uint8_t dmx_diff;    // default to the receiver pin
 } cfg = {DECODE_OFF, 0, {8, UART_PARITY_NONE, 1}, false, 1, 1, 1, {0, false, 8}, 0, 0,
          .lin = {.len = {[0x3C] = 8, [0x3D] = 8}},  // the diagnostic frames' 8 bytes, as OpenOSC
          .can_sp = 750, .can_drate = 2000000, .can_dsp = 750};  // OpenOSC's defaults
 
 #define BITS_MAX 65536U  // samples a whole record has: one channel's, or half of it for each of two
-static uint8_t bits[BITS_MAX / 8U];  // the decoded lines, thresholded; a short record's CH2 on its way to CH1 - CH2
-static struct dec_item items[DECODE_MAX];
+union scope_workspace scope_work;
+bool scope_work_in_analysis;
+_Static_assert(sizeof scope_work.bits == BITS_MAX / 8U, "decode size");
+enum { DMX_ITEMS = 514 };  // BREAK, start code and 512 slots
+static struct dec_item items[DMX_ITEMS];
 static struct dec_result res = {items, DECODE_MAX, 0, false, 0, 0, 0, 0};
 static struct decode_status st;
 static bool (*gate)(void);  // false while deep_buffer() is lent to another screen (main.c: the meter's trend)
@@ -78,15 +83,19 @@ SLOW void decode_set_sda(int ch) {
     cfg.sda = (uint8_t)ch;
 }
 
-bool decode_rx(void) { return cfg.proto == DECODE_CAN ? !cfg.can_diff : cfg.rs485_rx; }
+bool decode_rx(void) {
+    if (cfg.proto == DECODE_DMX) return !cfg.dmx_diff;
+    return cfg.proto == DECODE_CAN ? !cfg.can_diff : cfg.rs485_rx;
+}
 void decode_set_rx(bool rx) {
     if (cfg.proto == DECODE_CAN) cfg.can_diff = !rx;
+    else if (cfg.proto == DECODE_DMX) cfg.dmx_diff = !rx;
     else cfg.rs485_rx = rx;
     stale();
 }
 
 SLOW void decode_defaults(void) {
-    cfg.rs485_rx = cfg.can_diff = 0;
+    cfg.rs485_rx = cfg.can_diff = cfg.dmx_diff = 0;
     cfg.baud = cfg.can_rate = auto_baud = 0;
     stale();
 }
@@ -136,7 +145,7 @@ static struct line line_of(int ch) {
 // N of the line's values from FIRST into deep_buffer(). CH2's go behind CH1's, or into `bits` where they don't fit (a
 // record of one piece, thresholded afterwards).
 static bool fetch(const struct line *l, uint32_t first, unsigned n) {
-    int8_t *raw = deep_buffer(), *two = n > DEEP_LEN / 2U ? (int8_t *)bits : raw + DEEP_LEN / 2U;
+    int8_t *raw = deep_buffer(), *two = n > DEEP_LEN / 2U ? (int8_t *)scope_work.bits : raw + DEEP_LEN / 2U;
     if (deep_read_at(l->ch ? l->ch : 1, raw, first, n) != (int)n) return false;
     if (l->ch) return true;
     if (deep_read_at(2, two, first, n) != (int)n) return false;
@@ -176,7 +185,7 @@ static enum decode_state grab_long(const struct line *l, int slot, bool invert, 
 static enum decode_state grab(int ch, bool pair, int slot, bool invert, struct dig *d) {
     struct line l = line_of(ch);
     uint32_t most = pair ? BITS_MAX / 2U : BITS_MAX, n = st.len < most ? st.len : most;
-    uint8_t *b = bits + (slot ? BITS_MAX / 16U : 0U);
+    uint8_t *b = scope_work.bits + (slot ? BITS_MAX / 16U : 0U);
     d->bits = b;
     d->n = n;
     if (!n) return DECODE_TIMEOUT;
@@ -210,7 +219,7 @@ SLOW static void run_can(const struct dig *d, const struct can_cfg *c) {
     bool look = can_inv || !si.running || can_miss % CAN_LOOK == 0;
     if (si.running) can_miss++;
     if (!look) return;
-    for (uint32_t i = 0; i < (d->n + 7U) / 8U; i++) bits[i] = (uint8_t)~bits[i];  // D's
+    for (uint32_t i = 0; i < (d->n + 7U) / 8U; i++) scope_work.bits[i] = (uint8_t)~scope_work.bits[i];  // D's
     if (!can_inv) {
         struct dec_result none = {0};  // no room for items: RES keeps the first reading's
         can_decode(d, c, &none);
@@ -308,10 +317,12 @@ static enum decode_state run_serial(void) {
 // 1-Wire, IR, WS2812: one line on the UART source channel, read by the protocol's own timing
 static enum decode_state run_single(void) {
     struct dig d;
-    enum decode_state s = grab(cfg.uart_src, false, 0, false, &d);
+    bool dmx = cfg.proto == DECODE_DMX;
+    enum decode_state s = grab(dmx && cfg.dmx_diff ? 0 : cfg.uart_src, false, 0, dmx && cfg.rs485_inv, &d);
     if (s != DECODE_OK) return s;
     float spus = (float)st.rate_hz / 1e6f;
     int n = cfg.proto == DECODE_IR       ? ir_decode(&d, spus, &res)
+            : cfg.proto == DECODE_DMX    ? dmx_decode(&d, spus, &res)
             : cfg.proto == DECODE_WS2812 ? ws2812_decode(&d, spus, &res)
                                          : onewire_decode(&d, spus, &res);
     if (n < 0) return DECODE_SLOW;
@@ -334,6 +345,7 @@ static enum decode_state run_pair(void) {
 }
 
 int decode_capture(void) {
+    if (scope_work_in_analysis) return -1;
     struct scope_window w;
     scope_window(&w);
     struct scope_info si;
@@ -355,6 +367,7 @@ int decode_capture(void) {
     }
     done_key = key;
     memcpy(&done_cfg, &cfg, sizeof cfg);
+    res.cap = cfg.proto == DECODE_DMX ? DMX_ITEMS : DECODE_MAX;
     dec_reset(&res);
     // A long record's list makes room for 16 divisions about its middle, 8000 values at least, as stock's record spans
     float want = 16.0f * 25.0f * (float)w.col_s * (float)w.rate_hz;
@@ -419,6 +432,13 @@ static void hex2(scpi_out_t *o, unsigned v) { hexv(o, v & 0xFFU, 2); }
 // WS2812: "FF8000" green, red, blue; full: the LED's number first ("3:FF8000"), '?' a high time between the codes.
 // Not full: the strip's label, without the marks (errors are drawn red) and I2C's S, ACK and P.
 static void format_item(scpi_out_t *o, uint32_t v, unsigned f, enum decode_proto p, bool full) {
+    if (p == DECODE_DMX) {
+        if (f & DEC_F_START) {
+            scpi_out_bytes(o, f & DEC_F_FRAMING ? "BRK!" : "BRK", f & DEC_F_FRAMING ? 4 : 3);
+            return;
+        }
+        if (f & DEC_F_ADDR) scpi_out_bytes(o, "S", 1);
+    }
     if (p == DECODE_CAN && f & (DEC_F_ADDR | DEC_F_STOP)) {
         bool id = f & DEC_F_ADDR;
         scpi_out_bytes(o, !id ? "CK" : f & DEC_F_FD ? "FD" : "ID", 2);
@@ -543,7 +563,7 @@ void decode_label_text(char *out, size_t cap, const struct dec_label *l, enum de
     out[o.overflow ? 0 : o.len] = 0;
 }
 
-static const char *const proto_names[] = {"OFF", "UART", "I2C", "SPI", "RS232", "RS485", "LIN", "CAN", "MODBUS", "ONEWIRE", "MDIO", "IR", "WS2812", NULL};
+static const char *const proto_names[] = {"OFF", "UART", "I2C", "SPI", "RS232", "RS485", "LIN", "CAN", "MODBUS", "ONEWIRE", "MDIO", "IR", "WS2812", "DMX", NULL};
 static const char *const state_names[] = {"NONE", "OK", "NOSIGNAL", "TIMEOUT", "SLOW", "BUSY"};
 static enum decode_proto last_on = DECODE_UART;  // what DEC:STAT ON turns back on
 
@@ -552,7 +572,9 @@ static enum decode_proto last_on = DECODE_UART;  // what DEC:STAT ON turns back 
 // Protocol OFF: -221; none since the last settings change (or it timed out): NAN and -230; no signal or too slow: an
 // empty block (DEC:RES? says why).
 static int q_data(const scpi_req_t *req, scpi_out_t *out) {
-    (void)req;
+    long first = 0;
+    if (req->params[0] && !scpi_param_long(req->params, &first)) return SCPI_ERR_DATA_TYPE;
+    if (first < 0 || first > res.n) return ERR_RANGE;
     if (cfg.proto == DECODE_OFF) return ERR_STATE;
     if (!fresh || closed()) {
         scpi_out_str(out, "NAN");
@@ -560,7 +582,9 @@ static int q_data(const scpi_req_t *req, scpi_out_t *out) {
         return SCPI_OK;
     }
     scpi_out_t t = {.buf = (char *)deep_buffer(), .cap = DEEP_LEN};
-    for (unsigned i = 0; i < res.n && st.state == DECODE_OK; i++) {
+    // An explicit offset requests one bounded page of a stopped capture.
+    unsigned end = req->params[0] ? (unsigned)first + DECODE_MAX : res.n;
+    for (unsigned i = (unsigned)first; i < res.n && i < end && st.state == DECODE_OK; i++) {
         const struct dec_item *it = &res.item[i];
         scpi_out_int(&t, it->start);
         scpi_out_bytes(&t, ",", 1);
@@ -575,6 +599,15 @@ static int q_data(const scpi_req_t *req, scpi_out_t *out) {
     }
     if (t.overflow) return SCPI_ERR_TOO_MUCH_DATA;
     scpi_out_block(out, t.buf, t.len);  // copies the header; the data streams from the record buffer
+    return SCPI_OK;
+}
+
+static int q_stamp(const scpi_req_t *req, scpi_out_t *out) {
+    (void)req;
+    scpi_out_int(out, (long)st.captures);
+    scpi_out_bytes(out, ",", 1);
+    if (st.trig_known) scpi_out_int(out, st.trig);
+    else scpi_out_str(out, "NAN");
     return SCPI_OK;
 }
 
@@ -840,14 +873,16 @@ static const char *const rs485_names[] = {"DIFFerential", "CHANnel1", "CHANnel2"
 static int s_rs485src(const scpi_req_t *req) {
     int i = scpi_param_choice(req->params, rs485_names);
     if (i < 0) return req->params[0] ? SCPI_ERR_ILLEGAL_VALUE : SCPI_ERR_MISSING_PARAM;
-    cfg.rs485_rx = i != 0;
+    if (cfg.proto == DECODE_DMX) cfg.dmx_diff = i == 0;
+    else cfg.rs485_rx = i != 0;
     if (i) cfg.uart_src = (uint8_t)i;
     return SCPI_OK;
 }
 
 static int q_rs485src(const scpi_req_t *req, scpi_out_t *out) {
     (void)req;
-    scpi_out_str(out, rs485_replies[cfg.rs485_rx ? cfg.uart_src : 0]);
+    bool rx = cfg.proto == DECODE_DMX ? !cfg.dmx_diff : cfg.rs485_rx;
+    scpi_out_str(out, rs485_replies[rx ? cfg.uart_src : 0]);
     return SCPI_OK;
 }
 
@@ -891,6 +926,7 @@ SET(s_candsp)
 static const scpi_cmd_t cmds[] = {
     {":DECode:STATe", s_state_stale, q_state, NULL},
     {":DECode:PROTocol", s_proto_stale, q_proto, NULL},
+    {":DECode:STAMp", NULL, q_stamp, NULL},
     {":DECode:RESult", NULL, q_result, NULL},
     {":DECode:DATA", NULL, q_data, NULL},
     {":DECode:UART:BAUD", s_baud_stale, q_baud, NULL},

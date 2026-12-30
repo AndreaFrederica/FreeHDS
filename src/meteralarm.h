@@ -8,14 +8,14 @@
 #include <stdint.h>
 
 #define METERALARM_MAX 99999999  // a limit's most, either sign, in thousandths of its unit: 99999.999
-#define METERALARM_UNITS 12
+#define METERALARM_UNITS 13
 #define METERALARM_HYST 5         // digits (of the reading's last place) back inside before it ends
 #define METERALARM_REPEAT_MS 3000U  // between its beeps while it lasts
 #define METERALARM_GAP_MS 1000U     // at least, however often it starts again
 
 enum meteralarm_mode { METERALARM_OFF, METERALARM_ABOVE, METERALARM_BELOW, METERALARM_OUTSIDE, METERALARM_MODES };
 // What the big digits show: enum meter_base's five, the loop's scaled value, or nothing it watches (continuity, diode)
-enum meteralarm_qty { METERALARM_V, METERALARM_A, METERALARM_OHM, METERALARM_F, METERALARM_HZ, METERALARM_LOOP, METERALARM_NONE };
+enum meteralarm_qty { METERALARM_V, METERALARM_A, METERALARM_OHM, METERALARM_F, METERALARM_HZ, METERALARM_LOOP, METERALARM_SENSOR, METERALARM_NONE };
 // Paused: another quantity or a held reading. Watching: nothing wrong, or no reading (blank, stale; OL but in volts or
 // amperes, as open leads read OL in ohms)
 enum meteralarm_state { METERALARM_IDLE, METERALARM_PAUSED, METERALARM_WATCH, METERALARM_HIGH, METERALARM_LOW };

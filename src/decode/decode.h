@@ -53,7 +53,8 @@ enum {
 #define DEC_F_DLC_SHIFT 12U  // CAN: the ID item's DLC in flags bits 12-15
 #define DEC_F_DLC (15U << DEC_F_DLC_SHIFT)
 
-struct dec_item {
+// Keep 514 DMX entries in 5140 bytes. Values may be halfword aligned.
+struct __attribute__((packed, aligned(2))) dec_item {
     uint16_t start, end;  // record samples: first and last of the frame
     uint32_t value;       // a byte, or a CAN ID or CRC
     uint16_t flags;
@@ -170,6 +171,7 @@ int ir_decode(const struct dig *d, float spus, struct dec_result *r);
 // (its bits left-aligned); DEC_F_PARITY: a high time between the codes (0.55-0.65 us). -1 when 0.4 us are under
 // WS2812_MIN_SAMPLES samples.
 #define WS2812_MIN_SAMPLES 2.0f
+int dmx_decode(const struct dig *d, float spus, struct dec_result *r);
 int ws2812_decode(const struct dig *d, float spus, struct dec_result *r);
 
 // --- CAN -----------------------------------------------------------------------------------------------

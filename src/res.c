@@ -1,3 +1,6 @@
+#ifdef EXTERNAL_FONTS
+#include "fontstore.h"
+#endif
 #include "res.h"
 
 #include "autoset.h"
@@ -41,7 +44,11 @@ bool res_wave_may_read(void) { return !res_replying() && !selfcal_active() && !s
 // A frame would gap the bytes the bridge waits for during a USART0 reply; a save and a read-back hold the frame; a shown
 // reference is read from the data flash, which waits while an erase runs there
 bool res_may_draw(void) {
-    return !power_ui_shown() && !debug_screen_busy() && !uart_scpi_busy() && !shots_busy() && !(refs_app_mask() && df_busy());
+    bool reads_flash = refs_app_mask() != 0;
+#ifdef EXTERNAL_FONTS
+    reads_flash |= fontstore_ready();
+#endif
+    return !power_ui_shown() && !debug_screen_busy() && !uart_scpi_busy() && !shots_busy() && !(reads_flash && df_busy());
 }
 
 // A flash write stalls the CPU (an erase up to 800 ms); Self calibration's temporary settings are never stored

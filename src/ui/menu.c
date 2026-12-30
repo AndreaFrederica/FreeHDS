@@ -1,4 +1,9 @@
 #include "menu.h"
+#ifdef FREEHDS_FULL_UI
+#include <string.h>
+#include "menu_scope.h"
+#include "../meterfmt.h"
+#endif
 #include "language.h"
 
 #include "../hot.h"
@@ -7,6 +12,9 @@
 #define ROWS ((UI_MENU_H - 18) / UI_MENU_ROW)
 
 void ui_menu_open(ui_menu_t *m, const ui_page_t *root, const ui_menu_ops_t *ops) {
+#ifdef FREEHDS_FULL_UI
+    m->pad.active = false;
+#endif
     m->ops = ops;
     m->depth = 1;
     m->stack[0].page = root;
@@ -162,11 +170,128 @@ static void select(ui_menu_level_t *s, int row) {
     }
 }
 
+#ifdef FREEHDS_FULL_UI
+static const char pad_digits[] = "789456123.0-";
+static const char pad_units[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789%/.-+";
+
+// Convert only at Apply. Never change a live generator or threshold as digits arrive.
+SLOW static bool pad_number(const ui_numedit_t *edit, const char *p, int32_t *value) {
+    bool negative = *p == '-';
+    if (negative) p++;
+    int fraction = -1;
+    int64_t magnitude = 0;
+    bool digit = false;
+    while (*p) {
+        if (*p == '.' && fraction < 0) fraction = 0;
+        else {
+            if (*p < '0' || *p > '9') return false;
+            digit = true;
+            magnitude = magnitude * 10 + (*p - '0');
+            if (fraction >= 0) fraction++;
+        }
+        p++;
+    }
+    if (!digit || fraction > edit->decimals) return false;
+    if (fraction < 0) fraction = 0;
+    for (; fraction < edit->decimals; fraction++) {
+        if (magnitude > INT32_MAX) return false;
+        magnitude *= 10;
+    }
+    if (negative) magnitude = -magnitude;
+    if (magnitude < edit->min || magnitude > edit->max) return false;
+    *value = (int32_t)magnitude;
+    return true;
+}
+
+SLOW static int pad_key(ui_menu_t *m, const ui_item_t *it, int key) {
+    struct ui_pad *pad = &m->pad;
+    int count = pad->unit ? (int)sizeof pad_units - 1 : (int)sizeof pad_digits - 1;
+    int columns = pad->unit ? 12 : 3;
+    char *text = pad->text;
+    size_t len = strlen(text);
+    pad->error = false;
+    switch (key) {
+    case KEY_LEFT: pad->index = (uint8_t)((pad->index + count - 1) % count); break;
+    case KEY_RIGHT: pad->index = (uint8_t)((pad->index + 1) % count); break;
+    case KEY_UP: case KEY_DOWN: {
+        int next = pad->index + (key == KEY_UP ? -columns : columns);
+        if (next < 0) next += ((count - 1 - pad->index) / columns + 1) * columns;
+        if (next >= count) next %= columns;
+        pad->index = (uint8_t)next;
+        break;
+    }
+    case KEY_F1: {
+        char c = pad->unit ? pad_units[pad->index] : pad_digits[pad->index];
+        if (pad->replace) len = 0;
+        pad->replace = false;
+        if (len >= (pad->unit ? 4U : sizeof pad->text - 1)) pad->error = true;
+        else {
+            text[len] = c;
+            text[len + 1] = 0;
+        }
+        break;
+    }
+    case KEY_F2:
+        pad->replace = false;
+        if (len) text[len - 1] = 0;
+        break;
+    case KEY_F3:
+        if (pad->unit && len) {
+            memset(ui_user_unit, 0, sizeof ui_user_unit);
+            memcpy(ui_user_unit, text, len);
+            m->ops->set(it->id, SENSOR_UNITS - 1);
+        } else if (!pad->unit && pad_number(&m->edit, text, &m->edit.value)) {
+            m->ops->set(it->id, m->edit.value);
+        } else {
+            pad->error = true;
+            break;
+        }
+        m->editing = pad->active = false;
+        return UI_MENU_CHANGED;
+    case KEY_BACK: case KEY_F4:
+        pad->active = false;
+        break;
+    default: break;
+    }
+    return UI_MENU_REDRAW;
+}
+
+SLOW static void pad_draw(const ui_menu_t *m) {
+    const struct ui_pad *pad = &m->pad;
+    const char *chars = pad->unit ? pad_units : pad_digits;
+    int columns = pad->unit ? 12 : 3;
+    int width = 288 / columns, height = pad->unit ? 23 : 34;
+    ui_panel(UI_MENU_X, UI_MENU_Y, UI_MENU_W, UI_MENU_H);
+    gfx_text(16, 27, ui_tr(ui_menu_item(m)->name), &font_medium, UI_TEXT);
+    gfx_text_box(160, 23, 143, 24, pad->text, &font_medium, pad->error ? UI_RED : UI_ACCENT, GFX_RIGHT);
+    gfx_hline(16, 49, 288, pad->error ? UI_RED : UI_FRAME);
+    for (int i = 0; chars[i]; i++) {
+        int x = 16 + i % columns * width, y = 56 + i / columns * height;
+        char digit[] = {chars[i], 0};
+        gfx_fill(x, y, width - 2, height - 2, i == pad->index ? UI_SELECT : UI_BG);
+        gfx_text_box(x, y, width - 2, height - 2, digit, &font_medium, UI_TEXT, GFX_CENTRE);
+    }
+    ui_key_t keys[] = {{"Input", "F1", UI_ACCENT, true}, {"Delete", "F2", 0, true},
+                       {"Apply", "OK", UI_GREEN, true}, {"Discard", "Back", 0, true}};
+    ui_softkeys(keys, UI_KEYS_Y, UI_KEYS_H, -1);
+}
+#endif
+
 int ui_menu_key(ui_menu_t *m, int key) {
     if (!m->depth) {
         return UI_MENU_IGNORED;
     }
     const ui_item_t *it = ui_menu_item(m);
+#ifdef FREEHDS_FULL_UI
+    if (m->pad.active) return pad_key(m, it, key);
+    if (key == KEY_F3 && ((m->editing && m->edit.decimals != UI_NUM_HEX) ||
+                          (it->id == UI_SENSOR_UNIT && enabled(m, it)))) {
+        m->pad = (struct ui_pad){.active = true, .replace = true, .unit = it->id == UI_SENSOR_UNIT};
+        if (m->pad.unit) memcpy(m->pad.text, ui_user_unit, sizeof ui_user_unit);
+        else ui_fmt_fixed(m->pad.text, m->edit.value, m->edit.decimals);
+        return UI_MENU_REDRAW;
+    }
+#endif
     if (m->editing) {
         return edit_key(m, it, key);
     }
@@ -275,6 +400,12 @@ void ui_menu_draw(const ui_menu_t *m) {
     if (!m->depth) {
         return;
     }
+#ifdef FREEHDS_FULL_UI
+    if (m->pad.active) {
+        pad_draw(m);
+        return;
+    }
+#endif
     const ui_menu_level_t *s = &m->stack[m->depth - 1];
     int n = s->page->count;
     const int x = UI_MENU_X, y = UI_MENU_Y, w = UI_MENU_W, h = 20 + (n < ROWS ? n : ROWS) * UI_MENU_ROW;
@@ -305,9 +436,15 @@ void ui_menu_keys(const ui_menu_t *m, ui_key_t keys[4]) {
     }
     if (m->editing) {
         ui_numedit_keys(&m->edit, keys);
+#ifdef FREEHDS_FULL_UI
+        if (m->edit.decimals != UI_NUM_HEX) keys[2] = (ui_key_t){"Input", "123", UI_ACCENT, true};
+#endif
         return;
     }
     bool on = enabled(m, it);
+#ifdef FREEHDS_FULL_UI
+    if (it->id == UI_SENSOR_UNIT) keys[2] = (ui_key_t){"Input", "ABC", UI_ACCENT, on};
+#endif
     static const char *const verbs[] = {"Open", "Next", "Switch", "Edit", "Run"};
     const ui_page_t *p = m->stack[m->depth - 1].page;
     if (p->jump) {  // F1-F3 name the rows they jump to

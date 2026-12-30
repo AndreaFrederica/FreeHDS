@@ -313,7 +313,8 @@ static const char *const log_intervals[] = {"1 s", "2 s", "5 s", "10 s", "30 s",
 static const char *const off_on[] = {"Off", "On", NULL};
 static const char *const persists[] = {"Off", "Infinite", NULL};  // OpenOSC's 1-5 are times, its Infinite 6
 static const char *const interps[] = {"Linear", "Sinc", NULL};  // OpenOSC's 2 is Spline: none here
-static const char *const dbm_refs[] = {"Off", "50", "600", NULL};  // ui_dbm_refs' order, ohms without the UI glyph
+static const char *const temperature_units[] = {"C", "F", "K", NULL};
+static const char *const dbm_refs[] = {"Off", "50", "600", "4", "8", "75", "dBV", NULL};
 
 struct cont {
     const char *token;
@@ -350,6 +351,12 @@ static const struct cont chan_rows[] = {
     {NULL, 0, NULL, 0, 0},
 };
 static const struct cont acq_rows[] = {  // OpenOSC's rows (TIMEBASE, MEMORY, ...) are TIM:SCAL and ACQ:* here
+    {"MATCH", UI_SEARCH_MODE, ui_search_modes, 0, 0},
+    {"BYTE", UI_SEARCH_BYTE, NULL, 0, 255},
+    {"PID", UI_SEARCH_PID, NULL, 0, 65535},
+    {"UIDHIGH", UI_SEARCH_UID_HI, NULL, 0, 0xFFFFFF},
+    {"UIDLOW", UI_SEARCH_UID_LO, NULL, 0, 0xFFFFFF},
+    {"SEARCH", UI_SEARCH_START, NULL, 0, 0},
     {NULL, 0, NULL, 0, 0},
 };
 static const struct cont meas_rows[] = {
@@ -362,6 +369,12 @@ enum { CLAMP_CUSTOM = 4 };  // less a preset's index (meterclamp.h) gives its sc
 
 static const struct cont dmm_rows[] = {
     {"RELATIVE", ROW_METER_REL, off_on, 0, 0},
+    {"SENSOR", UI_SENSOR_KIND, ui_sensors, 0, 0},
+    {"COLD", UI_SENSOR_COLD, NULL, 0, 50},
+    {"TEMPUNIT", UI_SENSOR_TEMP, temperature_units, 0, 0},
+    {"GAIN", UI_SENSOR_GAIN, NULL, -99999999, 99999999},
+    {"OFFSET", UI_SENSOR_OFFSET, NULL, -99999999, 99999999},
+    {"UNIT", UI_SENSOR_UNIT, ui_sensor_units, 0, 0},
     {"RESETSTATISTICS", ROW_METER_RESET, NULL, 0, 0},
     {"LOGSTART", ROW_METER_LOG, NULL, 0, 0},  // starts the meter log, or stops the one running (OpenOSC's action)
     {"LOGINTERVAL", ROW_METER_LOGINT, log_intervals, 0, 0},
@@ -440,6 +453,7 @@ static int reply_nan(scpi_out_t *out, int e) {
 
 // Rows meter_ui.c sets by their menu ids: the loop, the clamp and the limit alarm
 static bool meter_ui_row(uint16_t id) {
+    if (id >= UI_SENSOR_KIND && id <= UI_SENSOR_TEMP) return true;
     return (id >= UI_METER_LOOP_PRESET && id <= UI_METER_CLAMP_FACTOR) || (id >= UI_METER_ALARM && id <= UI_METER_ALARM_LOW);
 }
 
@@ -514,7 +528,7 @@ static int s_cont(const scpi_req_t *req) {
     const char *rest;
     int e = find_row(req, &c, &id, &rest);
     if (e) return e;
-    bool ui_row = meter_ui_row(id), meter_row = ui_row || id >= ROW_METER_REL;
+    bool ui_row = meter_ui_row(id), meter_row = ui_row || (id >= ROW_METER_REL && id <= ROW_METER_CLAMP);
     if (!meter_row && scope_ui_busy()) return ERR_STATE;
     if (!c->names && !c->max) {
         if (rest) return SCPI_ERR_PARAM_NOT_ALLOWED;
@@ -543,6 +557,10 @@ static int s_cont(const scpi_req_t *req) {
     if (!c->names) {  // a number: whole, within its limits
         if (v < c->min || v > c->max) return ERR_RANGE;
         if (id == ROW_VIEW_SHIFT) return SCPI_OK;  // its one value
+        if (id == UI_SEARCH_BYTE || (id >= UI_SEARCH_PID && id <= UI_SEARCH_UID_LO)) {
+            scope_ui_set_setting(id, (int32_t)v);
+            return SCPI_OK;
+        }
         if (ui_row) meter_ui_set_setting(id, (int32_t)v);  // a loop's end with whole units is rounded to them
         else meter_ui_set_hv_volts(id == ROW_METER_WARNAC, (unsigned)v);
         return SCPI_OK;

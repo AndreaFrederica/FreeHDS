@@ -11,6 +11,8 @@
 
 #define SCOPE_UI_MEAS_ITEMS 12  // measurement panel items (bits of the panel's selection; new ones appended)
 
+void scope_ui_cancel_analysis(void);
+unsigned scope_ui_saved_sweep(unsigned current);
 void scope_ui_init(const char *version);  // after lcd_init and scope_init: palette, frame, first draw
 void scope_ui_key(int key, uint32_t now);
 void scope_ui_hold(int key, uint32_t now);  // F1-F4 or Play held 1 s (main.c); the tap already acted
@@ -42,6 +44,8 @@ bool scope_ui_grid(void);           // Display > Grid: the frame and grid dots s
 bool scope_ui_meas_both(void);      // Measure > Source Both: CH1 and CH2 panels (with CH2 on), first 4 items
 void scope_ui_set_meas_both(bool on);
 enum scope_meter_display { SCOPE_DMM_OFF, SCOPE_DMM_VALUE, SCOPE_DMM_TREND };
+bool scope_ui_menu_first(void);
+void scope_ui_set_menu_first(bool on);
 unsigned scope_ui_meter_display(void);
 void scope_ui_set_meter_display(unsigned display);
 bool scope_ui_span_record(void);    // Measure > Span: Record (the stopped record), else Screen

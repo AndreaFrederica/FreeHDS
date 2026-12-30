@@ -1,5 +1,7 @@
 """Offline tests: unit parsing, value nudge and waveform scaling against a fake transport."""
 import datetime
+import tempfile
+from types import SimpleNamespace
 import math
 import struct
 import sys
@@ -11,6 +13,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "host"))
 import hds25s  # noqa: E402
+import scope_analysis as analysis  # noqa: E402
+import oscm  # noqa: E402
 
 # WAV:PRE? at 200 mV/div (yinc = V/div x 3/80), trace position 0, 250 MSa/s, trigger 2500 samples into the record
 PRE = "0,0,8000,1,4.000000000e-09,-1.000000000e-05,0,7.500000000e-03,0.000000000e+00,128"
@@ -185,6 +189,32 @@ class Tests(unittest.TestCase):
         s = hds25s.HDS25S(link=FakeLink(lambda cmd: replies[cmd]), lock=False)
         with self.assertRaises(hds25s.HDS25SError):
             s.decode_items()
+
+    def test_stopped_dmx_export(self):
+        import csv
+        import tempfile
+        from types import SimpleNamespace
+        import oscm
+
+        def answer(cmd):
+            if cmd == "TRIG:STAT?":
+                return b"STOP\n"
+            if cmd == "DEC:STAM?":
+                return b"42,2000\n"
+            if cmd == "DEC:RES?":
+                return b"OK,DMX,514,2000000,0,-30,30,0,0,0,0\n"
+            self.assertIn(cmd, ["DEC:DATA? 0", "DEC:DATA? 200", "DEC:DATA? 400"])
+            first = int(cmd.split()[1])
+            body = "".join(f"{i},{i+1},AB,{4 if not i else 0},AB\n" for i in range(first, min(first + 200, 514)))
+            return (f"#4{len(body):04d}" + body + "\n").encode()
+
+        with tempfile.TemporaryDirectory() as d, hds25s.HDS25S(link=FakeLink(answer), lock=False) as scope:
+            path = Path(d) / "capture.csv"
+            oscm.cmd_packets(scope, SimpleNamespace(out=path, follow=False))
+            with path.open(newline="") as f:
+                rows = list(csv.DictReader(f))
+            self.assertEqual([int(row["start"]) for row in rows], list(range(514)))
+            self.assertEqual(rows[-1]["packet"], "1")
 
     def test_ble_text_reply_end(self):
         import hds25s_ble
@@ -454,6 +484,93 @@ class Tests(unittest.TestCase):
             new = Dev(product=name)
             with mock.patch.object(hds25s.usb.core, "find", finder(None, [other, new])):
                 self.assertIs(hds25s._find(None), new)
+
+
+class PortTest(unittest.TestCase):
+    def test_analysis_snapshots(self):
+        block = b"FFT1" + struct.pack("<6f", 4, 80, 1, 2, 34, 5.35) + bytes(512 * 4)
+        names, table, stats = analysis.analysis_table(block)
+        self.assertEqual(table[-1, 0], 2044)
+        self.assertEqual(stats["peak_hz"], 80)
+        bode = b"BODE" + struct.pack("<6f", 10, 0, 0, 1000, -6, -90)
+        self.assertAlmostEqual(analysis.analysis_table(bode)[2]["crossing_0_hz"], 100)
+        for bad in (block[:-4], bode[:-4], b"BODE", b"BODE" + bytes(12), b"????"):
+            with self.assertRaises(ValueError):
+                analysis.analysis_table(bad)
+
+    def test_archive(self):
+        commands = []
+        replies = {"TRIG:STAT?": "STOP", "CHAN1:DISP?": "1", "CHAN2:DISP?": "1", "WAV:SOUR?": "CHAN2",
+                   "WAV:STAR?": "17", "WAV:STOP?": "111", "WAV:POIN?": "100", "ACQ:MDEP?": "8000", "WAV:PRE?": PRE}
+        seq = iter([21, 21, 21, 22])
+        angle = np.arange(8000) * (2 * np.pi / 80)
+        def answer(cmd):
+            commands.append(cmd)
+            if cmd == "WAV:SEQ?":
+                return str(next(seq)).encode()
+            if cmd == "WAV:DATA?":
+                second = commands[-4] == "WAV:SOUR CHAN2"
+                v = 40 * np.sin(angle - np.pi / 4) if second else 80 * np.sin(angle)
+                return b"#48000" + np.rint(128 + v).astype(np.uint8).tobytes()
+            return replies.get(cmd, "").encode()
+        with tempfile.TemporaryDirectory() as d, hds25s.HDS25S(link=FakeLink(answer), lock=False) as scope:
+            root = Path(d)
+            args = SimpleNamespace(out=root / "wave.npz", csv=root / "wave.csv", fft=root / "fft.csv")
+            analysis.capture(scope, args)
+            args.archive = args.out
+            result = analysis.replay(args)
+            self.assertAlmostEqual(result["ch1"]["frequency_hz"], 3125000, delta=1)
+            self.assertAlmostEqual(result["ch2_over_ch1"]["phase_deg"], -45, delta=.2)
+            self.assertAlmostEqual(result["ch2_over_ch1"]["gain_db"], -6.02, delta=.1)
+            self.assertEqual(len(args.csv.read_text().splitlines()), 8001)
+            self.assertEqual(len(args.fft.read_text().splitlines()), 4002)
+            args.out = root / "changed.npz"
+            with self.assertRaisesRegex(ValueError, "record changed"):
+                analysis.capture(scope, args)
+            self.assertFalse(args.out.exists())
+            self.assertEqual(commands[-4:], ["WAV:SOUR CHAN2", "WAV:POIN 100", "WAV:STAR 17", "WAV:STOP 111"])
+            self.assertNotIn("RUN", commands)
+
+    def test_packets(self):
+        stamps = iter(["7,10", "7,10", "8,10", "9,10"])
+        def query(cmd):
+            return next(stamps) if cmd == "DEC:STAM?" else "OK,DMX,514,1000000,0,0,0,0,0,0,0"
+        def items(offset):
+            return [(n, n+1, 0, 4 if n == 0 else 0, "00") for n in range(offset, min(offset+200, 514))]
+        scope = SimpleNamespace(query=query, decode_items=items)
+        stamp, rows = oscm.packet_snapshot(scope)
+        self.assertEqual(len(rows), 514)
+        self.assertEqual(rows[0][9], -1e-5)
+        self.assertIsNone(oscm.packet_snapshot(scope, stamp))
+
+    def test_dmx_timing(self):
+        def query(cmd):
+            return "4,0" if cmd == "DEC:STAM?" else "OK,DMX,2,2000000,0,0,0,0,0,0,0"
+        def items(offset):
+            return [(10, 233, 200, 4, "BRK"), (4010, 4233, 200, 4, "BRK")]
+        _, rows = oscm.packet_snapshot(SimpleNamespace(query=query, decode_items=items))
+        self.assertEqual(rows[1][-4:], [100, 12, 2000, 500])
+
+    def test_generator_frames(self):
+        for kind, count, start in (("dmx", 5, 33), ("rdm", 26, 52), ("discovery", 24, 4)):
+            for bad in (False, True):
+                rate, data = analysis.fixture(kind, bytes.fromhex("0055aaff"), bad)
+                self.assertLessEqual(len(data), 2048)
+                bits = np.frombuffer(data, "<u2")[::rate // 250000] // 4095
+                words = bits[start:start+count*11].reshape(count, 11)
+                self.assertTrue((words[:, 0] == 0).all() and (words[:, -2:] == 1).all())
+                frame = np.packbits(words[:, 1:9], axis=1, bitorder="little").tobytes()
+                if kind == "dmx":
+                    self.assertEqual(frame, bytes.fromhex("000055aaff"))
+                elif kind == "rdm":
+                    self.assertEqual(frame[2], len(frame) - 2)
+                    self.assertEqual(sum(frame[:-2]) ^ bad, int.from_bytes(frame[-2:], "big"))
+                else:
+                    self.assertEqual(sum(frame[8:20]) ^ bad, (frame[20] & frame[21]) * 256 + (frame[22] & frame[23]))
+        with self.assertRaises(ValueError):
+            analysis.fixture("dmx", bytes(89), False)
+        with self.assertRaises(ValueError):
+            analysis.upload(SimpleNamespace(query=lambda cmd: "1"), SimpleNamespace(ble=False))
 
 
 if __name__ == "__main__":

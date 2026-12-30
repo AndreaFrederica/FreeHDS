@@ -57,6 +57,45 @@ static uint8_t span = METER_SPAN_DEFAULT;  // the trend's time span (meterfmt.h)
 
 static bool clamp_on;
 static int32_t clamp_factor = METERCLAMP_DEFAULT;
+static struct sensor_config sensor = SENSOR_DEFAULT;
+static struct {
+    enum meter_func func;
+    uint32_t seen, count;
+    float low, high;
+    double sum;
+} converted;
+
+const struct sensor_config *meter_ui_sensor(void) { return &sensor; }
+
+static const char *sensor_unit(void) {
+    if (sensor.kind == SENSOR_LINEAR) return ui_sensor_units[sensor.unit];
+    return sensor.temp_unit == 2 ? "K" : sensor.temp_unit == 1 ? UI_DEGREE "F" : UI_DEGREE "C";
+}
+
+static bool sensor_active(const struct meter_session *s) {
+    return !s->rel && !meter_ui_clamp_in(s->func) && meterfmt_sensor_code(&sensor, s->func);
+}
+
+static bool sensor_value(const struct meter_session *s, float *value) {
+    return s->have && !s->ol && sensor_active(s) && meterfmt_sensor(&sensor, s->func, (float)s->raw_value, value);
+}
+
+// Weight each accepted reading once, independent of screen refresh. Temperature
+// is nonlinear, so averaging converted readings matters for the mean.
+static void sensor_sample(const struct meter_session *s) {
+    if (s->func != converted.func || s->n < converted.seen || !sensor_active(s)) {
+        memset(&converted, 0, sizeof converted);
+        converted.func = s->func;
+    }
+    if (s->n == converted.seen) return;
+    converted.seen = s->n;
+    float v;
+    if (!sensor_value(s, &v)) return;
+    if (!converted.count || v < converted.low) converted.low = v;
+    if (!converted.count || v > converted.high) converted.high = v;
+    converted.sum += (double)v;
+    converted.count++;
+}
 
 int32_t meter_ui_clamp_in(enum meter_func f) { return clamp_on && meterclamp_takes(f) ? clamp_factor : 0; }
 
@@ -86,11 +125,14 @@ void meter_ui_trend_tick(uint32_t now) {
     trend_n = s.n;
     if (s.hold || s.held) return;
     bool live = s.have && s.func == meter_target() && meter_link() == METER_LINK_OK;
-    meterfmt_trend_step(trend, now, meterfmt_span_column_ms(span), !live ? __builtin_nanf("") : s.ol ? __builtin_inff() : (float)s.shown);
+    float value = (float)s.shown;
+    if (s.ol || (sensor_active(&s) && !sensor_value(&s, &value))) value = __builtin_inff();
+    meterfmt_trend_step(trend, now, meterfmt_span_column_ms(span), live ? value : __builtin_nanf(""));
 }
 
 // Ten display counts in base units: the trend's smallest vertical span, so noise in the last digit stays flat
 static float trend_min_span(const struct meter_session *s) {
+    if (sensor_active(s)) return sensor.kind == SENSOR_LINEAR ? 0.1f : 1.0f;
     if (!s->have || s->last.scale <= 0) return 0;
     double c = s->last.scale * 10;
     for (int i = 0; i < s->last.decimals; i++) c /= 10;
@@ -233,6 +275,13 @@ static void alarm_input(struct meteralarm_in *in, const struct meter_session *s)
     in->qty = (uint8_t)(s->func == METER_CONT || s->func == METER_DIODE || s->func >= METER_FUNC_COUNT ? METERALARM_NONE
                         : clamp ? METERALARM_A : (enum meteralarm_qty)meterfmt_func_base(s->func));
     in->over = 0;
+    if (meteralarm_qty(&alarm_cfg) == METERALARM_SENSOR && sensor_active(s)) {
+        in->qty = METERALARM_SENSOR;
+        in->value = 0;
+        in->live = in->live && sensor_value(s, &in->value);
+        in->digit = sensor.kind == SENSOR_LINEAR ? 0.01f : 0.1f;
+        return;
+    }
     if (s->have && s->ol && meter_link() == METER_LINK_OK && (in->qty == METERALARM_V || in->qty == METERALARM_A)) {
         in->over = s->last.negative ? -1 : 1;
     }
@@ -267,7 +316,9 @@ static void limits_fill(ui_meter_view_t *v) {
     if (alarm_cfg.mode == METERALARM_OUTSIDE) *p++ = ' ';
     if (alarm_cfg.mode != METERALARM_BELOW) p += limit(p, '>', high);
     bool loop = meteralarm_qty(&alarm_cfg) == METERALARM_LOOP;
-    copy(p, sizeof v->limits - (size_t)(p - v->limits), loop ? meterloop_unit(&loop_cfg) : meteralarm_unit_names[alarm_cfg.unit]);
+    const char *unit = loop ? meterloop_unit(&loop_cfg) : meteralarm_unit_names[alarm_cfg.unit];
+    if (meteralarm_qty(&alarm_cfg) == METERALARM_SENSOR && sensor.kind != SENSOR_OFF) unit = sensor_unit();
+    copy(p, sizeof v->limits - (size_t)(p - v->limits), unit);
 }
 
 static void alarm_judge(uint32_t now) {
@@ -305,6 +356,16 @@ static void hv_update(uint32_t now) {
     if (meter_link() == METER_LINK_OK) meterfmt_hv_update(&hv_state, &d, hv_dc, hv_ac);  // stale: kept
 }
 
+static bool sensor_text(const struct meter_session *s, char *text, size_t size) {
+    float value;
+    if (!sensor_value(s, &value)) return false;
+    bool linear = sensor.kind == SENSOR_LINEAR;
+    meterfmt_fixed(text, (int)size, (double)value, linear ? 2 : 1);
+    size_t n = strlen(text);
+    copy(text + n, size - n, sensor_unit());
+    return true;
+}
+
 // The scope and the panel use the same session (including clamp conversion and HOLD).
 void meter_ui_overlay(struct ui_scope_meter *out, bool graph) {
     struct meter_session s;
@@ -314,7 +375,7 @@ void meter_ui_overlay(struct ui_scope_meter *out, bool graph) {
     if (f > METER_ACMV) return;
     out->mode = clamp ? (s.last.ac ? "AC A" : "DC A") : tags[f];
     hv_update(board_millis());
-    out->warning = hv_on && hv_state.on;
+    out->warning = (hv_on && hv_state.on) || alarm_state == METERALARM_HIGH || alarm_state == METERALARM_LOW;
     if (link != METER_LINK_OK || !s.have || s.func != f) {
         copy(out->reading, sizeof out->reading, link == METER_LINK_OK ? "---" : link_name(link));
     } else {
@@ -326,10 +387,19 @@ void meter_ui_overlay(struct ui_scope_meter *out, bool graph) {
         else if (s.rel) out->state = "REL";
         else if (s.last.autorange) out->state = "Auto";
     }
+    if (link == METER_LINK_OK && s.func == f && sensor_text(&s, out->reading, sizeof out->reading)) {
+        out->mode = sensor.kind == SENSOR_LINEAR ? "Scale" : "TC";
+        out->range = NULL;
+    }
     if (graph && trend) {
         out->trend = (ui_trend_t){trend->lo, trend->hi, METER_TREND_N, trend->first, trend->n, METER_TREND_N,
-                                  trend_min_span(&s), clamp ? "A" : "V", meterfmt_span_name(span), UI_GREEN};
+                                  trend_min_span(&s), sensor_active(&s) ? sensor_unit() : clamp ? "A" : "V", meterfmt_span_name(span), UI_GREEN};
         out->seq = trend->seq;
+        bool scaled = sensor_active(&s);
+        if (link == METER_LINK_OK && s.func == f && (scaled ? converted.count : s.n)) {
+            ui_fmt_si_short(out->min, scaled ? converted.low : (float)s.min, out->trend.unit);
+            ui_fmt_si_short(out->max, scaled ? converted.high : (float)s.max, out->trend.unit);
+        }
     }
 }
 
@@ -350,6 +420,7 @@ static void fill(ui_meter_view_t *v, uint32_t now) {
     bool have = meter_latest(&r);
     int32_t clamp = meter_ui_session(&s);
     meter_stats(&st);
+    if (sensor.kind) sensor_sample(&s);  // resets issued by a host need no new U15 frame
     enum meter_func t = meter_target();
     memset(v, 0, sizeof *v);
 
@@ -402,13 +473,27 @@ static void fill(ui_meter_view_t *v, uint32_t now) {
         ui_meter_text(v->unit, sizeof v->unit, s.last.unit);
         // AC V and mV as dBm (OpenOSC d733ac4), to 0.1 dB (about the meter's AC accuracy); not of a relative delta
         float dbm;
-        unsigned ohms = meterfmt_dbm_ohms(dbm_ref);
+        // 1 mW into 1000 ohms is exactly 1 Vrms, the dBV reference.
+        unsigned ohms = dbm_ref == METER_DBV ? 1000 : meterfmt_dbm_ohms(dbm_ref);
         if (!clamp && !s.ol && !s.rel && meterfmt_dbm(s.func, s.shown, ohms, &dbm)) {
             char b[24];
             meterfmt_fixed(b, sizeof b, (double)dbm, 1);
             size_t n = strlen(b);
-            copy(b + n, sizeof b - n, ohms == 50 ? "dBm" : "dBm 600OHM");  // 50 ohm is dBm's usual reference; no space, as every unit
+            if (dbm_ref == METER_DBV) copy(b + n, sizeof b - n, "dBV");
+            else if (ohms == 50) copy(b + n, sizeof b - n, "dBm");
+            else {
+                copy(b + n, sizeof b - n, "dBm ");
+                copy(b + n + 4, sizeof b - n - 4, ui_dbm_refs[dbm_ref]);
+            }
             ui_meter_text(v->dbm, sizeof v->dbm, b);
+        }
+        sensor_text(&s, v->aux, sizeof v->aux);
+        if ((s.func == METER_DCA || s.func == METER_DCMA) && !meter_ui_loop() && !s.autohold && !s.rel) {
+            double mah = s.charge_coulombs / 3.6;
+            bool ah = mah >= 1000 || mah <= -1000;
+            meterfmt_fixed(v->aux, sizeof v->aux, ah ? mah / 1000 : mah, 3);
+            size_t n = strlen(v->aux);
+            copy(v->aux + n, sizeof v->aux - n, ah ? "Ah" : "mAh");
         }
     }
     if (s.rel) eng(v->rel_ref, sizeof v->rel_ref, s.rel_ref, base);
@@ -432,13 +517,26 @@ static void fill(ui_meter_view_t *v, uint32_t now) {
     stat(v->min, sizeof v->min, s.min, &s, base);
     stat(v->max, sizeof v->max, s.max, &s, base);
     stat(v->avg, sizeof v->avg, meterfmt_session_avg(&s), &s, base);
-    v->n = shown_count(s.n, now);
+    bool scaled_stats = !big && sensor_active(&s) && s.func == t;
+    v->n = shown_count(scaled_stats ? converted.count : s.n, now);
     v->bad = st.bad;
     v->debug = debug;
     if (debug) v->frames = st.frames;  // only then: it would redraw the screen on every frame
     if (!big) {  // else not drawn: a trend change mustn't cause a redraw
         v->trend = (ui_trend_t){NULL, NULL, METER_TREND_N, 0, 0, METER_TREND_N,
                                 trend_min_span(&s), base_units[base], meterfmt_span_name(span), UI_CH2};
+        if (scaled_stats) {
+            v->trend.unit = sensor_unit();
+            char *fields[] = {v->min, v->avg, v->max};
+            double values[] = {(double)converted.low, converted.count ? converted.sum / converted.count : 0, (double)converted.high};
+            for (int i = 0; i < 3; i++) {
+                if (!converted.count) copy(fields[i], sizeof v->min, "----");
+                else {
+                    ui_fmt_si_short(fields[i], (float)values[i], sensor_unit());
+                    if (gfx_text_width(fields[i], &font_small) > 53) ui_fmt_si3(fields[i], (float)values[i], "");
+                }
+            }
+        }
         if (trend) {
             v->trend.lo = trend->lo, v->trend.hi = trend->hi;
             v->trend.first = trend->first, v->trend.n = trend->n;
@@ -591,6 +689,11 @@ void meter_ui_tick(uint32_t now) {
     bool have = meter_latest(&r);
     uint32_t previous = hv_seq;
     if (have) hv_update(now);
+    if (sensor.kind && previous != hv_seq) {
+        struct meter_session s;
+        meter_session(&s);
+        sensor_sample(&s);
+    }
     hv_shown = hv_on && have && hv_state.on;
     alarm_tick(now, previous != hv_seq);
 }
@@ -643,6 +746,8 @@ static int32_t op_get(uint16_t id) {
     struct meter_session s;
     meter_session(&s);
     switch (id) {
+    case UI_DMM_HOLD: return s.hold || s.held;
+    case UI_DMM_REL: return s.rel;
     case UI_METER_SPAN: return span;
     case UI_METER_TREND: return !big;
     case UI_METER_AUTOHOLD: return s.autohold;
@@ -654,6 +759,12 @@ static int32_t op_get(uint16_t id) {
     case UI_METER_HV_AC: return hv_ac;
     case UI_METER_HV_COLOUR: return hv_colour;
     case UI_METER_DBM: return dbm_ref;
+    case UI_SENSOR_KIND: return sensor.kind;
+    case UI_SENSOR_GAIN: return sensor.gain;
+    case UI_SENSOR_OFFSET: return sensor.offset;
+    case UI_SENSOR_UNIT: return sensor.unit;
+    case UI_SENSOR_COLD: return sensor.cold_c;
+    case UI_SENSOR_TEMP: return sensor.temp_unit;
     case UI_METER_DIODE: return meter_diode_beep();
     case UI_METER_ALARM: return alarm_cfg.mode;
     case UI_METER_ALARM_UNIT: return alarm_cfg.unit;
@@ -685,10 +796,27 @@ static void alarm_set(struct meteralarm c) {
 
 static void loop_flag(uint8_t bit, int32_t on) { loop_cfg.flags = (uint8_t)(on ? loop_cfg.flags | bit : loop_cfg.flags & ~bit); }
 
+void meter_ui_set_sensor(const struct sensor_config *cfg) {
+    sensor = *cfg;
+    memset(&converted, 0, sizeof converted);
+    trend_reset();
+    force = true;
+}
+
 static void op_set(uint16_t id, int32_t v) {
     if (sysmenu_set(id, v)) return;
     struct meteralarm al = alarm_cfg;
     switch (id) {
+    case UI_DMM_HOLD:
+        meter_autohold(false);
+        meter_hold(v != 0);
+        break;
+    case UI_DMM_REL: meter_rel(v != 0); break;
+    case UI_DMM_RESET:
+        meter_clear_stats();
+        memset(&converted, 0, sizeof converted);
+        trend_reset();
+        break;
     case UI_METER_SPAN: meter_ui_set_trend_span((uint8_t)v); break;
     case UI_METER_TREND: big = v == 0; break;
     case UI_METER_AUTOHOLD:
@@ -704,6 +832,12 @@ static void op_set(uint16_t id, int32_t v) {
     case UI_METER_HV_DC: case UI_METER_HV_AC: meter_ui_set_hv_volts(id == UI_METER_HV_AC, (unsigned)v); break;
     case UI_METER_HV_COLOUR: meter_ui_set_hv_colour((unsigned)v); break;
     case UI_METER_DBM: meter_ui_set_dbm_ref((unsigned)v); break;
+    case UI_SENSOR_KIND: if (v >= 0 && v <= SENSOR_LINEAR) sensor.kind = (enum meter_sensor)v; break;
+    case UI_SENSOR_GAIN: sensor.gain = v; break;
+    case UI_SENSOR_OFFSET: sensor.offset = v; break;
+    case UI_SENSOR_UNIT: if ((unsigned)v < SENSOR_UNITS) sensor.unit = (uint8_t)v; break;
+    case UI_SENSOR_COLD: if (v >= 0 && v <= 50) sensor.cold_c = (uint8_t)v; break;
+    case UI_SENSOR_TEMP: if (v >= 0 && v <= 2) sensor.temp_unit = (uint8_t)v; break;
     case UI_METER_DIODE: meter_set_diode_beep(v != 0); break;
     case UI_METER_ALARM: al.mode = (uint8_t)v, alarm_set(al); break;
     case UI_METER_ALARM_UNIT: al.unit = (uint8_t)v, alarm_set(al); break;  // the limits keep their figures
@@ -722,6 +856,10 @@ static void op_set(uint16_t id, int32_t v) {
     case UI_METER_LOOP_NAMUR: loop_flag(METERLOOP_F_NAMUR, v); break;
     case UI_METER_LOOP_DIGITS: loop_flag(METERLOOP_F_SCALED, v); break;
     default: break;
+    }
+    if (id >= UI_SENSOR_KIND && id <= UI_SENSOR_TEMP) {
+        meter_ui_set_sensor(&sensor);
+        if (meteralarm_qty(&alarm_cfg) == METERALARM_SENSOR) alarm_set(alarm_cfg);
     }
 }
 
@@ -777,7 +915,9 @@ static void on_key(int key, uint32_t now) {
             else meter_ui_toast("Auto hold: no steady reading", now);
             break;
         case KEY_TRIG: autohold_toggle(&s, now); break;  // stock's relative key (key 17): REL is its hold here
-        case KEY_BACK: meter_clear_stats(); trend_reset(); break;
+        case KEY_BACK:
+            op_set(UI_DMM_RESET, 0);
+            break;
         default: break;
     }
 }

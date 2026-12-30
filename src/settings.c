@@ -1,4 +1,8 @@
+#ifdef EXTERNAL_FONTS
+#include "fontstore.h"
+#endif
 #include "settings.h"
+#include "analysis.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -30,6 +34,7 @@
 #include "refs_app.h"
 #include "scheme.h"
 #include "ui/language.h"
+#include "ui/menu_scope.h"
 #include "scope.h"
 #include "scope_ui.h"
 #include "scpi.h"
@@ -170,6 +175,12 @@ static void collect(struct settings *s) {
     scope_trigger(&t);
     memset(s, 0, sizeof *s);
     s->boot_mode = (uint8_t)modes_current();
+    s->hoff = scope_hoff_setting();
+    analysis_saved_window(&si.timebase, &s->hoff);
+    c1.uv = analysis_saved_uv(1, c1.uv);
+    c2.uv = analysis_saved_uv(2, c2.uv);
+    c1.range = (uint8_t)vdiv_range(c1.uv);
+    c2.range = (uint8_t)vdiv_range(c2.uv);
     s->timebase = (uint8_t)timebase_nearest(si.timebase);
     if (timebase_is_fine(si.timebase)) s->tb_fine[0] = (uint8_t)si.timebase, s->tb_fine[1] = (uint8_t)(si.timebase >> 8);
     s->vernier = scope_can_fine() ? scope_vernier() : vernier_stored;
@@ -181,17 +192,16 @@ static void collect(struct settings *s) {
     s->ext.ch1_hidden = !c1.on;
     s->trig_source = t.source;
     s->trig_falling = t.edge == SCOPE_EDGE_FALL;  // Either: in the trigger's block
-    s->trig_sweep = (uint8_t)t.sweep;
+    s->trig_sweep = (uint8_t)scope_ui_saved_sweep(t.sweep);
     // LF reject: in the trigger's block. With UART and I2C DC, as their level: an image or a build without them takes it as Edge
     s->trig_ac = t.coupling != SCOPE_TC_DC && !scope_kind_bus(t.kind);
     struct scope_channel src;  // the source's V/div at the tip (the probe is kept apart, `probe[]`)
-    scope_channel(t.source, &src);
+    src = t.source == 2 ? c2 : c1;
     s->trig_mv = settings_level_pack(t.level_uv, step_tip_mv(&src));
     settings_set_pos(s, 1, c1.pos);
     settings_set_pos(s, 2, c2.pos);
     s->ext.level = settings_level_far(t.level_uv, range_tip_mv(&src));
     s->ext.level2 = scope_can_trig_kinds() ? settings_level_far(t.level2_uv, range_tip_mv(&src)) : far2_stored;
-    s->hoff = scope_hoff_setting();
     s->tref = (uint8_t)(scope_tref() == SCOPE_TREF_CENTER ? 0 : 1 + scope_tref());  // 0: the default
     bool readouts;
     uint16_t meas;
@@ -240,6 +250,11 @@ static void collect(struct settings *s) {
     settings_set_clamp_factor(s, meter_ui_clamp_factor());
     settings_set_alarm(s, meter_ui_alarm_settings());
     s->ext.language = (uint8_t)ui_language;
+    if (strcmp(ui_user_unit, "User")) memcpy(s->ext.scale_unit, ui_user_unit, 4);
+#ifdef EXTERNAL_FONTS
+    if (scheme_selected() >= 2) s->ext.spare[0] = (uint8_t)scheme_selected();
+#endif
+    s->ext.menu_first = scope_ui_menu_first();
     s->ext.meter_display = (uint8_t)scope_ui_meter_display();
     s->ext.readout_language = (uint8_t)ui_readout_language;
     settings_ext_seal(&s->ext);
@@ -280,6 +295,7 @@ static void collect(struct settings *s) {
     } else if (settings_serial(&s->ser, &ser) && t.kind != SCOPE_TK_EDGE) {
         settings_set_serial(&s->ser, &ser, false, false);  // another kind picked meanwhile: UART given up
     }
+    settings_set_sensor(&s->ser, meter_ui_sensor());
     collect_i2c(&s->i2c, &t);
 }
 
@@ -330,7 +346,7 @@ static void text_i2c(struct tw *w, const struct scope_i2c *v, unsigned sda) {
 
 void settings_text(struct tw *w) {
     static const char *const shapes[] = {"sine", "square", "ramp", "pulse"}, *const sweeps[] = {"auto", "normal", "single"};
-    static const char *const protos[] = {"off", "uart", "i2c", "spi", "rs232", "rs485", "lin", "can", "modbus", "onewire", "mdio", "ir", "ws2812"};
+    static const char *const protos[] = {"off", "uart", "i2c", "spi", "rs232", "rs485", "lin", "can", "modbus", "onewire", "mdio", "ir", "ws2812", "dmx"};
     static const uint16_t factors[] = {1, 10, 100, 1000};
     struct settings s;
     struct scope_trigger t;
@@ -413,6 +429,7 @@ void settings_text(struct tw *w) {
     tw_kvu(w, "meter_warning_ac_v", s.hv_ac ? s.hv_ac : METER_HV_AC);
     tw_kvu(w, "meter_warning_colour", s.hv_colour);
     tw_kvu(w, "meter_dbm_ohms", meterfmt_dbm_ohms(s.meter_dbm));  // 0: off
+    if (s.meter_dbm == METER_DBV) tw_kvu(w, "meter_dbv", 1);
     tw_kv(w, "meter_diode_beep", s.meter_diode == 1 ? "on" : "off");
     tw_kvi(w, "meter_loop_low_tenths", s.loop_low);
     tw_kvi(w, "meter_loop_high_tenths", s.loop_high + SETTINGS_LOOP_HIGH);
@@ -558,11 +575,28 @@ static void apply(const struct settings *s) {
     scope_ui_set_single_save(settings_more(s) & SETTINGS_M_SINGLE_SAVE);
     scope_ui_set_dec_table(settings_more(s) & SETTINGS_M_DEC_TABLE);
     logs_app_set_interval((settings_more(s) & SETTINGS_M_LOGINT) >> SETTINGS_M_LOGINT_SHIFT);
+    memcpy(ui_user_unit, s->ext.scale_unit, 4);
+    for (unsigned i = 0; i < 4; i++) {
+        char c = ui_user_unit[i];
+        if (!i && !c) memcpy(ui_user_unit, "User", 5);
+        if (!c) break;
+        if (c < '!' || c > '~' || c == ',') {
+            memcpy(ui_user_unit, "User", 5);
+            break;
+        }
+    }
+    scope_ui_set_menu_first(s->ext.menu_first == 1);
     scope_ui_set_meter_display(s->ext.meter_display);
     ui_set_readout_language(s->ext.readout_language);
     ui_language = s->ext.language == UI_ZH_CN ? UI_ZH_CN : UI_EN;
     bool contrast = settings_more(s) & SETTINGS_M_CONTRAST;
-    if (contrast != scheme_contrast()) sysmenu_set_scheme(contrast);  // an unchanged boot writes nothing new
+#ifdef EXTERNAL_FONTS
+    unsigned selected = s->ext.spare[0];
+    if (selected < 2 || selected > 15) selected = contrast;
+    if (selected != scheme_selected()) sysmenu_set(UI_SYS_SCHEME, (int32_t)selected);
+#else
+    if (contrast != scheme_contrast()) sysmenu_set_scheme(contrast);
+#endif
 
     // The meter comes back in its last function, but never in a current one: that puts a shunt across the
     // leads, so DC V instead (AGENTS.md "never select a current path unasked"; owner).
@@ -602,6 +636,9 @@ static void apply(const struct settings *s) {
     meter_ui_set_loop_settings(&(struct meterloop){s->loop_low, s->loop_high + SETTINGS_LOOP_HIGH, s->loop_unit, s->loop_flags});
     meter_ui_set_clamp(false);  // volts at power-on: amperes only when asked for
     meter_ui_set_clamp_factor(settings_clamp_factor(s));
+    struct sensor_config sensor;
+    settings_sensor(&s->ser, &sensor);
+    meter_ui_set_sensor(&sensor);
     struct meteralarm al;
     settings_alarm(s, &al);
     meter_ui_set_alarm_settings(&al);
@@ -634,6 +671,9 @@ static __attribute__((noinline)) void open_store(void) {
     spi_hw_init();
     df_init(&spi_hw_bus);
     enum df_state dfs = df_open();
+#ifdef EXTERNAL_FONTS
+    fontstore_open();
+#endif
     const struct df_info *di = df_info();
     log_printf("data flash: %s, jedec %02X%02X%02X, status %02X %02X, sck %lu Hz", df_state_name(dfs), di->jedec[0],
                di->jedec[1], di->jedec[2], di->sr1, di->sr2, (unsigned long)spi_hw_hz());

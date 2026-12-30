@@ -3,12 +3,16 @@ from __future__ import annotations
 
 import contextlib
 import datetime
-import fcntl
 import math
 import os
 import pathlib
 import re
 import time
+
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
 
 import numpy as np
 import usb.backend.libusb1
@@ -68,8 +72,14 @@ def _lock():
     LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
     f = open(LOCK_PATH, "a+")
     try:
-        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
+        if os.name == "nt":
+            # Lock beyond the PID text so another process can still report the owner.
+            f.seek(1024)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            f.seek(0)
+        else:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except (BlockingIOError, PermissionError):
         f.seek(0)
         who = f.read().strip() or "unknown"
         f.close()
@@ -525,11 +535,11 @@ class HDS25S:
         times = ("PER", "PWID", "NWID", "RTIM", "FTIM")
         return value * 1e-12 if item.upper().startswith(times) else value  # times reply in ps
 
-    def decode_items(self) -> list[tuple[int, int, int, int, str]]:
+    def decode_items(self, offset: int | None = None) -> list[tuple[int, int, int, int, str]]:
         """The scope screen's last serial decode (DEC:DATA?; a protocol must be on with DEC:PROT, and a decode run
         since the last setting change, about every 0.5 s): (start, end, value, flags, text) per item, samples
         in the record. HDS25SError while there is none yet."""
-        data = self.query_raw("DEC:DATA?")
+        data = self.query_raw("DEC:DATA?" if offset is None else f"DEC:DATA? {offset}")
         if data.startswith(b"NAN"):
             raise HDS25SError(f"no decode yet: {self.query('DEC:RES?')}")
         rows = []

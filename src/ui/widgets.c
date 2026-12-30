@@ -1,3 +1,6 @@
+#ifdef EXTERNAL_FONTS
+#include "fontstore.h"
+#endif
 #include "widgets.h"
 #include "language.h"
 
@@ -186,6 +189,13 @@ int ui_edge_icon(int x, int y, unsigned edge, uint8_t c) {
 #ifndef FLASH_FOR_LOADER  // no font_large there
 // Equal advances keep columns steady. Fit long readings horizontally, keeping the same baseline.
 int ui_meter_digits(int x, int y, int w, int h, const char *value, uint8_t colour, bool compact) {
+#ifdef EXTERNAL_FONTS
+    if (!fontstore_ready()) {
+        int width = gfx_text_width(value, &font_medium);
+        if (width && w > 0 && h > 0) gfx_text_zoom_xy(x, y, value, &font_medium, colour, w, width, h, font_medium.height);
+        return h;
+    }
+#endif
     gfx_font_t digits = font_large;
     digits.compact_edges = compact;
     const gfx_font_t *f = &digits;

@@ -6,6 +6,12 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "scope_workspace.h"
+union scope_workspace scope_work;
+bool scope_work_in_analysis;
+#include "genwave.h"
+#include "lcd_runs.h"
+#include "ui/language.h"
 #include "autoset.h"
 #include "battery.h"
 #include "timebase.h"
@@ -154,7 +160,16 @@ void decode_status(struct decode_status *s) {
     s->inverted = stat_inv;
     if (nlabels) s->state = DECODE_OK;
 }
-unsigned decode_items(const struct dec_item **items) { return *items = 0, 0; }
+static struct dec_item candidate;
+static struct dec_item packet[26];
+unsigned decode_items(const struct dec_item **items) {
+    if (proto == DECODE_DMX) {
+        *items = packet;
+        return 26;
+    }
+    *items = &candidate;
+    return candidate.flags ? 1 : 0;
+}
 void decode_item_text(char *out, size_t cap, const struct dec_item *it, enum decode_proto p) {
     (void)cap, (void)it, (void)p, out[0] = 0;
 }
@@ -180,16 +195,53 @@ bool decode_rx(void) { return false; }
 void decode_set_rx(bool rx) { (void)rx; }
 bool decode_ascii(void) { return false; }
 void decode_set_ascii(bool on) { (void)on; }
-static int8_t deep[DEEP_BUF_LEN];
+static float deep[DEEP_BUF_LEN / sizeof(float)] __attribute__((aligned(8)));
+static unsigned analysis_reads;
+static bool stepped_response;
+bool deep_hold(void) { return scope_pause(true); }
+void deep_resume(bool held) { if (held) scope_pause(false); }
+static bool metric_fixture;
+int deep_read_at(int ch, int8_t *dst, uint32_t first, unsigned n) {
+    if (metric_fixture) {
+        for (unsigned i = 0; i < n; i++) dst[i] = (first + i + (ch == 1 ? 10U : 0U)) % 100U < 50U ? 50 : -50;
+        return (int)n;
+    }
+    analysis_reads++;
+    if (gen_sweeping()) {
+        struct scope_window w;
+        scope_window(&w);
+        float cycles = (float)(gen_out_freq() / w.rate_hz);
+        int amplitude = 80;
+        if (stepped_response && ch == 2) {
+            struct scope_channel c;
+            scope_channel(2, &c);
+            amplitude = c.range == 6 ? 20 : gen_out_freq() < 1500 ? 90 : 40;
+        }
+        for (unsigned i = 0; i < n; i++) dst[i] = (int8_t)(amplitude * genwave_sin_turns((float)i * cycles));
+        return (int)n;
+    }
+    uint32_t seed = first + (unsigned)ch;
+    for (unsigned i = 0; i < n; i++) {
+        seed = seed * 1664525U + 1013904223U;
+        dst[i] = (int8_t)((int)(seed >> 24) - 128);
+    }
+    return (int)n;
+}
 static bool may_read;  // the record buffer free
 static unsigned deep_reads;
 static uint32_t read_end;  // where the last Span Record read ended
-int8_t *deep_buffer(void) { return deep; }
+int8_t *deep_buffer(void) { return (int8_t *)(void *)deep; }
 bool deep_measure(int ch, uint32_t first, uint32_t end, float rate, float vdiv, int pos, struct wav_meas *m) {
     (void)ch, (void)first, (void)rate, (void)vdiv, (void)pos;
     deep_reads++;
     read_end = end;
     memset(m, 0, sizeof *m);
+    if (metric_fixture) {
+        m->v[3] = 100 / rate;
+        m->v[12] = 4 * vdiv;
+        m->v[13] = (50 - pos) * vdiv / 25;
+        m->v[14] = (-50 - pos) * vdiv / 25;
+    }
     return true;
 }
 bool res_record_may_read(void) { return may_read; }
@@ -228,7 +280,10 @@ bool gen_set_arb(int w) { return (void)w, true; }
 int gen_arb(void) { return 0; }
 bool gen_set_user(void) { return false; }  // no host table here
 bool gen_user(void) { return false; }
-double gen_out_freq(void) { return 1000; }
+static double sweep_hz;
+bool gen_sweeping(void) { return sweep_hz > 0; }
+bool gen_sweep_frequency(double hz) { sweep_hz = hz; return true; }
+double gen_out_freq(void) { return gen_sweeping() ? sweep_hz : 1000; }
 bool gen_set_load(unsigned ohm) { return (void)ohm, true; }
 unsigned gen_load_ohm(void) { return 0; }
 void gen_output(bool on) { (void)on; }
@@ -1026,6 +1081,15 @@ static void test_quick_keys(void) {
     scope_run(true);
     scope_set_hoff(0);
     key(KEY_BACK);
+    scope_ui_set_menu_first(true);
+    key(KEY_TRIG);
+    CHECK(scope_ui_state() >> 16 == ui_trigger_menu.items[0].id, "trigger menu first");
+    key(KEY_CH12);
+    key(KEY_CH12);
+    CHECK(scope_ui_state() >> 16 == UI_CH2_ON, "channel menu changes target");
+    key(KEY_CH12);
+    key(KEY_BACK);
+    scope_ui_set_menu_first(false);
     scope_set_pos(1, 0);
     key(KEY_SYSTEM);
     key(KEY_UP);  // System
@@ -1159,6 +1223,208 @@ static void test_fine_vdiv(void) {
     ours = false;
 }
 
+static void test_analysis(void) {
+    ours = true;
+    scope_init();
+    scope_settled();
+    scope_ui_init("test");
+    scope_set_timebase(timebase_find(0.0001));
+    scope_set_display(2, true);
+    scope_set_sweep(SCOPE_SWEEP_AUTO);
+    may_read = gen_on = true;
+    acq_status = 3;
+    for (int i = 0; i < 2000; i++) scope_poll();
+    scope_ui_run_row(UI_PLOT_BASE + ANALYSIS_BODE);
+    CHECK(analysis_active() && !gen_sweeping(), "Bode waits for F1");
+    key(KEY_F1);
+    analysis_update(clock_ms);
+    CHECK(gen_sweeping(), "Bode started");
+    key(KEY_F3);
+    CHECK(!gen_sweeping(), "sweep cancelled");
+    key(KEY_F1);
+    analysis_update(clock_ms);
+    CHECK(gen_sweeping(), "sweep restarted");
+    analysis_update(clock_ms + 6001);
+    CHECK(!gen_sweeping(), "sweep timeout");
+    struct scope_info original;
+    scope_info(&original);
+    key(KEY_F2);
+    key(KEY_F1);
+    analysis_update(clock_ms);
+    struct scope_info temporary;
+    scope_info(&temporary);
+    CHECK(gen_sweeping() && temporary.timebase != original.timebase, "wide sweep changes timebase");
+    int32_t offset = scope_hoff_setting();
+    analysis_saved_window(&temporary.timebase, &offset);
+    CHECK(temporary.timebase == original.timebase, "settings keep original timebase");
+    key(KEY_F3);
+    scope_info(&temporary);
+    CHECK(temporary.timebase == original.timebase && !gen_sweeping(), "cancel restores timebase");
+    key(KEY_BACK);
+    CHECK(!analysis_active(), "Back closes analysis");
+    proto = DECODE_UART;
+    scope_ui_set_setting(UI_SEARCH_MODE, 1);
+    scope_ui_run_row(UI_SEARCH_START);
+    CHECK(scope_ui_setting(UI_TRIG_SWEEP) == SCOPE_SWEEP_SINGLE, "search armed");
+    key(KEY_BACK);
+    CHECK(scope_ui_setting(UI_TRIG_SWEEP) == SCOPE_SWEEP_AUTO, "search cancelled");
+    scope_ui_run_row(UI_SEARCH_START);
+    for (int hit = 0; hit < 2; hit++) {
+        candidate.flags = hit ? DEC_F_FRAMING : DEC_F_START;
+        acq_status = 3;
+        for (int i = 0; i < 100; i++) scope_poll();
+        acq_status = 0x1D;
+        for (int i = 0; i < 100; i++) scope_poll();
+        scope_ui_poll(clock_ms);
+        struct scope_info si;
+        scope_info(&si);
+        CHECK(si.running == !hit, "search running after candidate %d", hit);
+    }
+    CHECK(scope_ui_dec_table() && scope_ui_setting(UI_TRIG_SWEEP) == SCOPE_SWEEP_AUTO, "match held");
+    proto = DECODE_DMX;
+    packet[0].flags = DEC_F_ADDR;
+    packet[0].value = 0xCC;
+    packet[1].value = 1;
+    packet[2].value = 24;
+    for (int i = 0; i < 6; i++) packet[9 + i].value = (unsigned)i + 1;
+    packet[16].value = 2;
+    packet[20].value = 0x21;
+    packet[21].value = 0x12;
+    packet[22].value = 0x34;
+    scope_ui_set_setting(UI_SEARCH_PID, 0x1234);
+    scope_ui_set_setting(UI_SEARCH_UID_HI, 0x010203);
+    scope_ui_set_setting(UI_SEARCH_UID_LO, 0x040506);
+    for (unsigned m = MATCH_RDM; m < MATCH_COUNT; m++) {
+        packet[20].value = m == MATCH_DISCOVERY ? 0x10 : 0x21;
+        scope_ui_set_setting(UI_SEARCH_MODE, (int32_t)m);
+        scope_ui_run_row(UI_SEARCH_START);
+        for (int hit = 0; hit < 2; hit++) {
+            packet[25].flags = DEC_F_STOP | (hit ? 0 : DEC_F_PARITY);
+            acq_status = 3;
+            for (int i = 0; i < 100; i++) scope_poll();
+            acq_status = 0x1D;
+            for (int i = 0; i < 100; i++) scope_poll();
+            scope_ui_poll(clock_ms);
+            struct scope_info si;
+            scope_info(&si);
+            CHECK(si.running == !hit, "RDM match %u after candidate %d", m, hit);
+        }
+    }
+    static uint8_t pixels[GFX_FRAME_BYTES];
+    gfx_init(pixels);
+    for (int mode = 0; mode < ANALYSIS_BODE; mode++) {
+        analysis_open((enum analysis_mode)mode, 1);
+        analysis_reads = 0;
+        CHECK(analysis_update(clock_ms) && analysis_reads, "mode %d reads a stopped record", mode);
+        for (int lang = UI_EN; lang <= UI_ZH_CN; lang++) {
+            ui_language = (enum ui_language)lang;
+            analysis_draw();
+            int end, runs = lcd_runs(pixels, &end);
+            CHECK(runs <= LCD_RUNS_MAX, "mode %d uses %d runs", mode, runs);
+        }
+        if (mode == ANALYSIS_FFT) {
+            struct scope_window w;
+            scope_window(&w);
+            CHECK(analysis_export() == 4 + 4 * (6 + ANALYSIS_BINS) && !memcmp(deep_buffer(), "FFT1", 4), "FFT snapshot");
+            analysis_key(KEY_CH12);
+            analysis_key(KEY_CH12);
+            analysis_key(KEY_TRIG);
+            analysis_reads = 0;
+            CHECK(analysis_update(clock_ms) && analysis_reads == 2, "differential capture");
+            analysis_key(KEY_HOR);
+            analysis_key(KEY_MEASURE);
+            analysis_draw();
+            analysis_key(KEY_CH12);
+            analysis_key(KEY_PLAY);
+            analysis_reads = 0;
+            CHECK(analysis_update(clock_ms) && analysis_reads == w.len / ANALYSIS_N, "FFT blocks %u", analysis_reads);
+        }
+        analysis_close();
+    }
+#ifdef FREEHDS_FULL_UI
+    metric_fixture = true;
+    analysis_open(ANALYSIS_RECORD, 1);
+    unsigned before_metrics = deep_reads;
+    CHECK(analysis_update(clock_ms) && deep_reads == before_metrics + 2, "record reads both channels");
+    analysis_draw();
+    int end;
+    CHECK(lcd_runs(pixels, &end) <= LCD_RUNS_MAX, "record page fits");
+    CHECK(scope_work.record.phase < -35.99f && scope_work.record.phase > -36.01f, "delay of 10/100 cycle");
+    metric_fixture = false;
+    analysis_close();
+#endif
+    // Run all frequencies through the stock backend and a unity transfer fixture.
+    ours = false;
+    scope_init();
+    scope_set_display(2, true);
+    scope_set_sweep(SCOPE_SWEEP_AUTO);
+    scope_info(&original);
+    analysis_open(ANALYSIS_BODE, 1);
+    analysis_key(KEY_F2);
+    analysis_key(KEY_F1);
+    analysis_reads = 0;
+    analysis_update(clock_ms);
+    double last_hz = 0;
+    for (int i = 0; i < 41 && gen_sweeping(); i++) {
+        CHECK(gen_out_freq() > last_hz, "increasing sweep at %d", i);
+        last_hz = gen_out_freq();
+        clock_ms += 5000;
+        analysis_update(clock_ms);
+    }
+    scope_info(&temporary);
+    CHECK(analysis_reads == 82 && last_hz > 9999000 && !gen_sweeping(), "wide sweep reads %u at %g", analysis_reads, last_hz);
+    CHECK(temporary.timebase == original.timebase, "wide sweep completes at original timebase");
+    CHECK(analysis_export() == 4 + 41 * 12 && !memcmp(deep_buffer(), "BODE", 4), "Bode snapshot");
+    scope_set_range_ch(2, 6);
+    stepped_response = true;
+    analysis_key(KEY_F2);  // adaptive
+    analysis_key(KEY_RIGHT);
+    for (int i = 0; i < 38; i++) analysis_key(KEY_DOWN);
+    analysis_key(KEY_F1);
+    analysis_reads = 0;
+    analysis_update(clock_ms);
+    CHECK(gen_out_freq() > 1250 && gen_out_freq() < 1260, "custom low endpoint");
+    struct scope_channel ch2;
+    for (int i = 0; i < 4; i++) {
+        clock_ms += 5000;
+        analysis_update(clock_ms);
+        scope_channel(2, &ch2);
+        if (!i) CHECK(ch2.range == 5 && analysis_saved_uv(2, ch2.uv) == scope_range_mv(6) * 1000U, "temporary range");
+        if (i == 2) CHECK(gen_out_freq() > 1410 && gen_out_freq() < 1420, "adaptive midpoint");
+    }
+    CHECK(!gen_sweeping() && analysis_reads == 8 && ch2.range == 6, "adaptive sweep restores range");
+    analysis_key(KEY_UP);
+    analysis_key(KEY_RIGHT);
+    analysis_draw();
+    stepped_response = false;
+    analysis_key(KEY_MEASURE);
+    analysis_draw();
+    analysis_key(KEY_AUTO);
+    analysis_update(clock_ms);
+    CHECK(gen_sweeping(), "zoom between cursors");
+    analysis_close();
+    CHECK(!scope_work_in_analysis && !analysis_export(), "scratch released");
+    analysis_open(ANALYSIS_BODE, 1);
+    analysis_key(KEY_F2);
+    analysis_key(KEY_CH12);
+    analysis_key(KEY_HOR);
+    analysis_key(KEY_HOR);
+    for (int i = 0; i < 20; i++) analysis_key(KEY_LEFT);
+    for (int i = 0; i < 3; i++) analysis_key(KEY_UP);
+    analysis_key(KEY_F1);
+    analysis_update(clock_ms);
+    CHECK(gen_out_freq() > 9.99 && gen_out_freq() < 10.01, "10 Hz endpoint");
+    unsigned points = 0;
+    while (gen_sweeping() && points < 320) {
+        last_hz = gen_out_freq();
+        clock_ms += 5000;
+        analysis_update(clock_ms);
+        points++;
+    }
+    CHECK(points == 316 && last_hz == 20000000 && !gen_sweeping(), "50/dec sweep: %u points to %g", points, last_hz);
+    analysis_close();
+}
+
 int main(void) {
     scope_init();
     scope_ui_init("test");
@@ -1185,6 +1451,7 @@ int main(void) {
     test_fine_vdiv();
     test_uart_trigger();  // with a menu opened by one before it
     test_i2c_trigger();
+    test_analysis();
     CHECK(bands_differ == 0, "%u bands drew another view than their frame's first", bands_differ);
     printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

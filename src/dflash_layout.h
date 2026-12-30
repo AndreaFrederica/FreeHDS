@@ -2,7 +2,7 @@
 // Stock's FAT volume nominally spans the chip but holds 8 KB below 0x48000; its free clusters up to 0x16EFFF still hold
 // old bytes. Below 0x100000 is never touched (AGENTS.md); the FPGA image waiting to be installed takes 0x100000-0x1C4FFF
 // (stock's leftovers there are erased first), the logs 0x200000-0x6FFFFF, in clusters stock's FAT marks free. Our raw region is the last 1 MB: superblock, settings ring, one test sector, the
-// screenshot slots and the reference waveforms; its last 80 KB stay erased.
+// screenshot slots and the reference waveforms; the optional font store uses the final 16 KiB.
 #ifndef DFLASH_LAYOUT_H
 #define DFLASH_LAYOUT_H
 
@@ -25,10 +25,16 @@
 #define DF_SHOT_SLOTS 21U
 #define DF_SHOT_END (DF_SHOT_BASE + DF_SHOT_SLOTS * DF_SHOT_SLOT_BYTES)  // 0x7E4000
 
-// Reference waveforms (src/refs.c): 4, each in two sectors used in turn; 0x7EC000-0x7FFFFF stays reserved
+// Reference waveforms (src/refs.c): 4, each in two sectors used in turn; 0x7EC000-0x7FBFFF stays reserved
 #define DF_REF_BASE DF_SHOT_END
 #define DF_REF_SLOTS 4U
 #define DF_REF_END (DF_REF_BASE + 2U * DF_REF_SLOTS * DF_SECTOR)  // 0x7EC000
+
+// Dedicated ownership marker, then three sectors with a commit header and font data.
+#define DF_FONT_MARK (DF_SIZE - 4U * DF_SECTOR)
+#define DF_FONT_BASE (DF_FONT_MARK + DF_SECTOR)
+// Append-only palette records after the marker page. Never erase this sector.
+#define DF_THEME_BASE (DF_FONT_MARK + DF_PAGE)
 
 // Our gateware's image for the FPGA (src/gwstore.c): a header sector, then room for the longest image (FF_SLOT), then
 // four marks of one sector each (gwstore.h); 0x1C5000-0x1FFFFF stays free

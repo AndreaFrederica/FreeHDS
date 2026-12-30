@@ -11,6 +11,7 @@ import sys
 import flash_zones
 
 RARE = {  # file: constants only its rare code reads
+    "main": ("theme_slots",),  # DISP:THEM only
     "lcd": ("panel_setup", "palette"),  # lcd_init
     "scope_hw_stock": ("boot_defaults",),  # stock_init
     "fpga_bench": ("names",),  # log lines of a bench hold

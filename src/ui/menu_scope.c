@@ -1,4 +1,5 @@
 #include "menu_scope.h"
+#include "../analysis.h"
 
 #include "../genwave.h"
 #include "../hot.h"
@@ -270,10 +271,23 @@ static const ui_item_t gen_items[] = {
 };
 PAGE(ui_gen_menu, "Generator", gen_items);
 
-const char *const ui_decode_names[] = {"OFF", "UART", "I2C", "SPI", "RS-232", "RS-485", "LIN", "CAN", "Modbus", "1-Wire", "MDIO", "IR", "WS2812", 0};  // OFF as the switches
+const char *const ui_decode_names[] = {"OFF", "UART", "I2C", "SPI", "RS-232", "RS-485", "LIN", "CAN", "Modbus", "1-Wire", "MDIO", "IR", "WS2812", "DMX/RDM", 0};  // OFF as the switches
 static const char *const dec_inputs[] = {"CH1-CH2", "Receiver", 0};  // RS-485, CAN: the pair, or an RO/RXD pin on Source
 static const char *const dec_formats[] = {"Hex", "ASCII", 0};
 static const char *const dec_views[] = {"Strip", "Table", 0};
+const char *const ui_search_modes[] = {"Any", "Error", "Byte", "NACK", "DMX", "RDM", "Response", "RDM NACK", "Discovery", "PID", "UID", 0};
+_Static_assert(COUNT(ui_search_modes) == MATCH_COUNT + 1, "one label per search mode");
+static const ui_num_t rdm_pid = {0, 65535, UI_NUM_HEX, 4, 0, false};
+static const ui_num_t rdm_uid = {0, 0xFFFFFF, UI_NUM_HEX, 6, 0, false};
+static const ui_item_t search_items[] = {
+    {"Match", UI_ITEM_CHOICE, UI_SEARCH_MODE, ui_search_modes},
+    {"Byte", UI_ITEM_NUMBER, UI_SEARCH_BYTE, &ser_value},
+    {"PID", UI_ITEM_NUMBER, UI_SEARCH_PID, &rdm_pid},
+    {"UID high", UI_ITEM_NUMBER, UI_SEARCH_UID_HI, &rdm_uid},
+    {"UID low", UI_ITEM_NUMBER, UI_SEARCH_UID_LO, &rdm_uid},
+    {"Search", UI_ITEM_ACTION, UI_SEARCH_START, 0},
+};
+static PAGE(search_page, "Search", search_items);
 static const char *const bauds[] = {"Auto", "1200", "2400", "4800", "9600", "19200", "38400", "57600", "115200",
                                     "230400", "460800", "921600", 0};
 const long ui_baud_rates[UI_BAUD_N] = {0, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600};
@@ -289,8 +303,26 @@ static const ui_item_t dec_items[] = {
     {"Bit rate", UI_ITEM_CHOICE, UI_DEC_BITRATE, can_rates},  // CAN only
     {"Format", UI_ITEM_CHOICE, UI_DEC_FORMAT, dec_formats},  // UART, RS-232, RS-485 on the strip (the table shows both)
     {"View", UI_ITEM_CHOICE, UI_DEC_VIEW, dec_views},  // the strip over the grid, or a table instead of the traces
+    {"Search", UI_ITEM_MENU, 0, &search_page},
 };
 static PAGE(dec_page, "Decode", dec_items);
+
+static const ui_item_t plot_items[] = {
+    {"FFT", UI_ITEM_ACTION, UI_PLOT_BASE + ANALYSIS_FFT, 0},
+    {"Gain / phase", UI_ITEM_ACTION, UI_PLOT_BASE + ANALYSIS_GAIN, 0},
+    {"CH1 + CH2", UI_ITEM_ACTION, UI_PLOT_BASE + ANALYSIS_ADD, 0},
+    {"CH1 - CH2", UI_ITEM_ACTION, UI_PLOT_BASE + ANALYSIS_SUB, 0},
+    {"XY", UI_ITEM_ACTION, UI_PLOT_BASE + ANALYSIS_XY, 0},
+    {"Average", UI_ITEM_ACTION, UI_PLOT_BASE + ANALYSIS_AVG, 0},
+    {"Envelope", UI_ITEM_ACTION, UI_PLOT_BASE + ANALYSIS_ENV, 0},
+    {"Mask", UI_ITEM_ACTION, UI_PLOT_BASE + ANALYSIS_MASK, 0},
+    {"Pulse test", UI_ITEM_ACTION, UI_PLOT_BASE + ANALYSIS_PULSE, 0},
+    {"Bode", UI_ITEM_ACTION, UI_PLOT_BASE + ANALYSIS_BODE, 0},
+#ifdef FREEHDS_FULL_UI
+    {"Record", UI_ITEM_ACTION, UI_PLOT_BASE + ANALYSIS_RECORD, 0},
+#endif
+};
+static PAGE(plot_page, "Signal analysis", plot_items);
 
 // Cursors, Measurements and Decode on F1-F3 (F4 closes)
 static const ui_item_t analyze_items[] = {
@@ -302,6 +334,7 @@ static const ui_item_t analyze_items[] = {
     {"Trigger 50%", UI_ITEM_ACTION, UI_AN_LEVEL50, 0},
     {"Force trigger", UI_ITEM_ACTION, UI_TRIG_FORCE, 0},
     {"Readouts", UI_ITEM_TOGGLE, UI_DISP_READOUTS, 0},
+    {"Signal analysis", UI_ITEM_MENU, 0, &plot_page},
 };
 static const uint8_t analyze_jump[3] = {0, 1, 2};
 const ui_page_t ui_analyze_menu = {"Analyze", analyze_items, COUNT(analyze_items), analyze_jump};
@@ -310,6 +343,7 @@ static const ui_item_t disp_items[] = {
     {"Grid", UI_ITEM_TOGGLE, UI_DISP_GRID, 0},  // frame and dots together: one palette entry (CD)
     {"Readouts", UI_ITEM_TOGGLE, UI_DISP_READOUTS, 0},
     {"Cursors", UI_ITEM_TOGGLE, UI_DISP_CURSORS, 0},
+    {"Menu first", UI_ITEM_TOGGLE, UI_DISP_MENU_FIRST, 0},
     {"Persistence", UI_ITEM_CHOICE, UI_DISP_PERSIST, persists},  // from here on: ui_disp_offer
     {"Clear display", UI_ITEM_ACTION, UI_DISP_CLEAR, 0},
     {"Interpolation", UI_ITEM_CHOICE, UI_DISP_INTERP, interps},
@@ -339,7 +373,12 @@ PAGE(ui_reference_menu, "Reference", ref_items);
 // The System rows every screen shares (sysmenu.c serves them); the scope's page adds its calibration rows
 // System > Wake on: what restarts Dim after and Auto off besides keys (wake.h's order; OpenOSC #169)
 static const char *const wakes[] = {"Keys only", "Meter", "Scope", "Both", 0};
-const char *const ui_scheme_names[] = {"Standard", "High contrast", 0};  // scheme.h
+const char *const ui_scheme_names[] = {"Standard", "High contrast",
+#ifdef EXTERNAL_FONTS
+    "Amber", "Ice", "Green", "Neon", "Sunset", "Silver",
+    "User 1", "User 2", "User 3", "User 4", "User 5", "User 6", "User 7", "User 8",
+#endif
+    0};
 
 static const char *const languages[] = {"English", "简体中文", 0};
 
@@ -374,7 +413,7 @@ const uint8_t ui_warn_colour_ids[] = {UI_RED, UI_ACCENT, UI_CH1, UI_PINK, UI_VIO
 _Static_assert(sizeof ui_warn_colours / sizeof ui_warn_colours[0] == METER_HV_COLOURS + 1, "a name per colour");
 _Static_assert(sizeof ui_warn_colour_ids == METER_HV_COLOURS, "a colour per name");
 static const ui_num_t hv_volts = {METER_HV_MIN, METER_HV_MAX, 0, 3, "V", false};
-const char *const ui_dbm_refs[] = {"OFF", "50\x81", "600\x81", 0};  // ohm (UI_OHM); OFF as the switches
+const char *const ui_dbm_refs[] = {"OFF", "50\x81", "600\x81", "4\x81", "8\x81", "75\x81", "dBV", 0};
 _Static_assert(sizeof ui_dbm_refs / sizeof ui_dbm_refs[0] == METER_DBM_REFS + 1, "a name per reference");
 
 // The 4-20 mA loop (OpenOSC b8a6df53), a view of mA DC: F4 in current steps DC, AC, then it
@@ -411,10 +450,27 @@ static const ui_num_t alarm_limit = {-METERALARM_MAX, METERALARM_MAX, 3, 8, 0, f
 static const ui_item_t alarm_items[] = {
     {"Alarm", UI_ITEM_CHOICE, UI_METER_ALARM, meteralarm_mode_names},
     {"Unit", UI_ITEM_CHOICE, UI_METER_ALARM_UNIT, meteralarm_unit_names},
-    {"High limit", UI_ITEM_NUMBER, UI_METER_ALARM_HIGH, &alarm_limit},
-    {"Low limit", UI_ITEM_NUMBER, UI_METER_ALARM_LOW, &alarm_limit},
+    {"High", UI_ITEM_NUMBER, UI_METER_ALARM_HIGH, &alarm_limit},
+    {"Low", UI_ITEM_NUMBER, UI_METER_ALARM_LOW, &alarm_limit},
 };
 static PAGE(alarm_page, "Limit alarm", alarm_items);
+
+const char *const ui_sensors[] = {"OFF", "PT100", "PT1000", "TC K", "TC J", "TC T", "TC E", "TC N", "Scale", 0};
+char ui_user_unit[5] = "User";
+const char *const ui_sensor_units[] = {SENSOR_UNIT_NAMES, ui_user_unit, 0};
+_Static_assert(COUNT(ui_sensor_units) == SENSOR_UNITS + 1, "one name per linear unit");
+static const ui_num_t sensor_coeff = {-99999999, 99999999, 3, 8, 0, false};
+static const ui_num_t cold_c = {0, 50, 0, 2, "C", false};
+static const char *const temperature_units[] = {UI_DEGREE "C", UI_DEGREE "F", "K", 0};
+static const ui_item_t sensor_items[] = {
+    {"Sensor", UI_ITEM_CHOICE, UI_SENSOR_KIND, ui_sensors},
+    {"Temp unit", UI_ITEM_CHOICE, UI_SENSOR_TEMP, temperature_units},
+    {"Cold junction", UI_ITEM_NUMBER, UI_SENSOR_COLD, &cold_c},
+    {"Scale x V", UI_ITEM_NUMBER, UI_SENSOR_GAIN, &sensor_coeff},
+    {"Offset", UI_ITEM_NUMBER, UI_SENSOR_OFFSET, &sensor_coeff},
+    {"Unit", UI_ITEM_CHOICE, UI_SENSOR_UNIT, ui_sensor_units},
+};
+static PAGE(sensor_page, "Sensor", sensor_items);
 
 static const ui_item_t meter_items[] = {
     {"Log", UI_ITEM_TOGGLE, UI_METER_LOG, 0},
@@ -423,7 +479,7 @@ static const ui_item_t meter_items[] = {
     {"Trend graph", UI_ITEM_TOGGLE, UI_METER_TREND, 0},
     {"Auto hold", UI_ITEM_TOGGLE, UI_METER_AUTOHOLD, 0},
     {"Diode beep", UI_ITEM_TOGGLE, UI_METER_DIODE, 0},
-    {"dBm", UI_ITEM_CHOICE, UI_METER_DBM, ui_dbm_refs},
+    {"dB", UI_ITEM_CHOICE, UI_METER_DBM, ui_dbm_refs},
     {"4-20mA loop", UI_ITEM_MENU, 0, &loop_page},
     {"Voltage warning", UI_ITEM_TOGGLE, UI_METER_HV, 0},
     {"Warn at DC", UI_ITEM_NUMBER, UI_METER_HV_DC, &hv_volts},
@@ -432,6 +488,7 @@ static const ui_item_t meter_items[] = {
     {"Debug line", UI_ITEM_TOGGLE, UI_METER_DEBUG, 0},
     {"Current clamp", UI_ITEM_MENU, 0, &clamp_page},
     {"Limit alarm", UI_ITEM_MENU, 0, &alarm_page},
+    {"Sensor", UI_ITEM_MENU, 0, &sensor_page},
 };
 static PAGE(meter_page, "Meter", meter_items);
 // Background voltage monitor. The nested settings share the foreground meter's values.
@@ -443,6 +500,9 @@ static const ui_item_t scope_meter_items[] = {
     {"Next range", UI_ITEM_ACTION, UI_DMM_STEP, 0},
     {"Trend span", UI_ITEM_CHOICE, UI_MEAS_DMM_SPAN, meter_spans},
     {"Settings", UI_ITEM_MENU, 0, &meter_page},
+    {"HOLD", UI_ITEM_TOGGLE, UI_DMM_HOLD, 0},
+    {"REL", UI_ITEM_TOGGLE, UI_DMM_REL, 0},
+    {"Reset stats", UI_ITEM_ACTION, UI_DMM_RESET, 0},
 };
 static PAGE(scope_meter_page, "Meter", scope_meter_items);
 static const ui_item_t meter_root_items[] = {

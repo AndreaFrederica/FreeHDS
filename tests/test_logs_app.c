@@ -75,6 +75,8 @@ void shots_request_id(uint32_t *seq, uint32_t *ms) {
     *ms = 1000U + shot_seq;
 }
 bool shots_has(uint32_t seq) { return shot_ok && seq == shot_seq; }
+static struct sensor_config sensor = SENSOR_DEFAULT;
+const struct sensor_config *meter_ui_sensor(void) { return &sensor; }
 static bool clamp_ac;
 static int32_t clamp;  // meter_ui.c's clamp on the volts, 0 none
 int32_t meter_ui_clamp_in(enum meter_func f) { return f == METER_DCV ? clamp : 0; }
@@ -194,6 +196,10 @@ int main(void) {
         rows = v.rows;
     }
     clamp = 0;
+    sensor = (struct sensor_config){.kind = SENSOR_LINEAR, .unit = 1, .gain = -2000, .offset = 500};
+    run(1100, false, true);
+    mlog_view(&v);
+    CHECK(mlog_row(v.session, v.rows - 1, &tenths, &f, &x) && (unsigned)f == METER_LOG_SCALE + 1 && x == -2.5f);
     pass(true, false);
     CHECK(!logs_app_meter_log());
     CHECK(fd.violations == 0);

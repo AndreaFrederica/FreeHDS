@@ -62,9 +62,17 @@ void logcsv_meter_line(char out[LOGCSV_METER_LINE], uint32_t tenths, enum meter_
     rest[r++] = ',';
     unsigned c = f;
     bool clamp = c == METER_LOG_CLAMP_DC || c == METER_LOG_CLAMP_AC;
-    r += put(rest + r, clamp ? "A" : c < METER_FUNC_COUNT ? units[c] : "?");
+    static const char *const sensor_units[] = {"degC", "degF", "K", SENSOR_UNIT_NAMES, "User"};
+    bool sensor = c >= METER_LOG_TEMP && c < METER_LOG_SCALE + SENSOR_UNITS;
+    const char *unit = clamp ? "A" : c < METER_FUNC_COUNT ? units[c] : "?";
+    const char *name = clamp ? c == METER_LOG_CLAMP_DC ? "Clamp DC" : "Clamp AC" : c < METER_FUNC_COUNT ? names[c] : "?";
+    if (sensor) {
+        unit = sensor_units[c - METER_LOG_TEMP];
+        name = c < METER_LOG_SCALE ? "Temp" : "Scale";
+    }
+    r += put(rest + r, unit);
     rest[r++] = ',';
-    r += put(rest + r, clamp ? c == METER_LOG_CLAMP_DC ? "Clamp DC" : "Clamp AC" : c < METER_FUNC_COUNT ? names[c] : "?");
+    r += put(rest + r, name);
     // the time right-aligned in what is left: "s.t", blanks before
     size_t room = LOGCSV_METER_LINE - 2U - r, i = room;
     out[--i] = (char)('0' + tenths % 10U);

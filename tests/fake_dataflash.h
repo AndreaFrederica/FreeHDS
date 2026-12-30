@@ -69,6 +69,9 @@ static inline void fd_mark(uint32_t a) {
     else if (a < DF_RAW_BASE) fd.low_touched++;
     else if (a >= DF_SHOT_BASE && a < DF_SHOT_END) fd.shot_touched++;
     else if (a >= DF_REF_BASE && a < DF_REF_END) fd.ref_touched++;
+#ifdef EXTERNAL_FONTS
+    else if ((a >= DF_FONT_MARK && a < DF_FONT_MARK + 8U) || a >= DF_THEME_BASE) return;
+#endif
     else if (a >= DF_TEST_END) fd.stray++;
 }
 

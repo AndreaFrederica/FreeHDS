@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "board.h"
+#include "analysis.h"
 #include "decode_scpi.h"
 #include "deepread.h"
 #include "hot.h"
@@ -13,6 +14,7 @@
 #include "oscfmt.h"
 #include "res.h"
 #include "scope.h"
+#include "scope_workspace.h"
 #include "scpi.h"
 #include "sertrig.h"
 #include "timebase.h"
@@ -54,6 +56,43 @@ static int reply_nan(scpi_out_t *out, int err) {
 static int q_nan(const scpi_req_t *req, scpi_out_t *out) {
     (void)req;
     return reply_nan(out, NO_HEADER);
+}
+
+// OpenHDS asks for the spectrum and distortion even when the local UI is not
+// on the FFT page. Use the same 1024-point analysis path as the scope UI.
+static bool spectrum_snapshot(struct analysis_tone *tone) {
+    int8_t *samples = deep_buffer();
+    if (deep_read(Z.source == 2 ? 2 : 1, samples, ANALYSIS_N) != ANALYSIS_N) return false;
+    float *scratch = (float *)(void *)(samples + ANALYSIS_N);
+    bool clipped = analysis_power(samples, 0, scratch, scope_work.fft.power, 0);
+    analysis_peaks(scope_work.fft.power, 0, clipped, tone);
+    return true;
+}
+
+static int q_spectrum(const scpi_req_t *req, scpi_out_t *out) {
+    (void)req;
+    struct analysis_tone tone;
+    if (!spectrum_snapshot(&tone)) return reply_nan(out, ERR_STATE);
+    scpi_out_block(out, scope_work.fft.power, sizeof scope_work.fft.power);
+    return SCPI_OK;
+}
+
+static int q_distortion(const scpi_req_t *req, scpi_out_t *out) {
+    (void)req;
+    struct analysis_tone tone;
+    if (!spectrum_snapshot(&tone)) return reply_nan(out, ERR_STATE);
+    scpi_out_sci(out, tone.thd, 6);
+    scpi_out_str(out, ",");
+    scpi_out_sci(out, tone.thdn, 6);
+    scpi_out_str(out, ",");
+    scpi_out_sci(out, tone.sinad, 6);
+    scpi_out_str(out, ",");
+    scpi_out_sci(out, tone.enob, 6);
+    scpi_out_str(out, ",");
+    scpi_out_sci(out, tone.db, 6);
+    scpi_out_str(out, ",");
+    scpi_out_sci(out, tone.bin, 6);
+    return SCPI_OK;
 }
 
 static int q_text(const scpi_req_t *req, scpi_out_t *out) {
@@ -1434,8 +1473,8 @@ static const scpi_cmd_t cmds[] = {
     {":SYSTem:PERFormance", NULL, q_nan, NULL},
     {":SYSTem:MEMory", NULL, q_nan, NULL},
     {":SYSTem:CLOCk:MODE", NULL, q_nan, NULL},
-    {":WAVeform:SPECtrum", NULL, q_nan, NULL},
-    {":WAVeform:SPECtrum:DISTortion", NULL, q_nan, NULL},  // OpenOSC e9f1539f: THD+N, SINAD of its FFT; none here
+    {":WAVeform:SPECtrum", NULL, q_spectrum, NULL},
+    {":WAVeform:SPECtrum:DISTortion", NULL, q_distortion, NULL},
     {":BODE:STATe", NULL, q_nan, NULL},
     {":MEASure:FCNT", NULL, q_fcnt, NULL},
     {":MEASure:FCNT:QUALity", NULL, q_fcnt, (void *)1},

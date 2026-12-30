@@ -6,6 +6,17 @@ History was squashed on 2026-11-30 and again on 2026-12-01 (the old commits: tag
 
 ## Unreleased
 
+- Share 8 KiB between decoding and signal analysis. Add differential FFT, smoothing, THD+N, SINAD and ENOB,
+  selectable Bode density and reference, cursor differences and zoom. Export handheld analysis as CSV.
+- Add menu-first navigation, background meter hold, relative readings, limits and trend extrema. The SPI0
+  font build includes a keypad, custom scale labels and full-record measurements.
+- Add a Python desktop panel, stopped NPZ captures and offline replay, decode logging, DMX and RDM test
+  waveforms and an HTML palette editor.
+
+- Add FFT, gain and phase, channel arithmetic, XY, averaging, envelope, mask, pulse checks and fixed, wide and adaptive sine sweeps with two cursors.
+- Add stopped-record search, DMX512 receiver and differential inputs, and RDM field labels, discovery replies, packet filters and paged CSV export on the host.
+- Add meter charge integration, extra dB references and saved sensor conversions with trends, statistics, alarms and CSV logging.
+
 - Add CH1/2, HOR and Trig quick menus, channel-specific holds and stopped capture restore. FreeHDS gateware can display CH2 alone using dual acquisition.
 - Add background voltage readings and trends to the scope, with shared meter settings, faster meter redraws and faster switching between compatible sub-modes.
 - Allow independent measurement label language and improve Chinese text alignment, meter ranges and short labels.

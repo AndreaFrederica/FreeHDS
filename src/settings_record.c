@@ -214,6 +214,30 @@ static uint8_t serial_check(const struct settings_serial *b) {
     return block_check(b, offsetof(struct settings_serial, check), SERIAL_CHECK);
 }
 
+// Called after assembling the trigger, including when the board keeps a dormant UART setup.
+void settings_set_sensor(struct settings_serial *b, const struct sensor_config *cfg) {
+    int32_t gain = cfg->gain ^ 1000;
+    b->sensor_kind = (uint8_t)cfg->kind;
+    b->sensor_units = (uint8_t)(cfg->unit | cfg->temp_unit << 4);
+    b->sensor_cold = cfg->cold_c ^ 25;
+    memcpy(b->sensor_gain, &gain, sizeof gain);
+    memcpy(b->sensor_offset, &cfg->offset, sizeof cfg->offset);
+    b->check = serial_check(b);
+}
+
+void settings_sensor(const struct settings_serial *b, struct sensor_config *cfg) {
+    cfg->kind = (enum meter_sensor)b->sensor_kind;
+    cfg->unit = b->sensor_units & 15;
+    cfg->temp_unit = b->sensor_units >> 4;
+    cfg->cold_c = b->sensor_cold ^ 25;
+    memcpy(&cfg->gain, b->sensor_gain, sizeof cfg->gain);
+    cfg->gain ^= 1000;
+    memcpy(&cfg->offset, b->sensor_offset, sizeof cfg->offset);
+    if (cfg->kind > SENSOR_LINEAR || cfg->unit >= SENSOR_UNITS || cfg->temp_unit > 2 || cfg->cold_c > 50 ||
+        cfg->gain < -99999999 || cfg->gain > 99999999 || cfg->offset < -99999999 || cfg->offset > 99999999)
+        *cfg = (struct sensor_config)SENSOR_DEFAULT;
+}
+
 static bool serial_block_valid(const void *block) {
     struct settings_serial b;
     memcpy(&b, block, sizeof b);

@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "analysis.h"
 #include "autoset.h"
 #include "battery.h"
 #include "beep.h"
@@ -232,7 +233,46 @@ static int s_loader(const scpi_req_t *req) {
     return SCPI_OK;
 }
 
-static const scpi_cmd_t loader_cmd[] = {{":SYSTem:LOADer", s_loader, NULL, NULL}};
+static int q_analysis(const scpi_req_t *req, scpi_out_t *out) {
+    (void)req;
+    unsigned bytes = analysis_export();
+    if (!bytes) return -230;
+    scpi_out_block(out, deep_buffer(), bytes);
+    return SCPI_OK;
+}
+
+// A volatile UI palette. Keep the FPGA trace and grid entries fixed.
+static const uint8_t theme_slots[] = {0, 1, 4, 5, 6, 8, 9, 10, 11, 12};
+
+SLOW static int s_theme(const scpi_req_t *req) {
+    const char *p = req->params;
+    uint16_t colours[sizeof theme_slots];
+    for (unsigned i = 0; i < sizeof theme_slots; i++) {
+        char tok[8];
+        long v;
+        if (!scpi_param_next(&p, tok, sizeof tok) || !scpi_param_long(tok, &v) || v < 0 || v > 65535) return -222;
+        colours[i] = (uint16_t)v;
+    }
+    if (*p) return -108;
+    for (unsigned i = 0; i < sizeof theme_slots; i++) scheme_palette[theme_slots[i]] = colours[i];
+    modes_send_palette(modes_palette_cd());
+    return SCPI_OK;
+}
+
+SLOW static int q_theme(const scpi_req_t *req, scpi_out_t *out) {
+    (void)req;
+    for (unsigned i = 0; i < sizeof theme_slots; i++) {
+        if (i) scpi_out_bytes(out, ",", 1);
+        scpi_out_int(out, scheme_palette[theme_slots[i]]);
+    }
+    return SCPI_OK;
+}
+
+static const scpi_cmd_t app_cmds[] = {
+    {":DISPlay:THEMe", s_theme, q_theme, NULL},
+    {":SYSTem:LOADer", s_loader, NULL, NULL},
+    {":ANALysis:DATA", NULL, q_analysis, NULL},
+};
 
 static struct model model;  // kept: *IDN? and INFO.TXT point at its name
 
@@ -260,7 +300,7 @@ SLOW static void usb_start(void) {
     shots_scpi_register();    // :SAVe:SHOT:*
     refs_scpi_register();     // :REFerence*
     sertrig_scpi_register();  // :TRIGger:UART:*, :TRIGger:I2C:*
-    SCPI_REGISTER(loader_cmd);
+    SCPI_REGISTER(app_cmds);
     loader_mgr_register();  // :SYSTem:LOADer:UPDate|SLOTs?, :DEBug:LOADer:CUT
     gateware_init(power_on);  // :SYSTem:GATEware:*
     gwfault_scpi_register();  // :DEBug:GATEware:FAULt

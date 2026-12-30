@@ -55,6 +55,7 @@ void board_run_led(bool running) { (void)running; }
 
 // The neighbours modes.c calls: nothing of theirs matters here
 static unsigned resumes;
+void scope_ui_cancel_analysis(void) {}
 void scope_ui_init(const char *version) { (void)version, resumes++; }
 bool scope_ui_poll(uint32_t now) { return (void)now, false; }
 static int tap, held_key;

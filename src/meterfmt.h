@@ -19,8 +19,23 @@ enum meter_func {
 // 0.21.1 write their unit and function as "?"
 #define METER_LOG_CLAMP_DC 30U
 #define METER_LOG_CLAMP_AC 31U
+// These log codes also identify the unit after a configuration change.
+#define METER_LOG_TEMP 16U
+#define METER_LOG_SCALE 19U
+#define SENSOR_UNITS 11U
+#define SENSOR_UNIT_NAMES "%", "kPa", "bar", "V", "A", "mA", "rpm", "mm", "ppm", "lux"
 
 enum meter_base { BASE_V, BASE_A, BASE_OHM, BASE_F, BASE_HZ };
+
+enum meter_sensor { SENSOR_OFF, SENSOR_PT100, SENSOR_PT1000, SENSOR_K, SENSOR_J, SENSOR_T, SENSOR_E, SENSOR_N, SENSOR_LINEAR };
+struct sensor_config {
+    enum meter_sensor kind;
+    int32_t gain, offset;  // thousandths, applied to a voltage in V
+    uint8_t unit, cold_c, temp_unit;
+};
+#define SENSOR_DEFAULT {.gain = 1000, .cold_c = 25}
+unsigned meterfmt_sensor_code(const struct sensor_config *cfg, enum meter_func func);
+bool meterfmt_sensor(const struct sensor_config *cfg, enum meter_func func, float raw, float *value);
 
 struct meter_decoded {
     uint8_t fn, range;        // byte 1 high and low nibble
@@ -88,9 +103,12 @@ void meterfmt_eng(char *out, int cap, double v, enum meter_base base);  // "1.23
 // 20 log10(V) less the reference's level. Only a positive reading in AC V or AC mV (VOLTS in volts); false for anything
 // else (DC, current, AC Hz, zero, OL as 0) or OHMS 0. Float, no libm.
 bool meterfmt_dbm(enum meter_func f, double volts, unsigned ohms, float *dbm);
-// Settings > Meter > dBm: 0 off (the default), then the reference in ohms (OpenOSC has only 50, always on)
-#define METER_DBM_REFS 3U
-static inline unsigned meterfmt_dbm_ohms(unsigned ref) { return ref == 1 ? 50U : ref == 2 ? 600U : 0U; }
+// Settings indices 0..2 are present in earlier records. dBV uses a 1 V reference.
+enum { METER_DBV = 6, METER_DBM_REFS };
+static inline unsigned meterfmt_dbm_ohms(unsigned ref) {
+    static const uint16_t ohms[METER_DBM_REFS] = {0, 50, 600, 4, 8, 75, 0};
+    return ref < METER_DBM_REFS ? ohms[ref] : 0;
+}
 
 // Diode beep (Settings > Meter, off by default): OpenOSC's diode tones (5fb025e, its #49, diode_tones.hpp), ported to C.
 // A diode-test reading's class, in whole mV: up to 100 (from -2) a short, above 100 and below 450 a likely Schottky,
@@ -130,13 +148,17 @@ struct meter_session {
     double min, max, sum;
     bool autohold, held;       // auto hold on (it survives a change of function); a reading is held now
     bool ah_cand;              // a steady window has begun: ah_anchor since ah_since
+    bool charge_link;          // raw_value and charge_at are a usable previous endpoint
     double ah_anchor, ah_held;  // base units: the window's first reading, the reading held
     uint32_t ah_since;
+    uint32_t charge_at;
+    double charge_coulombs;  // signed integral of raw DC current
 };
 
 void meterfmt_session_reset(struct meter_session *s, enum meter_func f);  // everything zero (the session must be initialised)
 void meterfmt_session_restart(struct meter_session *s, enum meter_func f);  // a new function: as reset, auto hold stays on
 void meterfmt_session_feed(struct meter_session *s, const struct meter_decoded *d);
+void meterfmt_session_sample(struct meter_session *s, const struct meter_decoded *d, uint32_t now);
 void meterfmt_session_hold(struct meter_session *s, bool on);
 
 // Auto hold (OpenOSC's settled behaviour, #189): the reading is held once it has stayed within METER_AH_STABLE_COUNTS

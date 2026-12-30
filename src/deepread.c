@@ -7,10 +7,10 @@
 #include "uart_scpi.h"
 #include "wav_calc.h"
 
-static int8_t buf[DEEP_BUF_LEN] __attribute__((aligned(8)));  // aligned: lent to the meter's trend outside the scope
+static float workspace[DEEP_BUF_LEN / sizeof(float)] __attribute__((aligned(8)));  // also used as FFT scratch
 static struct deep_info info;
 
-int8_t *deep_buffer(void) { return buf; }
+int8_t *deep_buffer(void) { return (int8_t *)(void *)workspace; }
 
 int deep_read(int ch, int8_t *dst, unsigned n) { return deep_read_at(ch, dst, 0, n); }
 
@@ -42,6 +42,7 @@ int deep_read_at(int ch, int8_t *dst, uint32_t first, unsigned n) {
 }
 
 bool deep_measure(int ch, uint32_t first, uint32_t end, float rate, float vdiv, int pos, struct wav_meas *m) {
+    int8_t *buf = deep_buffer();
     if (end <= DEEP_LEN) {  // stock's record as ever: from its start, in one read
         if (deep_read(ch, buf, end) < 0) return false;
         wav_measure(buf, first, end, rate, vdiv, pos, m);

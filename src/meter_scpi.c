@@ -357,6 +357,27 @@ static int q_stats(const scpi_req_t *req, scpi_out_t *out) {
     return SCPI_OK;
 }
 
+static int q_sensor(const scpi_req_t *req, scpi_out_t *out) {
+    if (req->params[0]) return SCPI_ERR_PARAM_NOT_ALLOWED;
+    struct meter_session s;
+    meter_session(&s);
+    float value;
+    if (!s.have || s.ol || s.rel || s.func != meter_target() || meter_link() != METER_LINK_OK ||
+        meter_ui_clamp_in(s.func) || !meterfmt_sensor(meter_ui_sensor(), s.func, (float)s.raw_value, &value))
+        return nan_reply(out, ERR_NO_DATA);
+    num(out, (double)value);
+    return SCPI_OK;
+}
+
+static int q_charge(const scpi_req_t *req, scpi_out_t *out) {
+    if (req->params[0]) return SCPI_ERR_PARAM_NOT_ALLOWED;
+    struct meter_session s;
+    meter_session(&s);
+    if (!s.have || (s.func != METER_DCA && s.func != METER_DCMA)) return nan_reply(out, ERR_NO_DATA);
+    num(out, s.charge_coulombs / 3.6);  // mAh
+    return SCPI_OK;
+}
+
 static int s_stats_reset(const scpi_req_t *req) {
     (void)req;
     meter_clear_stats();
@@ -422,7 +443,43 @@ static const scpi_cmd_t profile[] = {
     {"READ", NULL, q_read, NULL},
 };
 
+#ifdef BENCH_U15
+static int s_trace(const scpi_req_t *req) {
+    if (strcmp(req->params, "START") == 0) {
+        meter_trace_start();
+        return SCPI_OK;
+    }
+    if (strcmp(req->params, "PROBE04") == 0) return meter_probe_once() ? SCPI_OK : ERR_STATE;
+    static const uint8_t keys[] = {1, 2, 5, 1, 2, 5};
+    static const char *const names[] = {"ENTER01", "ENTER02", "ENTER05", "EXIT01", "EXIT02", "EXIT05", NULL};
+    int k = scpi_param_choice(req->params, names);
+    if (k >= 0) return meter_trace_key(keys[k], k >= 3) ? SCPI_OK : ERR_STATE;
+    return SCPI_ERR_ILLEGAL_VALUE;
+}
+
+static void trace_hex(scpi_out_t *out, uint32_t word) {
+    char hex[8];
+    for (unsigned i = 0; i < sizeof hex; i++) {
+        hex[i] = "0123456789ABCDEF"[(word >> (28 - i * 4)) & 15U];
+    }
+    scpi_out_bytes(out, hex, sizeof hex);
+}
+
+static int q_trace(const scpi_req_t *req, scpi_out_t *out) {
+    if (req->params[0]) return SCPI_ERR_PARAM_NOT_ALLOWED;
+    uint32_t first, events[48];
+    unsigned n = meter_trace_read(events, 48, &first);
+    scpi_out_str(out, "U15,");
+    trace_hex(out, first);
+    for (unsigned i = 0; i < n; i++) trace_hex(out, events[i]);
+    return SCPI_OK;
+}
+#endif
+
 static const scpi_cmd_t cmds[] = {
+#ifdef BENCH_U15
+    {":SYSTem:DMM:TRACe", s_trace, q_trace, NULL},
+#endif
     // Not as DMM:FUNC2: the panel sends DMM:FUNC2 FREQ unasked at every config read, for OpenOSC's frequency beside the
     // volts; ours replaces them, so AC volts would leave the screen
     {"FUNC2", s_func2, q_func2, NULL},
@@ -433,6 +490,8 @@ static const scpi_cmd_t cmds[] = {
     {":SYSTem:DMM:HOLD:MODE", s_hold_mode, q_hold_mode, NULL},
     {":SYSTem:DMM:RELative", s_hold, q_hold, (void *)1},
     {":SYSTem:DMM:STATistics", NULL, q_stats, NULL},
+    {":SYSTem:DMM:CHARge", NULL, q_charge, NULL},
+    {":SYSTem:DMM:SENSor", NULL, q_sensor, NULL},
     {":SYSTem:DMM:STATistics:RESet", s_stats_reset, NULL, NULL},
     {":SYSTem:DMM:TRENd:SPAN", s_trend_span, q_trend_span, NULL},
     {":SYSTem:DMM:TRENd:DISPlay", s_meter_flag, q_meter_flag, (void *)0},

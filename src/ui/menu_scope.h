@@ -13,10 +13,10 @@ enum {
     UI_TRIG_SOURCE = 0x40, UI_TRIG_EDGE, UI_TRIG_LEVEL, UI_TRIG_SWEEP, UI_TRIG_COUPLING, UI_TRIG_NOISE, UI_TRIG_FORCE,
     UI_TRIG_SAVE, UI_TRIG_KIND, UI_TRIG_LEVEL2, UI_TRIG_WHEN, UI_TRIG_TLOW, UI_TRIG_TUP, UI_TRIG_HOLD, UI_TRIG_NTH,
     UI_ACQ_MODE = 0x50, UI_ACQ_AVG, UI_ACQ_SEGS, UI_ACQ_SEG_SHOW,  // Averages: our gateware's (the MCU has no RAM for them; owner, 2026-12-01)
-    UI_DMM_MODE = 0x58, UI_DMM_AUTO, UI_DMM_STEP,
+    UI_DMM_MODE = 0x58, UI_DMM_AUTO, UI_DMM_STEP, UI_DMM_HOLD, UI_DMM_REL, UI_DMM_RESET,
     UI_MEAS_SOURCE = 0x60, UI_MEAS_SPAN, UI_MEAS_COUNTER, UI_MEAS_FREQ, UI_MEAS_PERIOD, UI_MEAS_PKPK,
     UI_MEAS_MAX, UI_MEAS_MIN, UI_MEAS_MEAN, UI_MEAS_RMS, UI_MEAS_RISE, UI_MEAS_FALL, UI_MEAS_DUTY, UI_MEAS_AMP, UI_MEAS_LANGUAGE, UI_MEAS_DMM, UI_MEAS_DMM_SPAN,
-    UI_DISP_GRID = 0x71, UI_DISP_READOUTS, UI_DISP_CURSORS, UI_DISP_PERSIST, UI_DISP_CLEAR, UI_DISP_INTERP, UI_DISP_THIN,
+    UI_DISP_GRID = 0x71, UI_DISP_READOUTS, UI_DISP_CURSORS, UI_DISP_PERSIST, UI_DISP_CLEAR, UI_DISP_INTERP, UI_DISP_THIN, UI_DISP_MENU_FIRST,
     UI_SYS_BRIGHTNESS = 0x80, UI_SYS_DIM, UI_SYS_AUTOOFF, UI_SYS_BEEP, UI_SYS_DEFAULTS,
     UI_SYS_ABOUT, UI_SYS_SELFCAL, UI_SYS_TRIMS, UI_SYS_TRIMRESET, UI_SYS_WAKE, UI_SYS_SCHEME,
     UI_SYS_FPGA, UI_SYS_LANGUAGE,
@@ -34,6 +34,10 @@ enum {
     UI_METER_CLAMP, UI_METER_CLAMP_PRESET, UI_METER_CLAMP_FACTOR,  // Meter > Current clamp
     UI_SER_EVENT = 0xF0, UI_SER_QUAL, UI_SER_VALUE, UI_SER_BASE, UI_SER_BURST, UI_SER_IDLE,  // Trigger, Type UART
     UI_I2C_SDA, UI_I2C_EVENT, UI_I2C_ADDR, UI_I2C_DIR, UI_I2C_QUAL, UI_I2C_DATA, UI_I2C_BYTE, UI_I2C_ACK,  // and I2C
+    UI_PLOT_BASE = 0x100,  // plus enum analysis_mode
+    UI_SEARCH_MODE = 0x110, UI_SEARCH_BYTE, UI_SEARCH_START,
+    UI_SEARCH_PID, UI_SEARCH_UID_HI, UI_SEARCH_UID_LO,
+    UI_SENSOR_KIND = 0x120, UI_SENSOR_GAIN, UI_SENSOR_OFFSET, UI_SENSOR_UNIT, UI_SENSOR_COLD, UI_SENSOR_TEMP,
 };
 
 // Acquire's rows for the gateware in use, once at boot: what it lacks isn't shown
@@ -67,7 +71,14 @@ extern const char *const ui_probe_names[];     // 1X, 10X, 100X, 1000X
 extern const char *const ui_sweep_names[];     // Auto, Normal, Single
 extern const char *const ui_warn_colours[];    // the meter's reading while warning: Default (unchanged), then seven colours
 extern const uint8_t ui_warn_colour_ids[];     // their gfx colours (Default: 0, the reading's own)
-extern const char *const ui_dbm_refs[];        // Meter > dBm: OFF, 50 ohm, 600 ohm (meterfmt_dbm_ohms' order)
+extern const char *const ui_dbm_refs[];        // Meter > dBm / dBV, in saved setting order
+extern char ui_user_unit[5];
+extern const char *const ui_sensor_units[];
+extern const char *const ui_sensors[], *const ui_search_modes[];
+enum search_mode {
+    MATCH_ANY, MATCH_ERROR, MATCH_BYTE, MATCH_NACK, MATCH_DMX, MATCH_RDM, MATCH_RESPONSE,
+    MATCH_REFUSAL, MATCH_DISCOVERY, MATCH_PID, MATCH_UID, MATCH_COUNT
+};
 extern const char *const ui_shape_names[];     // Sine, Square, Ramp, Pulse, Triangle, Arb (a library shape)
 extern const char *const ui_avg_names[];       // 2x ... 32x: row i is 2^(i + 1) captures
 extern const char *const ui_span_names[];      // Screen, Record (Measure > Span)

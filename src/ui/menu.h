@@ -56,7 +56,19 @@ typedef struct {
     uint8_t sel, top;  // selected row, first row shown
 } ui_menu_level_t;
 
+#include "full_ui.h"
+#ifdef FREEHDS_FULL_UI
+struct ui_pad {
+    char text[15];
+    uint8_t index;
+    bool active, unit, replace, error;
+};
+#endif
+
 typedef struct {
+#ifdef FREEHDS_FULL_UI
+    struct ui_pad pad;
+#endif
     const ui_menu_ops_t *ops;
     uint8_t depth;  // 0: closed
     ui_menu_level_t stack[UI_MENU_DEPTH];

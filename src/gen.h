@@ -18,6 +18,8 @@
 // (genuser.h) on the table engine
 // GEN_TRI is the ramp engine at 50 %, whatever the ramp's own symmetry (2026-12-14: OpenOSC's SOUR:FUNC TRI)
 enum gen_shape { GEN_SINE, GEN_SQUARE, GEN_RAMP, GEN_PULSE, GEN_TRI, GEN_ARB };
+bool gen_sweep_frequency(double hz);  // zero releases the temporary sine frequency
+bool gen_sweeping(void);
 
 // Our gateware's generator group (scope_gen_group), opened by gen_init and kept open; before gen_init. NULL: none.
 void gen_set_group(int (*group)(bool open));

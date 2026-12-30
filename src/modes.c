@@ -113,6 +113,7 @@ static void set_overlay(unsigned display) {
 static void leave(enum app_mode m) {
     switch (m) {
     case MODE_SCOPE:
+        scope_ui_cancel_analysis();
         set_overlay(SCOPE_DMM_OFF);
         autoset_cancel();  // its measurements would stop with this screen
         selfcal_cancel();
@@ -222,6 +223,7 @@ static void single_save_poll(uint32_t now) {
 void modes_poll(uint32_t now) {
     if (mode == MODE_SCOPE) set_overlay(scope_ui_meter_display());
     meter_poll();  // also in the other modes: U15's keep-alive
+    if (overlay) meter_ui_tick(now);
     if (overlay == SCOPE_DMM_TREND) meter_ui_trend_tick(now);
     scope_relay_poll();  // and the attenuator pulse's end (stock's loop does it in every screen)
     if (mode == MODE_SCOPE) {

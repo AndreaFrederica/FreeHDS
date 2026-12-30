@@ -1,4 +1,5 @@
 #include "meterfmt.h"
+#include "tc_tables.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -216,6 +217,71 @@ bool meterfmt_dbm(enum meter_func f, double volts, unsigned ohms, float *dbm) {
     return true;
 }
 
+// Interpolate the ITS-90 table in either direction. Cold junction compensation
+// is added as an EMF, before converting the measured voltage to temperature.
+static bool tc_lookup(const struct tc_table *t, bool inverse, float input, float *output) {
+    int c = t->lo, uv = t->e0;
+    const uint16_t *step = t->d;
+    for (int block = 0; block < t->blocks; block++) {
+        int dc = t->s[block];
+        for (int i = 0; i < TC_BLOCK; i += dc, step++) {
+            int x = inverse ? uv : c, dx = inverse ? *step : dc;
+            if (input >= (float)x && input <= (float)(x + dx)) {
+                float fraction = (input - (float)x) / (float)dx;
+                *output = inverse ? (float)c + fraction * dc : (float)uv + fraction * *step;
+                return true;
+            }
+            uv += *step;
+            c += dc;
+        }
+    }
+    return false;
+}
+
+static float platinum(float t) {
+    // IEC 60751 ratio R(t)/R(0), including the negative-temperature term.
+    float c = t < 0 ? -4.183e-12f * (t - 100) * t : 0;
+    return 1 + t * (3.9083e-3f + t * (-5.775e-7f + c));
+}
+
+unsigned meterfmt_sensor_code(const struct sensor_config *cfg, enum meter_func func) {
+    if (cfg->kind == SENSOR_LINEAR && (func == METER_DCV || func == METER_DCMV)) return METER_LOG_SCALE + cfg->unit;
+    if ((cfg->kind == SENSOR_PT100 || cfg->kind == SENSOR_PT1000) && func == METER_OHM) return METER_LOG_TEMP + cfg->temp_unit;
+    if (cfg->kind >= SENSOR_K && cfg->kind <= SENSOR_N && func == METER_DCMV) return METER_LOG_TEMP + cfg->temp_unit;
+    return 0;
+}
+
+static bool sensor_celsius(const struct sensor_config *cfg, enum meter_func func, float raw, float *value) {
+    if ((cfg->kind == SENSOR_PT100 || cfg->kind == SENSOR_PT1000) && func == METER_OHM) {
+        float ratio = raw / (cfg->kind == SENSOR_PT100 ? 100 : 1000);
+        float lo = -200, hi = 850;
+        if (!(ratio >= platinum(lo) && ratio <= platinum(hi))) return false;
+        for (int i = 0; i < 18; i++) {
+            float mid = (lo + hi) / 2;
+            if (platinum(mid) < ratio) lo = mid;
+            else hi = mid;
+        }
+        *value = (lo + hi) / 2;
+        return true;
+    }
+    if (cfg->kind < SENSOR_K || cfg->kind > SENSOR_N || func != METER_DCMV) return false;
+    const struct tc_table *table = &TC_TAB[cfg->kind - SENSOR_K];
+    float cold;
+    return tc_lookup(table, false, cfg->cold_c, &cold) && tc_lookup(table, true, raw * 1e6f + cold, value);
+}
+
+bool meterfmt_sensor(const struct sensor_config *cfg, enum meter_func func, float raw, float *value) {
+    if (!meterfmt_sensor_code(cfg, func) || !__builtin_isfinite(raw)) return false;
+    if (cfg->kind == SENSOR_LINEAR) {
+        *value = (raw * (float)cfg->gain + (float)cfg->offset) / 1000;
+        return __builtin_isfinite(*value);
+    }
+    if (!sensor_celsius(cfg, func, raw, value)) return false;
+    if (cfg->temp_unit == 1) *value = *value * 1.8f + 32;
+    if (cfg->temp_unit == 2) *value += 273.15f;
+    return true;
+}
+
 // --- decoding (stock's parser 080194E8; unit table 080465E4) ----------------------------------------------
 
 static void set_unit(struct meter_decoded *d, const char *unit, double scale) {
@@ -347,6 +413,8 @@ void meterfmt_session_restart(struct meter_session *s, enum meter_func f) {
 void meterfmt_session_clear_stats(struct meter_session *s) {
     s->n = 0;
     s->min = s->max = s->sum = 0;
+    s->charge_coulombs = 0;
+    s->charge_link = false;
 }
 
 static void show(struct meter_session *s) {
@@ -376,9 +444,25 @@ void meterfmt_session_feed(struct meter_session *s, const struct meter_decoded *
     s->n++;
 }
 
-void meterfmt_session_hold(struct meter_session *s, bool on) { s->hold = on; }
+// Integrate in real frame time, before feed replaces raw_value. Never bridge a
+// gap, a hold, a discarded range transition or two different input functions.
+void meterfmt_session_sample(struct meter_session *s, const struct meter_decoded *d, uint32_t now) {
+    bool usable = (d->func == METER_DCMA || d->func == METER_DCA) && d->valid && !d->ol && !s->hold;
+    uint32_t elapsed = now - s->charge_at;
+    if (usable && s->charge_link && d->func == s->func && elapsed <= 2000U)
+        s->charge_coulombs += (s->raw_value + d->value) * elapsed / 2000.0;
+    meterfmt_session_feed(s, d);
+    s->charge_at = now;
+    s->charge_link = usable;
+}
+
+void meterfmt_session_hold(struct meter_session *s, bool on) {
+    if (on) s->charge_link = false;
+    s->hold = on;
+}
 
 void meterfmt_session_autohold(struct meter_session *s, bool on) {
+    s->charge_link = false;
     s->autohold = on;
     s->held = s->ah_cand = false;
     if (on) s->hold = false;

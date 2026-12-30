@@ -85,6 +85,10 @@ int main(void) {
     CHECK(!strcmp(line, "    13421772.7,+1.23450E+01,A,Clamp DC\r\n"));
     logcsv_meter_line(line, 5, (enum meter_func)METER_LOG_CLAMP_AC, LOGCSV_OL);
     CHECK(!strcmp(line, "           0.5,+9.90000E+37,A,Clamp AC\r\n"));
+    logcsv_meter_line(line, 0x07FFFFFFU, (enum meter_func)METER_LOG_TEMP, 25);
+    CHECK(strlen(line) == LOGCSV_METER_LINE && strstr(line, "13421772.7,+2.50000E+01,degC,Temp"));
+    logcsv_meter_line(line, 0x07FFFFFFU, (enum meter_func)(METER_LOG_SCALE + 1), -2.5f);
+    CHECK(strlen(line) == LOGCSV_METER_LINE && strstr(line, "13421772.7,-2.50000E+00,kPa,Scale"));
     char head[LOGCSV_METER_HEAD_MAX];
     CHECK(logcsv_meter_head(head, 0) == 30U && memcmp(head, "Time (s),Value,Unit,Function\r\n", 30) == 0);
     CHECK(logcsv_meter_head(head, 1796333645U) == 55U &&

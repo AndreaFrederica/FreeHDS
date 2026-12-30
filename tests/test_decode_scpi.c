@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "decode_scpi.h"
+#include "scope_workspace.h"
 #include "deepread.h"
 #include "scope.h"
 #include "scpi.h"
@@ -77,7 +78,7 @@ bool usb_tx_busy(void) { return tx_busy; }
 
 // --- helpers -------------------------------------------------------------------------------------------
 
-static char reply[600];
+static char reply[DEEP_LEN + 16];
 static size_t reply_len;
 
 static bool exec(const char *line, scpi_out_t *out) {  // scpi_execute parses in place
@@ -901,6 +902,50 @@ int main(void) {
     rate = 20000000;
     CHECK_STR(dec("WS2812"), "1:FF8000 2:000010");
     CHECK_Q(":DECode:RESult?", "OK,WS2812,2,20000000,0,-33,33,0,0,0,0");
+    {
+        struct synth y;
+        rate = 2000000;
+        synth_init(&y, rec[0], DEEP_LEN, -30, 30, 0, 0);
+        synth_hold(&y, 1, 40);
+        synth_hold(&y, 0, 200);
+        synth_hold(&y, 1, 24);
+        synth_uart(&y, 8, 0, 8, 0, 2);
+        synth_uart(&y, 8, 0x42, 8, 0, 2);
+        synth_hold(&y, 1, DEEP_LEN);
+        for (int i = 0; i < (int)DEEP_LEN; i++) rec[1][i] = -rec[0][i];
+        set(":DEC:PROT DMX");
+        set(":DEC:RS485:SOUR CHAN1");
+        CHECK_STR(dec("DMX"), "BRK S00 42");
+        set(":DEC:RS485:SOUR DIFF");
+        CHECK_STR(dec("DMX"), "BRK S00 42");
+        set(":DEC:RS485:SOUR CHAN2");
+        set(":DEC:RS485:POL INV");
+        CHECK_STR(dec("DMX"), "BRK S00 42");
+        set(":DEC:RS485:POL NORM");
+        set(":DEC:RS485:SOUR CHAN1");
+        win_len = LONG_LEN;
+        synth_init(&y, rec[0], win_len, -30, 30, 0, 0);
+        synth_hold(&y, 1, 40);
+        synth_hold(&y, 0, 200);
+        synth_hold(&y, 1, 24);
+        for (int i = 0; i <= 512; i++) synth_uart(&y, 8, i & 255, 8, 0, 2);
+        synth_hold(&y, 1, win_len);
+        CHECK(decode_capture() == 514);
+        scope_work_in_analysis = true;
+        scope_work.fft.power[0] = 217.0f;
+        CHECK(decode_capture() < 0 && scope_work.fft.power[0] == 217.0f);
+        for (int offset = 0; offset < 514; offset += 200) {
+            char query[32];
+            snprintf(query, sizeof query, ":DEC:DATA? %d", offset);
+            const char *page = q(query);
+            CHECK(*page == '#');
+            int lines = 0;
+            for (; *page; page++) lines += *page == '\n';
+            CHECK(lines == (offset == 400 ? 114 : 200));
+        }
+        scope_work_in_analysis = false;
+        win_len = DEEP_LEN;
+    }
     rate = 500000;
 
     // The strip's labels: DEC:DATA?'s text without marks (errors are drawn red), I2C without S, ACK and P

@@ -22,6 +22,9 @@ them as base64 lines, decoded by hds25s_ble); a shot is a PNG of 2-9 KB (about 0
 (stop blelog.py first).
 """
 import argparse
+import base64
+import zlib
+import csv
 import struct
 import sys
 import time
@@ -31,6 +34,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import blelog  # noqa: E402
 import hds25s  # noqa: E402
+import scope_analysis  # noqa: E402
 import screenpng  # noqa: E402
 
 # src/main.c struct status, in order: (name, struct format)
@@ -158,6 +162,126 @@ def read_block(s, cmd: str, timeout_ms: int = 15000) -> bytes:
     return data[at:at + n]
 
 
+def cmd_font_install(s, args):
+    data = args.pack.read_bytes()
+    if not hds25s.is_open_idn(s.query("*IDN?")):
+        raise SystemExit("FreeHDS with EXTERNAL_FONTS required")
+    identity = f"{len(data)},{zlib.crc32(data):08X}"
+    status = s.query("SYST:FONT?")
+    if status == identity + ",READY":
+        print("Matching font pack already installed")
+        return
+    if status != identity + ",MISSING":
+        raise SystemExit(f"Font pack mismatch: image {identity}, device {status}")
+
+    def transfer(body, expected):
+        for _ in range(50):
+            reply = s.query("SYST:FONT? " + body)
+            if reply == expected:
+                return
+            if reply != "BUSY":
+                break
+            time.sleep(0.1)
+        raise SystemExit(f"Font transfer stopped: {reply}. Retry with the matching pack.")
+
+    transfer("BEGIN," + identity, "OK")
+    for offset in range(0, len(data), 144):
+        chunk = data[offset:offset + 144]
+        text = base64.b64encode(chunk).decode("ascii").rstrip("=")
+        transfer(f"{offset},{text},{zlib.crc32(chunk):08X}", str(offset + len(chunk)))
+    transfer("END", "OK")
+    if s.query("SYST:FONT?") != identity + ",READY":
+        raise SystemExit("Font readback failed")
+    print(f"Verified {len(data)} bytes, CRC32 {zlib.crc32(data):08X}")
+
+
+def packet_snapshot(s, previous=None):
+    stamp = s.query("DEC:STAM?")
+    if stamp == previous:
+        return None
+    sequence, trigger = stamp.split(",")
+    fields = s.query("DEC:RES?").split(",")
+    if len(fields) < 10 or fields[0] != "OK":
+        return None
+    count, rate = int(fields[2]), float(fields[3])
+    if not 0 <= count <= 514 or not rate > 0:
+        raise ValueError("invalid decoder status")
+    rows = []
+    for offset in range(0, count, 200):
+        page = s.decode_items(offset if count > 200 else None)
+        if len(page) != min(200, count - offset):
+            return None
+        rows.extend(page)
+    if s.query("DEC:STAM?") != stamp:
+        return None
+    packet = 0
+    previous_break = None
+    output = []
+    for start, end, value, flags, text in rows:
+        timing = ["", "", "", ""]
+        if fields[1] == "DMX" and (flags & 4 or flags & 96 == 96):
+            packet += 1
+            if flags & 4:
+                if 0 < value <= end - start + 1:
+                    timing[0] = value * 1e6 / rate
+                    timing[1] = (end - start + 1 - value) * 1e6 / rate
+                if previous_break is not None and start > previous_break:
+                    timing[2] = (start - previous_break) * 1e6 / rate
+                    timing[3] = rate / (start - previous_break)
+                previous_break = start
+        seconds = "" if trigger == "NAN" else (start - int(trigger)) / rate
+        output.append([fields[1], packet, fields[3], start, end, f"{value:02X}", flags, text, sequence, seconds, fields[9], *timing])
+    return stamp, output
+
+
+PACKET_HEADER = ["protocol", "packet", "sample_rate_hz", "start", "end", "hex", "flags", "text",
+                 "decode_sequence", "trigger_relative_s", "overflow", "break_us", "mab_us", "break_to_break_us", "refresh_hz"]
+
+
+def cmd_packets(s, args):
+    header = PACKET_HEADER
+    if not args.follow:
+        if s.query("TRIG:STAT?") != "STOP":
+            raise ValueError("stop acquisition or wait for a search hit first")
+        snapshot = packet_snapshot(s)
+        if snapshot is None or s.query("TRIG:STAT?") != "STOP":
+            raise ValueError("no stable decoded capture, retry after the next decode")
+        scope_analysis.save_csv(args.out, header, snapshot[1])
+        return
+    with args.out.open("x", newline="", encoding="utf-8") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(header)
+        previous = None
+        while s.query("TRIG:STAT?") != "STOP":
+            snapshot = packet_snapshot(s, previous)
+            if snapshot:
+                previous, rows = snapshot
+                writer.writerows(rows)
+                stream.flush()
+            time.sleep(.1)
+        snapshot = packet_snapshot(s, previous)
+        if snapshot:
+            writer.writerows(snapshot[1])
+
+
+def cmd_theme(s, args):
+    if args.file:
+        values = [int(token) for token in args.file.read_text(encoding="utf8").strip().split(",")]
+        if len(values) != 10 or any(not 0 <= v <= 65535 for v in values):
+            raise ValueError("expected ten RGB565 colours")
+        s.write("DISP:THEM " + ",".join(map(str, values)))
+    current = s.query("DISP:THEM?")
+    if args.file and list(map(int, current.split(","))) != values:
+        raise ValueError("palette readback mismatch")
+    if args.slot:
+        if not s.query("SYST:FONT?").endswith(",READY"):
+            raise ValueError("saving a palette requires a verified SPI0 font pack")
+        reply = s.query(f"DISP:THEM:SAVE? {args.slot}")
+        if reply != "OK" or s.query("DISP:THEM?") != current:
+            raise ValueError(f"could not save palette: {reply}")
+    print(current)
+
+
 def cmd_shots(s, args):
     if args.action == "status":
         for k, v in kv(s.query(":SAVe:SHOT:STATus?")).items():
@@ -269,6 +393,31 @@ def main() -> int:
     p = sub.add_parser("shot")
     p.add_argument("-o", "--out", type=Path)
     p.set_defaults(fn=cmd_shot)
+    p = sub.add_parser("font-install", help="install the matched SPI0 font pack")
+    p.add_argument("pack", type=Path)
+    p.set_defaults(fn=cmd_font_install)
+    p = sub.add_parser("packets", help="export a stopped decode as CSV")
+    p.add_argument("out", type=Path)
+    p.add_argument("--follow", action="store_true", help="log new decodes until Stop or Ctrl+C")
+    p.set_defaults(fn=cmd_packets)
+    p = sub.add_parser("theme", help="read or apply a volatile palette from theme.html")
+    p.add_argument("file", nargs="?", type=Path)
+    p.add_argument("--slot", type=int, choices=range(1, 9), help="save in an SPI0 user slot")
+    p.set_defaults(fn=cmd_theme)
+    for name, fn, help_text in (("analysis", scope_analysis.export, "save handheld FFT or sweep as CSV"),
+                                ("capture", scope_analysis.capture, "save stopped channels to NPZ")):
+        p = sub.add_parser(name, help=help_text)
+        p.add_argument("out", type=Path)
+        p.set_defaults(fn=fn)
+    p = sub.add_parser("replay", help="measure a saved NPZ offline")
+    p.add_argument("archive", type=Path)
+    p.add_argument("--csv", type=Path)
+    p.add_argument("--fft", type=Path)
+    p = sub.add_parser("fixture", help="load a USB generator test frame with output off")
+    p.add_argument("kind", choices=("dmx", "rdm", "discovery"))
+    p.add_argument("--slots", default="0055aaff", help="DMX slot bytes in hex")
+    p.add_argument("--bad-checksum", action="store_true")
+    p.set_defaults(fn=scope_analysis.upload)
     p = sub.add_parser("shots")
     p.add_argument("action", nargs="?", default="list", choices=["list", "get", "clear", "status"])
     p.add_argument("which", nargs="?", default="all", help="get: a number from the list, a name (SHOT0007.PNG), or all")
@@ -287,12 +436,17 @@ def main() -> int:
     sub.add_parser("dflash-etest").set_defaults(fn=cmd_dflash_etest)
     args = ap.parse_args()
     try:
-        with hds25s.HDS25S(ble=args.ble_name if args.ble else None) as s:
+        if args.cmd == "replay":
+            scope_analysis.replay(args)
+            return 0
+        with hds25s.HDS25S(ble=args.ble_name if args.ble else None,
+                          timeout_ms=10000 if args.cmd == "font-install" else 2000,
+                          clock=False if args.cmd == "font-install" else None) as s:
             try:
                 args.fn(s, args)
             except KeyboardInterrupt:
                 pass
-    except hds25s.HDS25SError as e:
+    except (hds25s.HDS25SError, ValueError, OSError, KeyError) as e:
         sys.exit(f"error: {e}")
     return 0
 

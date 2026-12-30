@@ -54,7 +54,11 @@ bool sysmenu_get(uint16_t id, int32_t *v) {
     case UI_SYS_BEEP: *v = beep_enabled(); return true;
     case UI_SYS_WAKE: *v = powermgr_wake(); return true;
     case UI_SYS_LANGUAGE: *v = ui_language; return true;
+#ifdef EXTERNAL_FONTS
+    case UI_SYS_SCHEME: *v = (int32_t)scheme_selected(); return true;
+#else
     case UI_SYS_SCHEME: *v = scheme_contrast(); return true;
+#endif
     default: return false;
     }
 }
@@ -72,7 +76,14 @@ SLOW bool sysmenu_set(uint16_t id, int32_t v) {
     case UI_SYS_BEEP: beep_set(v != 0); return true;
     case UI_SYS_WAKE: powermgr_set_wake((int)v); return true;
     case UI_SYS_LANGUAGE: ui_language = v == UI_ZH_CN ? UI_ZH_CN : UI_EN; return true;
+#ifdef EXTERNAL_FONTS
+    case UI_SYS_SCHEME:
+        scheme_select((unsigned)v);
+        modes_send_palette(modes_palette_cd());
+        return true;
+#else
     case UI_SYS_SCHEME: sysmenu_set_scheme(v != 0); return true;
+#endif
     default: return false;
     }
 }

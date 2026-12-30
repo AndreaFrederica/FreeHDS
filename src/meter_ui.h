@@ -8,6 +8,8 @@
 #include "meterfmt.h"
 
 struct meter_trend;
+const struct sensor_config *meter_ui_sensor(void);
+void meter_ui_set_sensor(const struct sensor_config *cfg);
 void meter_ui_init(void);           // after lcd_init: the toolkit's palette and frame (else the first poll does it)
 // Entering the meter screen: a full redraw, no trend until meter_ui_lend() gives it its place, where it starts anew
 // (NULL takes the place back: nothing writes there any more)
@@ -34,7 +36,7 @@ unsigned meter_ui_hv_colour(void);
 void meter_ui_set_hv_on(bool on);
 bool meter_ui_set_hv_volts(bool ac, unsigned v);  // false outside METER_HV_MIN..MAX
 bool meter_ui_set_hv_colour(unsigned c);           // false past METER_HV_COLOURS
-unsigned meter_ui_dbm_ref(void);                   // the dBm readout's reference: 0 off, 1 50 ohm, 2 600 ohm
+unsigned meter_ui_dbm_ref(void);                   // index into ui_dbm_refs
 bool meter_ui_set_dbm_ref(unsigned r);             // false past METER_DBM_REFS
 uint8_t meter_ui_trend_span(void);
 void meter_ui_set_trend_span(uint8_t span);

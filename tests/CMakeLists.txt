@@ -86,7 +86,7 @@ set_target_properties(test_beep PROPERTIES C_STANDARD 11)
 add_test(NAME beep COMMAND test_beep)
 
 # Serial decoders (src/decode/), decode_scpi.c on a fake deep read
-set(DECODE_SOURCES ../src/decode/decode.c ../src/decode/uart.c ../src/decode/i2c.c ../src/decode/spi.c ../src/decode/lin.c ../src/decode/can.c ../src/decode/modbus.c ../src/decode/onewire.c ../src/decode/mdio.c ../src/decode/ir.c ../src/decode/ws2812.c)
+set(DECODE_SOURCES ../src/decode/decode.c ../src/decode/uart.c ../src/decode/i2c.c ../src/decode/spi.c ../src/decode/lin.c ../src/decode/can.c ../src/decode/modbus.c ../src/decode/onewire.c ../src/decode/mdio.c ../src/decode/ir.c ../src/decode/ws2812.c ../src/decode/dmx.c)
 add_executable(test_decode test_decode.c ${DECODE_SOURCES})
 add_executable(test_decode_scpi test_decode_scpi.c ../src/decode_scpi.c ../src/scpi.c ${DECODE_SOURCES})
 foreach(t decode decode_scpi)
@@ -642,6 +642,17 @@ target_link_options(test_fonts PRIVATE -fsanitize=address,undefined)
 set_target_properties(test_fonts PROPERTIES C_STANDARD 11)
 add_test(NAME fonts COMMAND test_fonts)
 
+add_custom_command(OUTPUT font_layout.h ui-font.bin
+  COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/../tools/fontpack.py ${CMAKE_CURRENT_BINARY_DIR}
+  DEPENDS ../tools/fontpack.py ../src/ui/hanzi.inc ../src/ui/fonts.c VERBATIM)
+add_executable(test_fontstore test_fontstore.c font_layout.h ../src/fontstore.c ../src/dataflash.c
+  ../src/dataflash_policy.c ../src/crc32.c ../src/ui/language.c)
+target_compile_definitions(test_fontstore PRIVATE EXTERNAL_FONTS)
+target_include_directories(test_fontstore PRIVATE ../src ${CMAKE_CURRENT_BINARY_DIR})
+target_compile_options(test_fontstore PRIVATE ${HOST_FLAGS})
+target_link_options(test_fontstore PRIVATE -fsanitize=address,undefined)
+add_test(NAME fontstore COMMAND test_fontstore ${CMAKE_CURRENT_BINARY_DIR}/ui-font.bin)
+
 # Screen previews to PNG in build-host/ui-preview/ (needs zlib; skipped without it)
 find_package(ZLIB)
 if(ZLIB_FOUND)
@@ -697,6 +708,7 @@ add_test(NAME scope_keys COMMAND test_scope_keys)
 # refs_app.c's slots
 add_library(scope_ui_spy OBJECT ../src/scope_ui.c)
 add_executable(test_scope_ui test_scope_ui.c $<TARGET_OBJECTS:scope_ui_spy> ../src/scope_keys.c ../src/scope.c
+  ../src/analysis.c ../src/spectrum.c
   ../src/trigout.c ../src/refs_app.c ../src/scope_hw.c ../src/scope_hw_fh.c ../src/topbase.c ../src/sinc.c ../src/scope_hw_stock.c ../src/cal.c ../src/boardmap.c ../src/timebase.c ../src/vdiv.c
   ../src/oscfmt.c ../src/scpi.c ../src/screenfreq.c ../src/ilv.c
   ../src/ctrfilter.c ../src/frame.c ${UI_SOURCES})
@@ -889,6 +901,13 @@ set_target_properties(test_genuser PROPERTIES C_STANDARD 11)
 add_test(NAME genuser COMMAND test_genuser)
 
 # genwave.c: the generator's library shapes and their maths
+add_executable(test_spectrum test_spectrum.c ../src/spectrum.c ../src/genwave.c)
+target_include_directories(test_spectrum PRIVATE ../src)
+target_compile_options(test_spectrum PRIVATE ${HOST_FLAGS})
+target_link_options(test_spectrum PRIVATE -fsanitize=address,undefined)
+set_target_properties(test_spectrum PROPERTIES C_STANDARD 11)
+add_test(NAME spectrum COMMAND test_spectrum)
+
 add_executable(test_genwave test_genwave.c ../src/genwave.c)
 target_include_directories(test_genwave PRIVATE ../src)
 target_compile_options(test_genwave PRIVATE ${HOST_FLAGS})

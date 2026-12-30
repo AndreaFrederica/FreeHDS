@@ -1,3 +1,6 @@
+#ifdef EXTERNAL_FONTS
+#include "fontstore.h"
+#endif
 #include "gfx.h"
 #include "language.h"
 
@@ -279,10 +282,6 @@ static int hanzi_top(const gfx_font_t *f) {
     return f->ascent / 2 - hanzi.height / 2;
 }
 
-static const uint8_t *hanzi_bits(uint16_t code) {
-    const uint8_t *bits = ui_hanzi(code);
-    return bits ? bits + hanzi.row_bytes : 0;
-}
 #endif
 
 int gfx_text_width(const char *s, const gfx_font_t *f) {
@@ -358,16 +357,57 @@ static void outline_glyph(int x, int y, const gfx_font_t *f, int g, uint8_t colo
     if (right > clip.x1 + 1) right = clip.x1 + 1;
     if (right <= left) return;
     int height = f->height * yn / yd;
+#ifdef EXTERNAL_FONTS
+    // Read only the part needed for this display band. A row takes at
+    // most 15 bytes including the header. Never cross the glyph boundary.
+    unsigned pos = f->outlines[g], limit = f->outlines[g + 1];
+    uint8_t chunk[48];
+    const uint8_t *row = chunk, *end = chunk;
+#else
     const uint8_t *row = f->bits + f->outlines[g];
+#endif
+    uint8_t edges[14];  // up to seven left/right pairs in quarter pixels
+    int next = 0, count = 0;
     uint8_t coverage[GFX_W];
     for (int r = y < clip.y0 ? clip.y0 - y : 0; r < height && y + r <= clip.y1; r++) {
         memset(coverage, 0, (size_t)(right - left));
         for (int k = 0; k < 4; k++) {
             int sample = (8 * r + 2 * k + 1) * f->height / (4 * height);
-            while (sample >= row[0]) row += 2 + row[1];
-            for (int i = 0; i < row[1]; i += 2) {
-                int a = (row[2 + i] * xn + xd / 2) / xd + 4 * (x - left);
-                int b = (row[3 + i] * xn + xd / 2) / xd + 4 * (x - left);
+            // Scan forward even for clipped rows: deltas need the preceding edges.
+            while (sample >= next) {
+#ifdef EXTERNAL_FONTS
+                if (end - row < 15 && pos < limit) {
+                    unsigned left_bytes = (unsigned)(end - row);
+                    memmove(chunk, row, left_bytes);
+                    unsigned n = sizeof chunk - left_bytes;
+                    if (n > limit - pos) n = limit - pos;
+                    fontstore_read(FONT_HANZI_BYTES + pos, chunk + left_bytes, n);
+                    pos += n;
+                    row = chunk;
+                    end = chunk + left_bytes + n;
+                }
+                if (row == end) return;
+#endif
+                unsigned header = *row++;
+                next += (header & 15) + 1;
+                count = (header >> 4 & 7) * 2;
+#ifdef EXTERNAL_FONTS
+                if (end - row < ((header & 0x80) ? count / 2 : count)) return;
+#endif
+                if (header & 0x80) {
+                    for (int i = 0; i < count; i += 2) {
+                        int pair = *row++;
+                        edges[i] += (pair >> 4) - 8;
+                        edges[i + 1] += (pair & 15) - 8;
+                    }
+                } else {
+                    memcpy(edges, row, count);
+                    row += count;
+                }
+            }
+            for (int i = 0; i < count; i += 2) {
+                int a = (edges[i] * xn + xd / 2) / xd + 4 * (x - left);
+                int b = (edges[i + 1] * xn + xd / 2) / xd + 4 * (x - left);
                 if (a < 0) a = 0;
                 if (b > 4 * (right - left)) b = 4 * (right - left);
                 while (a < b) {
@@ -440,7 +480,8 @@ int gfx_text_zoom_xy(int x, int y, const char *s, const gfx_font_t *f, uint8_t c
 #ifndef FLASH_FOR_LOADER
         uint16_t code = hanzi_code(s);
         if (code) {
-            const uint8_t *bits = rows_in ? hanzi_bits(code) : 0;
+            uint8_t rows[22];
+            const uint8_t *bits = rows_in ? ui_hanzi(code, rows) : 0;
             int top = hanzi_top(f);
             if (bits) {
                 if (xn == xd && yn == yd) glyph_1to1(x, y + top, bits, hanzi.width, &hanzi, c);
@@ -484,13 +525,14 @@ int gfx_text_halo(int x, int y, const char *s, const gfx_font_t *f, uint8_t c, u
         int gw = 0, top = 0, advance = gfx_char_width(*s, f);
         const uint8_t *b = 0;
 #ifndef FLASH_FOR_LOADER
+        uint8_t ink[22];
         uint16_t code = hanzi_code(s);
         if (code) {
             own = hanzi;
             gw = hanzi.width;
             top = hanzi_top(f);
             advance = gw + f->spacing;
-            if (rows_in) b = hanzi_bits(code);
+            if (rows_in) b = ui_hanzi(code, ink);
             s += 2;
         } else
 #endif

@@ -229,7 +229,81 @@ with its edge when Auto Setup is cancelled or finds no signal), and it takes at 
 The generator output is not on AUTO: use the generator screen (F4, Play/Pause, Auto), `OUTPut`, Settings >
 Generator, or hold Play/Pause on the scope.
 
+### Signal analysis
+
+Open **F4 > Analyze > Signal analysis**. Use normal sampling with at least 1024 points. The selected channel
+supplies 1024 samples around the trigger, shifted inward at a record edge. F1 takes another snapshot,
+F3 toggles repeated snapshots while running, and F4 or Back exits. Dense plots switch to points to fit the LCD.
+
+- **FFT** starts with a Hann window. F2 cycles Hann, rectangular and Blackman. Left and Right move one bin.
+  Up and Down select among five peaks. Zero dBFS represents 100 counts peak (four divisions). THD uses available
+  harmonics 2 through 9 and is omitted for clipping, rectangular windows and insufficient bin separation.
+  On a stopped record, Play toggles power averaging across complete, non-overlapping 1024-point blocks.
+  Frequency resolution stays at sample rate / 1024. CH1/2 cycles CH1, CH2 and CH1 minus CH2. HOR selects
+  20, 10 or 5 dB per division. Trig cycles off, 4 or 16 captures of smoothing, first a mean, then exponential
+  averaging. Play selects whole-record averaging instead. Measure opens the peak list and THD+N, SINAD and
+  ENOB estimates. Use an unclipped sine close to full scale. Leakage from non-coherent tones raises the residual.
+- **Gain / phase** measures CH2 relative to CH1 at the strongest CH1 tone. Enable both channels.
+  Sum and difference use CH1's scale and both probe factors. XY plots CH1 horizontally and CH2 vertically.
+- **Average** averages column extrema over the first 16 captures, then gives each new capture 1/16 weight.
+  **Envelope** keeps the outer extrema. F2 resets either display.
+- **Mask** learns the first trace. Up or Down learns again. F2 cycles the margin through 2, 4, 8 and 16 counts.
+  **Pulse test** learns the shortest and longest complete positive pulses. F2 learns again. It checks pulse
+  width at 25% of the learned swing with one sample of slack, and requires a peak of at least 75%.
+  Red marks the first failed column. Counts exclude the learning capture. These checks sample successive snapshots
+  with gaps between them. Use a stable trigger and learn again after setup changes.
+- **Bode** uses CH1 as reference and CH2 as response. Enable both, set Auto sweep, and turn on the sine generator
+  at the desired amplitude. F2 chooses the range before starting. **Fixed TB** takes 19 steps from 4 to 91 times
+  the sample rate divided by 1024. **Wide** defaults to 41 logarithmic points from 1 kHz to 10 MHz with
+  automatic timebase selection. **Adaptive** also adjusts both scope input ranges and inserts a geometric
+  midpoint when gain changes by over 3 dB or wrapped phase by over 20 degrees (up to 513 points).
+  CH1/2 switches the reference before a run. HOR selects 10, 20, 50 or 5 points per decade. The selectable
+  range is 10 Hz to 20 MHz. Actual coverage depends on the sampling backend and available timebases.
+  In Wide and Adaptive, before starting, Left/Right change the lower endpoint and Down/Up the upper endpoint
+  in tenths of a decade. Cycle F2 back to the mode to edit endpoints after a run. F1 starts and F3 cancels.
+  CH1 colour shows gain (20 dB per division), CH2 colour phase (90 degrees per division). Up or Down selects
+  cursor A or B, Left and Right move it. Measure displays B minus A. Auto repeats the interval between
+  distinct cursors at 50 points per decade in Wide and Adaptive. Completion, timeout, cancellation and exit release the frequency
+  override and restore temporary timebase and input ranges. Explicit host changes take priority.
+
+- **Record** (SPI0 font build) reads both visible channels over the entire record. The top and base are
+  histogram levels. Overshoot and preshoot use the extrema relative to that swing. Delay uses the rising
+  half-level crossings nearest the trigger, CH2 minus CH1. With periods matching within 2%, delay is folded
+  into half a cycle either side of zero and a lagging CH2 has negative phase. Noise may add crossings.
+
+### Desktop analysis
+
+Run these from the repository root. The desktop panel uses Python with Tk, Matplotlib, Pillow, NumPy and
+PyUSB. It opens with a synthetic 10 kHz pair. Connect USB for panel keys, screen refresh, analysis snapshots,
+protocol tables and capture. The meter tab polls the meter every 250 ms and keeps up to 3600 readings in
+SI units. Select the function on the instrument. The CSV records the host time and meter sequence.
+Open a saved record offline to zoom, pan and export the current view data.
+
+~~~sh
+uv run --with matplotlib --with pillow --with numpy --with pyusb python tools/host/panel.py
+python tools/host/oscm.py capture board.npz
+python tools/host/oscm.py replay board.npz --csv samples.csv --fft spectrum.csv
+python tools/host/oscm.py analysis chart.csv
+~~~
+
+Stop acquisition before capture. The archive stores visible channels as WAV:DATA? bytes plus their scale
+and trigger origin. Replay reports 10–90% edge times, frequency, duty, voltage statistics, excursions beyond
+the fifth and 95th percentiles, and for a pair a sinusoidal fit at CH1 frequency. Delay is modulo one cycle.
+The desktop FFT uses the entire record and a Hann window, with amplitudes in peak volts. Analysis reads the
+open handheld FFT or Bode page. It prints FFT metrics or crossings 3 dB below the largest gain. Use new
+filenames for all exports.
+
 ## Settings and menus
+
+Display > Menu first opens the selected list on CH1/2, HOR or Trig. Press CH1/2 again to switch the channel.
+With the SPI0 font build, press F3 inside a decimal editor for the keypad or on Sensor > Unit for a custom
+label (up to four characters). Arrows move, F1 types, F2 deletes, F3 applies and Back cancels the pad.
+The saved label is shared by the linear scale readout and trend. Stored log rows identify this slot as User.
+Open [theme.html](../tools/host/theme.html) locally to design a palette. Apply the downloaded file with
+`python tools/host/oscm.py theme freehds.txt`. The ten UI colours last until a scheme change or restart.
+In the SPI0 build, add `--slot 1` through `--slot 8` to keep a palette in System > Colors alongside eight
+presets. Install the matching font pack first. Unused slots show the standard palette. All eight slots share
+120 writes in the append-only journal. Repeating an identical save in the same slot uses no additional entry.
 
 System opens **Settings**: Channel 1, Channel 2, Trigger, Timebase, Acquire, Measure, Decode, Display, Reference,
 Generator, Meter, System. F1-F3 jump to Channel 1, Channel 2 and Trigger (from System, F3 is two presses); the others by Up/Down and
@@ -468,6 +542,33 @@ restart Arb plays its library shape.
 
 ## Serial decode
 
+**Decode > Search > Match** selects Any, Error (framing, parity/checksum or a flagged gap), Byte (exact item value),
+I²C NACK or a DMX/RDM packet filter. Set Byte or PID in hex. For UID, enter the first three bytes in UID high
+and the last three in UID low. Either source or destination can match. The RDM filters require a complete
+message with a valid checksum. **Search** rearms Single after each miss and shows the table at a hit, keeping
+that record stopped. Back cancels. Search restores the earlier sweep and skips automatic single-shot saves.
+There are gaps between captures and the search sees only the decoder's retained items.
+
+**DMX/RDM** accepts a receiver output or CH1 minus CH2 at 250 kbaud, 8N2, sampled at 1 MSa/s or faster.
+At exactly 250, 500 or 750 kSa/s the decoder can also follow integral bit strides. At one sample per bit,
+a full universe fits in 8000 samples but the sampling phase matters. In the SPI0 build, table keys F1/F2
+jump to the previous/next DMX start and F3 finds a framing or checksum error.
+Use Decode > Input to choose the input. The RS-485 polarity setting controls inversion. Table view identifies
+the destination, source, transaction number, command class, PID, data and checksum bytes.
+Capture the BREAK and following slots. The decoder checks BREAK and mark-after-break minima, stop bits,
+and RDM sub-start, message length, parameter length and additive checksum for start code CC.
+The DMX table holds 514 items including BREAK and the start code. At 1 MSa/s, allow at least 23,000 samples
+for a full universe. A discovery response without BREAK needs at least seven FE bytes, AA and 16 masked
+bytes. The table shows the decoded UID and checksum. Stop acquisition and run
+`python tools/host/oscm.py packets capture.csv` to save the retained items to a new file on the computer.
+Add --follow while running to log completed decodes until Stop or Ctrl+C. Sequence gaps indicate missed
+snapshots. The scope samples intermittently, so a file can miss traffic even with consecutive sequence numbers.
+
+With the generator off over USB, run `python tools/host/oscm.py fixture dmx --slots 0055aaff`, or choose
+`fixture rdm` (GET DEVICE_INFO) or `fixture discovery`. The RDM fixtures accept --bad-checksum. Each replaces
+the USER arbitrary waveform and selects ARB, leaving output off. Select amplitude and offset before enabling
+output. These are single-ended 250 kbaud logic patterns for loopback. The 1024-point table holds up to 88 DMX slots.
+
 Not in stock. System > Decode chooses the protocol (Off, UART, I2C, SPI, RS-232, RS-485, LIN, CAN, Modbus, 1-Wire, MDIO, IR, WS2812), its source channel (UART or RS-232
 data, I2C SDA or SPI clock; the other line on the other channel) and the UART baud (Auto or 1200-921600), the same settings as the
 `DEC:*` commands (OpenOSC's names; `DEC:DATA?` gives the last decode as CSV). While a protocol is on, the scope screen decodes the record every 500 ms (each read stops the
@@ -560,7 +661,7 @@ With FreeHDS's own design, one channel, running (a Single takes twice the rate f
 | 10 ms | 205 kS/s | 160 ms | 51 k | 630 | 98 |
 | 20 ms, 50 ms | 102, 41 kS/s | 0.32, 0.8 s | 25 k, 10 k | 313, 125 | 49, 20 |
 
-The decode table holds 200 frames: of a busy line those from 8 divisions before the record's middle on.
+Outside DMX the decode table holds 200 frames: of a busy line those from 8 divisions before the record's middle on.
 
 The HDS25S's front end (CH1, 50-ohm source, 500 mV/div) was measured with the generator on the loopback (2026-11-30): -3 dB at about
 32 MHz, flat within 0.5 dB to 10 MHz, and a 10-90 % rise of 11.5 ns (0.35 / tr = 30 MHz). Both include the generator, so
@@ -579,9 +680,26 @@ with FreeHDS's design too few bits fit the record; set the baud.
 
 ## Meter
 
+**Settings > Meter > Sensor** adds a secondary reading. PT100 and PT1000 use resistance in ohms and IEC 60751.
+K, J, T, E and N thermocouples use DC mV. Set the connector temperature manually in Celsius (0 to 50, default 25).
+Choose Celsius, Fahrenheit or kelvin for display. **Scale** computes gain times voltage in volts plus offset
+in DC V or DC mV. Settings are saved across power cycles. The main digits and high-voltage warning still use
+the electrical reading. The trend view shows converted Min/Avg/Max and a converted trace. The large view keeps
+electrical statistics. Changing sensor settings starts a new trend. Voltage conversions also appear on the scope
+overlay. REL and current clamp suppress the auxiliary reading. Higher priority messages can take its place.
+
+Select **Limit alarm > Unit > Sensor** to compare against values in the current sensor unit. Recheck the limits
+after changing units. Meter logs use the live converted value and a unit code on each applicable row, including
+while the display is held or relative. Clamp conversion takes priority. Invalid conversions are logged as overload.
+
+In DC A or DC mA the state row reports signed charge in mAh or Ah. Integration uses adjacent valid readings
+and elapsed time. Holds, discarded range transitions, overload and gaps over two seconds break the interval.
+Back resets statistics and charge. Auto hold suspends integration.
+
 On the scope screen, press **Measure → Meter** and select **Value** or **Trend graph** to monitor the voltage inputs
 while acquiring waveforms. **OFF** stops background readings. The generator can continue to output in all three settings.
-Choose DC V, AC V, DC mV or AC mV on the meter screen. Other functions fall back to DC V in the overlay.
+System > Meter also provides DC V, AC V, DC mV, AC mV, auto and manual voltage range, HOLD, REL and
+statistics reset. The trend adds MIN/MAX. Red indicates a voltage warning or active limit alarm. Other functions fall back to DC V in the overlay.
 Returning to the meter restores its foreground function, including a previously selected current function.
 
 The green trace has its own vertical scale and time axis. **Measure → Trend span** sets the shared window to 10 s,
@@ -599,7 +717,7 @@ The screen shows: a status bar with the function (`DC V`, `RES`, `CONT`, `DIODE`
 `REC` while a log runs, the meter chip's link only when it is not up (`STARTING`, `STALLED`, `NO LINK` after 2 s without a
 frame; nothing while readings arrive, owner), the `B` (BLE host lately) and `U` (USB) pills and the battery; a state row with `HOLD` or `AUTO HOLD` and
 `REL` with its reference, next to the reading whose meaning they change (with [the live reading](#live-beside-hold) and the [alarm's limits](#limit-alarm) where they fit), and in AC V and AC mV at its right, with
-Settings > Meter > dBm on, the reading as power into 50 Ω or 600 Ω to 0.1 dB, about the meter's AC accuracy (`13.0dBm`
+Settings > Meter > dB on, the reading in dBV or power into 4, 8, 50, 75 or 600 Ω to 0.1 dB, about the meter's AC accuracy (`13.0dBm`
 for 1 V into 50 Ω, the usual reference, `2.2dBm 600Ω` into 600 Ω; not while relative, as OpenOSC); the reading (`OL` over range) in large
 seven-segment digits across the width, at one height for every function (the widest reading's, right-aligned as on an
 LCD; a 5-digit reading's leading 1 is a narrow half digit, as on a 19999-count meter, and the few readings too wide for
@@ -723,8 +841,8 @@ Back and a range chosen by hand (a key, `:DMM:RANGE`) restart the statistics, an
 | System | Settings (Meter, System); Back or System closes it |
 | Power, held 1 s | Off |
 
-There is no temperature mode: the thermocouple mode read about 10 °C off, because the MCU's own sensor cannot serve as
-the cold junction (removed 2026-12-01, owner).
+Thermocouple compensation uses the manually entered connector temperature. The old die-temperature approximation
+could read about 10 °C off.
 
 Commands for the meter are in [scpi.md](scpi.md#meter).
 

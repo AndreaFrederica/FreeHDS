@@ -91,6 +91,14 @@ int main(void) {
     CHECK(gen_select_shape(GEN_TRI) && gen_freq() == 1000 && r48(0x80) == dds(1000), "the triangle at its 1 kHz again");
     gen_output(false);
 
+    CHECK(!gen_sweep_frequency(1200), "sweep needs active sine");
+    CHECK(gen_shape(GEN_SINE) && gen_sweep_frequency(1200), "temporary frequency");
+    CHECK(gen_freq() == 1000 && gen_out_freq() == 1200 && r48(0x80) == dds(1200), "sweep step");
+    CHECK(gen_sweep_frequency(0) && r48(0x80) == dds(1000), "restored");
+    CHECK(gen_sweep_frequency(1400) && gen_set_freq(1500) && !gen_sweeping(), "host takes over");
+    CHECK(gen_sweep_frequency(0) && r48(0x80) == dds(1500), "keep host setting");
+    gen_output(false);
+
     // A model without the generator (no S): the output never goes on
     memcpy(rec_image + 0x3C, "HDS242_1", 9);
     gen_init();

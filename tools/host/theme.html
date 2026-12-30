@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FreeHDS 配色</title>
+<style>
+* { box-sizing:border-box }
+body { margin:5vh auto; padding:0 4vw; max-width:1040px; background:#f3f4f6; color:#142433; font:16px system-ui,sans-serif }
+header,footer,label,nav,section { display:flex; align-items:center; gap:12px; justify-content:space-between }
+h1 { font-size:26px; letter-spacing:-.6px }
+main { display:grid; grid-template-columns:1.4fr 1fr; gap:32px; align-items:center; margin:24px 0 }
+fieldset { display:grid; grid-template-columns:1fr 1fr; border:none; gap:14px; padding:0; margin:0 }
+label { border-bottom:1px solid #d6dce2; padding:8px 0; font-size:15px }
+input { cursor:pointer; width:48px; height:32px; border:none; background:none; padding:0 }
+article { background:var(--bg); color:var(--text); padding:5%; border-radius:10px; font:16px/1.8 ui-monospace,monospace; box-shadow:0 12px 24px #202b391a }
+section { color:var(--accent); margin-bottom:12px }
+nav { padding:5px 12px; background:var(--panel) }
+nav.active { background:var(--selection) }
+small { color:var(--muted); font-size:14px }
+footer { margin-top:14px; flex-wrap:wrap }
+button,select { border:1px solid #a7b4c0; padding:9px 14px; border-radius:6px; font:inherit; background:white; cursor:pointer }
+button { background:#1555ab; color:#fff; border:none }
+code { overflow-wrap:anywhere; font-size:14px }
+@media(max-width:740px) { main { grid-template-columns:1fr } }
+</style>
+<header><h1>FreeHDS 配色</h1><select id="preset" aria-label="预设"></select></header>
+<main>
+<article>
+<section><strong>HDS272S</strong><span style="color:var(--green)">RUN</span><small>250 MSa/s</small></section>
+<nav class="active"><b>Trigger</b><span>Edge</span></nav>
+<nav><span>Source</span><span style="color:#ffe600">CH1</span></nav>
+<nav><span>Level</span><span style="color:var(--accent)">1.250 V</span></nav>
+<nav><span>Coupling</span><small>DC</small></nav>
+<nav><span>Alarm</span><span style="color:var(--red)">HIGH</span></nav>
+<footer><span style="color:var(--violet)">MATH</span><span style="color:var(--pink)">ΔT 20 µs</span></footer>
+</article>
+<fieldset id="controls" aria-label="界面颜色"></fieldset>
+</main>
+<footer><code>python tools/host/oscm.py theme freehds.txt</code><button id="save">保存配色</button></footer>
+<p>下载后在仓库根目录运行上面的命令，文件路径按实际位置填写。外置字库版可加 --slot 1 到 --slot 8 保存配色，八个位置共用 120 次写入。</p>
+<script>
+const presets = {
+  '标准': [0x0884,0x1927,0x228f,0xe75e,0x8cd6,0xfc87,0x4ef0,0xea28,0xa45f,0xf396],
+  '高对比度': [0,0x18c3,0x11,0xffff,0xd6ba,0xfd20,0x7e0,0xf800,0xc81f,0xf81f],
+  '琥珀': [0x0800,0x2080,0x6300,0xffb2,0xd568,0xff00,0xbfe0,0xfa40,0xfdbf,0xfd7e],
+  '冰蓝': [0x0064,0x0128,0x02b0,0xe7ff,0x9639,0x3fff,0x57f8,0xfa69,0xb4ff,0xfa1f],
+  '绿磷': [0,0x0101,0x0244,0xa7f4,0x6570,0x67ee,0x07e0,0xfa40,0x8dff,0xfad5],
+  '霓虹': [0x1005,0x284a,0x5111,0xf7df,0xab7c,0x1fff,0x67ee,0xf9e8,0xbc9f,0xfab9]
+};
+const labels = {bg:'背景',panel:'面板',selection:'选中行',text:'正文',muted:'次要文字',accent:'强调',green:'正常',red:'警告',violet:'数学',pink:'游标'};
+const preset = document.querySelector('#preset');
+const controls = document.querySelector('#controls');
+const inputs = Object.entries(labels).map(([key, name]) => {
+  const label = document.createElement('label');
+  const input = document.createElement('input');
+  input.type = 'color';
+  input.oninput = () => document.documentElement.style.setProperty('--' + key, rgb(pack(input.value)));
+  label.append(name, input);
+  controls.append(label);
+  return input;
+});
+function pack(hex) {
+  const v = parseInt(hex.slice(1),16);
+  return ((v >> 8) & 0xf800) | ((v >> 5) & 0x7e0) | ((v >> 3) & 31);
+}
+function rgb(v) {
+  const channels = [(v >> 11)/31, ((v >> 5) & 63)/63, (v & 31)/31];
+  return '#' + channels.map(x => Math.round(x*255).toString(16).padStart(2,'0')).join('');
+}
+for (const key of Object.keys(presets)) preset.add(new Option(key));
+preset.onchange = () => inputs.forEach((input,i) => {
+  input.value = rgb(presets[preset.value][i]);
+  input.oninput();
+});
+preset.onchange();
+document.querySelector('#save').onclick = () => {
+  const link = document.createElement('a');
+  link.href = 'data:text/plain;charset=utf-8,' + encodeURIComponent(inputs.map(i => pack(i.value)).join(','));
+  link.download = 'freehds.txt';
+  link.click();
+};
+</script>
+</html>

@@ -184,7 +184,9 @@ static bool write_row(const struct mlog_sample *s) {
     memcpy(&vb, &v, 4);
     uint8_t r[ROW_LEN];
     wr32(r, vb);
-    wr32(r + 4, tenths | (uint32_t)(s->func < METER_FUNC_COUNT || s->func >= METER_LOG_CLAMP_DC ? s->func : METER_FUNC_COUNT) << 27);
+    bool sensor = s->func >= METER_LOG_TEMP && s->func < METER_LOG_SCALE + SENSOR_UNITS;
+    bool valid = s->func < METER_FUNC_COUNT || sensor || s->func == METER_LOG_CLAMP_DC || s->func == METER_LOG_CLAMP_AC;
+    wr32(r + 4, tenths | (uint32_t)(valid ? s->func : METER_FUNC_COUNT) << 27);
     wr32(r + 8, row_check(g->session, r));
     uint32_t a = row_addr(idx, i % MLOG_ROWS_PER_SECTOR);
     if (!df_program(a, r, 8) || !df_program(a + 8U, r + 8, 4)) return false;  // the check last

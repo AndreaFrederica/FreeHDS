@@ -65,6 +65,30 @@ lists the top symbols and the size per object file (`--diff` between two maps); 
 the deepest direct call chain (2,636 B on 2026-12-20, Span Record's histogram; 376 B more if every IRQ nests: the
 reservation is 4 KB since then, and the stack has all RAM above the statics, about 20 KB).
 
+### Optional SPI0 fonts
+
+Configure a separate build directory with `-DEXTERNAL_FONTS=ON` and build target `app`. Keep its
+`app.bin` and `ui-font.bin` together. The default build embeds both fonts. After installing the external
+build on the scope, use USB from the repository root with the matching pack, for example
+
+```sh
+python tools/host/oscm.py font-install build/external/ui-font.bin
+```
+
+The firmware verifies length and CRC32 at installation and boot. Repeating the command skips an already
+valid pack. If installation is interrupted, run the command again. While the pack is unavailable the UI
+uses English and scales the internal meter font. The selected language takes effect when verification succeeds.
+
+The last 16 KiB of the SPI0 data flash hold an ownership marker at 0x7FC000 and three sectors starting
+at 0x7FD000. The installer checks the region before first use, writes only the payload sectors after claiming
+it, and commits the 12-byte FNT1 header after readback. The previous pack is replaced in place. The app keeps
+Unicode codes, digit widths and offsets internally. Hanzi share the existing 22-byte output buffer and
+meter outlines use a 48-byte stack window. Frame drawing waits for an active NOR erase to finish.
+
+The SPI0 build keeps eight user palettes in an append-only journal at 0x7FC100–0x7FCFFF. Each distinct
+save appends a 32-byte entry (13 RGB565 words, slot number, CRC32). A torn or corrupt entry costs one
+of the 120 writes. A full journal refuses new saves. Font installation preserves the marker and journal.
+
 Our code builds with `-Wall -Wextra -Werror`. `tools/build_hashes.sh` does a clean build and prints the SHA-256 of
 each image: run it on a `git archive HEAD` copy and on the working tree after a refactor, and the hashes must match.
 

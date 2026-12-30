@@ -1,387 +1,428 @@
-    {"20mA value", "20mA 值"},
-    {"4-20mA loop", "4-20mA 回路"},
-    {"ALARM", "报警"},
-    {"ALARM HI", "上限报警"},
-    {"ALARM LO", "下限报警"},
-    {"AUTO", "自动"},
-    {"AUTO HOLD", "自动保持"},
-    {"AUTO or Back cancels", "按 AUTO 或返回键取消"},
-    {"About", "关于"},
-    {"Acquire", "采集"},
-    {"Address", "地址"},
-    {"Adjust", "调整"},
-    {"Alarm", "报警"},
-    {"Alarm paused in this function", "当前功能暂停报警"},
-    {"All", "全部"},
-    {"All settings go back to their", "所有设置将恢复为出厂值"},
-    {"Amp", "幅度"},
-    {"Amplitude", "幅度"},
-    {"Analyze", "分析"},
-    {"Any", "任意"},
-    {"Apply", "应用"},
-    {"Arb", "任意波"},
-    {"Auto", "自动"},
-    {"Auto Setup", "自动设置"},
-    {"Auto Setup canceled", "已取消自动设置"},
-    {"Auto Setup: no signal", "自动设置未检测到信号"},
-    {"Auto hold", "自动保持"},
-    {"Auto hold: holds steady values", "自动保持稳定读数"},
-    {"Auto hold: no steady reading", "暂无稳定读数"},
-    {"Auto off", "自动关机"},
-    {"Auto range", "自动量程"},
-    {"Average", "平均"},
-    {"Averages", "平均次数"},
-    {"BNC cable (a 50 ohm feed-", "接至 CH1，可在线上使用"},
-    {"BW limit", "带宽限制"},
-    {"Back", "返回"},
-    {"Back cancels", "按返回键取消"},
-    {"Base", "进制"},
-    {"Baud", "波特率"},
-    {"Big digits", "大字显示"},
-    {"Bit rate", "位速率"},
-    {"Blue", "蓝色"},
-    {"Both", "双通道"},
-    {"Brightness", "亮度"},
-    {"Burst", "突发"},
-    {"Busy, try again", "忙，请重试"},
-    {"Byte", "字节"},
-    {"CAP", "电容"},
-    {"CH2 is off", "通道2已关闭"},
-    {"CH2 off", "通道2关"},
-    {"CLAMP AC", "交流钳"},
-    {"CLAMP DC", "直流钳"},
-    {"CONT", "通断"},
-    {"CURRENT", "电流"},
-    {"Cancel", "取消"},
-    {"Canceled", "已取消"},
-    {"Cannot start", "无法启动"},
-    {"Center", "居中"},
-    {"Channel 1", "通道 1"},
-    {"Channel 2", "通道 2"},
-    {"Char", "字符"},
-    {"Clamp", "电流钳"},
-    {"Clear", "清除"},
-    {"Clear display", "清屏"},
-    {"Close", "关闭"},
-    {"Colors", "配色"},
-    {"Comp", "补偿"},
-    {"Compare", "比较"},
-    {"Connect Gen Out to CH1 with a", "请用 BNC 线将信号源输出"},
-    {"Count", "计数"},
-    {"Counter", "频率计"},
-    {"Coupling", "耦合"},
-    {"Cur", "光标"},
-    {"Current clamp", "电流钳"},
-    {"Cursor", "光标"},
-    {"Cursors", "光标"},
-    {"DIODE", "二极管"},
-    {"Data", "数据"},
-    {"Debug line", "调试信息"},
-    {"Decode", "解码"},
-    {"Defaults", "默认设置"},
-    {"Defaults restored", "已恢复默认设置"},
-    {"Dialog", "对话框"},
-    {"Digits", "数位"},
-    {"Dim after", "调暗延时"},
-    {"Diode beep", "二极管蜂鸣"},
-    {"Discard", "放弃"},
-    {"Disconnect both inputs. No cable", "断开两个输入端。"},
-    {"Display", "显示"},
-    {"Display cleared", "已清屏"},
-    {"Duty", "占空比"},
-    {"Edge", "边沿"},
-    {"Edit", "编辑"},
-    {"Either", "任一"},
-    {"Enter", "进入"},
-    {"Equal", "等于"},
-    {"Event", "事件"},
-    {"Exit", "退出"},
-    {"ExpFall", "指数下降"},
-    {"ExpRise", "指数上升"},
-    {"FPGA image", "FPGA 镜像"},
-    {"FPGA image failed", "FPGA 镜像操作失败"},
-    {"Factor", "系数"},
-    {"Fall", "下降"},
-    {"Fall time", "下降时间"},
-    {"Falling", "下降沿"},
-    {"Fine", "微调"},
-    {"Fixed", "固定"},
-    {"Follow", "跟随"},
-    {"Follow system", "跟随系统"},
-    {"Force trigger", "强制触发"},
-    {"Force: Run first", "请先运行再强制触发"},
-    {"Forced", "已强制触发"},
-    {"Format", "格式"},
-    {"Framing error", "帧错误"},
-    {"Freq", "频率"},
-    {"Frequency", "频率"},
-    {"From start", "距起点"},
-    {"GEN", "信号源"},
-    {"GPL-3.0, no warranty", "GPL-3.0，无担保"},
-    {"Gauss", "高斯"},
-    {"Gen", "信号源"},
-    {"Gen Out", "信号源输出"},
-    {"Gen cycle", "信号源周期"},
-    {"Generator", "信号源"},
-    {"Greater", "大于"},
-    {"Green", "绿色"},
-    {"Grid", "网格"},
-    {"HOLD", "保持"},
-    {"Hex", "十六进制"},
-    {"Hi-res", "高分辨率"},
-    {"High", "高"},
-    {"High ", "高 "},
-    {"High contrast", "高对比度"},
-    {"High limit", "上限"},
-    {"High-Z", "高阻"},
-    {"Holdoff", "释抑"},
-    {"Home view", "视图复位"},
-    {"I2C needs CH2 on", "I2C 需要开启通道2"},
-    {"Idle", "空闲"},
-    {"Image", "镜像"},
-    {"Image trim", "镜像校准"},
-    {"Infinite", "无限"},
-    {"Input", "输入"},
-    {"Input span", "输入范围"},
-    {"Inside", "内部"},
-    {"Install", "安装"},
-    {"Install FreeHDS's image?", "安装 FreeHDS 镜像吗？"},
-    {"Interpolation", "插值"},
-    {"Inverted", "反相"},
-    {"It takes a minute or two. Leave", "操作需要一到两分钟。"},
-    {"Key beep", "按键音"},
-    {"Keys only", "仅按键"},
-    {"LF reject", "低频抑制"},
-    {"LIVE", "实时"},
-    {"Label lang.", "读数语言"},
-    {"Language", "语言"},
-    {"Later", "稍后"},
-    {"Leave the scope on", "请保持开机"},
-    {"Left", "左"},
-    {"Less", "小于"},
-    {"Level", "电平"},
-    {"Level 2", "电平 2"},
-    {"Level of", "电平来源"},
-    {"Limit alarm", "越限报警"},
-    {"Linear", "线性"},
-    {"Load", "负载"},
-    {"Load now", "立即加载"},
-    {"Log", "记录"},
-    {"Log interval", "记录间隔"},
-    {"Log wave", "对数波"},
-    {"Lorentz", "洛伦兹"},
-    {"Low", "低"},
-    {"Low ", "低 "},
-    {"Low limit", "下限"},
-    {"Low value", "低端值"},
-    {"Lower", "下限"},
-    {"MAN", "手动"},
-    {"MANUAL", "手动"},
-    {"Max", "最大"},
-    {"Maximum", "最大值"},
-    {"Mean", "平均值"},
-    {"Measure", "测量"},
-    {"Menu", "菜单"},
-    {"Meter", "万用表"},
-    {"Min", "最小"},
-    {"Minimum", "最小值"},
-    {"Mode", "模式"},
-    {"NO LINK", "未连接"},
-    {"Negative", "负"},
-    {"Never", "从不"},
-    {"Next", "下一项"},
-    {"Next range", "下一量程"},
-    {"No ACK", "无应答"},
-    {"No baud", "无波特率"},
-    {"No data flash", "无数据闪存"},
-    {"No date or time set", "日期和时间未设置"},
-    {"No generator", "无信号源"},
-    {"No parity", "无校验"},
-    {"Noise reject", "噪声抑制"},
-    {"Normal", "正常"},
-    {"Not equal", "不等于"},
-    {"Nth edge", "第 N 边沿"},
-    {"OFF", "关"},
-    {"OK", "确定"},
-    {"ON", "开"},
-    {"Offset", "偏移"},
-    {"One", "单个"},
-    {"Open", "打开"},
-    {"Open circuit ", "开路 "},
-    {"Orange", "橙色"},
-    {"Output", "输出"},
-    {"Output off", "输出关闭"},
-    {"Outside", "外部"},
-    {"Parity error", "奇偶校验错"},
-    {"Peak", "峰值"},
-    {"Peak-peak", "峰峰值"},
-    {"Period", "周期"},
-    {"Period ", "周期 "},
-    {"Persistence", "余辉"},
-    {"Pink", "粉色"},
-    {"Polarity", "极性"},
-    {"Position", "位置"},
-    {"Position at Run", "运行时应用位置"},
-    {"Positive", "正"},
-    {"Preset", "预设"},
-    {"Previous", "上一项"},
-    {"Probe", "探头"},
-    {"Protocol", "协议"},
-    {"Pulse", "脉冲"},
-    {"Put stock's image back?", "恢复原厂镜像吗？"},
-    {"Quit", "退出"},
-    {"REC", "记录"},
-    {"REL", "相对"},
-    {"RES", "电阻"},
-    {"RMS", "有效值"},
-    {"RUN", "运行"},
-    {"Ramp", "斜波"},
-    {"Range change failed", "切换量程失败"},
-    {"Read", "读"},
-    {"Read/Write", "读写"},
-    {"Readouts", "读数"},
-    {"Receiver", "接收器"},
-    {"Record", "记录"},
-    {"Red", "红色"},
-    {"Reference", "参考波形"},
-    {"Relative: no reading", "相对测量无读数"},
-    {"Reset", "重置"},
-    {"Reset to 0-100%", "重置百分比"},
-    {"Reset trims", "重置校准"},
-    {"Reset trims?", "重置校准值吗？"},
-    {"Resolution", "分辨率"},
-    {"Restart", "重复起始"},
-    {"Restore", "恢复"},
-    {"Restore defaults", "恢复默认"},
-    {"Restore defaults?", "恢复默认设置吗？"},
-    {"Right", "右"},
-    {"Rise", "上升"},
-    {"Rise time", "上升时间"},
-    {"Rising", "上升沿"},
-    {"Roll", "滚动"},
-    {"Run", "执行"},
-    {"Runt", "欠幅脉冲"},
-    {"STALLED", "停滞"},
-    {"STARTING", "启动中"},
-    {"STOP", "停止"},
-    {"Sample", "采样"},
-    {"Sample rate", "采样率"},
-    {"Save", "保存"},
-    {"Save canceled", "已取消保存"},
-    {"Save failed", "保存失败"},
-    {"Save on Single", "单次保存"},
-    {"Scale", "档位"},
-    {"Scale CH1", "通道1档位"},
-    {"Scale CH2", "通道2档位"},
-    {"Scaled", "换算"},
-    {"Scope", "示波器"},
-    {"Scope, meter, generator", "示波器、万用表、信号源"},
-    {"Screen", "屏幕"},
-    {"Segments", "分段数"},
-    {"Self calibration", "自校准"},
-    {"Self calibration 1/2", "自校准 1/2"},
-    {"Self calibration 2/2", "自校准 2/2"},
-    {"Self calibration canceled", "已取消自校准"},
-    {"Self calibration done", "自校准完成"},
-    {"Self calibration failed", "自校准失败"},
-    {"Self calibration stopped", "自校准已停止"},
-    {"Settings", "设置"},
-    {"Settings and trims as before", "保留原设置及校准值"},
-    {"Shape", "波形"},
-    {"Show", "显示"},
-    {"Sign", "正负"},
-    {"Signal", "信号"},
-    {"Sine", "正弦波"},
-    {"Single", "单次"},
-    {"Skip", "跳过"},
-    {"Slope", "斜率"},
-    {"Slot", "存储位"},
-    {"Source", "信源"},
-    {"Span", "范围"},
-    {"Square", "方波"},
-    {"Square root", "平方根"},
-    {"StairDn", "下降阶梯"},
-    {"StairUD", "升降阶梯"},
-    {"StairUp", "上升阶梯"},
-    {"Standard", "标准"},
-    {"Start", "起始"},
-    {"Stays", "保持"},
-    {"Step 1", "第一步"},
-    {"Step 2", "第二步"},
-    {"Steps", "步进"},
-    {"Stock", "原厂"},
-    {"Stock's image is kept, and runs", "设备将保留原厂镜像，"},
-    {"Stop", "停止"},
-    {"Stored image: none. Send one", "未存储镜像。请先从电脑"},
-    {"Strip", "条带"},
-    {"Sweep", "扫描"},
-    {"Switch", "切换"},
-    {"Switch the scope off and on", "请关闭示波器并重新开机"},
-    {"Symmetry", "对称性"},
-    {"System", "系统"},
-    {"TRIG", "触发"},
-    {"Table", "表格"},
-    {"The scope starts over to load", "示波器将重新启动"},
-    {"The zero and image trims go", "零点和镜像校准值将归零"},
-    {"Then it stays until you install", "此后将一直使用原厂镜像，"},
-    {"Thin trace", "细线"},
-    {"Time", "时间"},
-    {"Time ", "时间 "},
-    {"Timebase", "时基"},
-    {"Timebase at Run", "运行时应用时基"},
-    {"Timeout", "超时"},
-    {"Too fast", "过快"},
-    {"Transfer", "转换方式"},
-    {"Trend graph", "趋势图"},
-    {"Trend span", "趋势时长"},
-    {"Triangle", "三角波"},
-    {"Trig point", "触发点"},
-    {"Trigger", "触发"},
-    {"Trigger 50%", "触发 50%"},
-    {"Trigger out", "触发输出"},
-    {"Trim results", "校准结果"},
-    {"Trims", "校准值"},
-    {"Trims reset to zero", "校准值已清零"},
-    {"Type", "类型"},
-    {"Unit", "单位"},
-    {"Upper", "上限"},
-    {"User", "用户"},
-    {"Value", "数值"},
-    {"View", "视图"},
-    {"Violet", "紫色"},
-    {"Voltage warning", "电压警告"},
-    {"WAIT", "等待"},
-    {"Waiting for capture: Stop again to end", "等待采集，再按停止结束"},
-    {"Waiting for trigger: Stop again to end", "等待触发，再按停止结束"},
-    {"Wake on", "唤醒方式"},
-    {"Warn at AC", "交流阈值"},
-    {"Warn at DC", "直流阈值"},
-    {"Warning color", "警告颜色"},
-    {"Wave", "波形"},
-    {"When", "条件"},
-    {"White", "白色"},
-    {"Width", "宽度"},
-    {"Window", "窗口"},
-    {"Write", "写"},
-    {"Writing the FPGA image", "正在写入 FPGA 镜像"},
-    {"Yellow", "黄色"},
-    {"Zero", "零点"},
-    {"Zero offset", "零点偏移"},
-    {"again or send a newer image.", "直到重新安装或发送新镜像。"},
-    {"back to zero (stock's values).", "并恢复原厂值。"},
-    {"factory values; the generator", "信号发生器的输出"},
-    {"fixed: calibration", "校准锁定"},
-    {"from Gen Out (its off level is", "请勿连接信号源输出，"},
-    {"from a computer first", "发送镜像文件"},
-    {"if the new one can't. The first", "新镜像无法运行时自动回退。"},
-    {"it.", "以加载镜像。"},
-    {"no frames", "无数据帧"},
-    {"no readings yet", "暂无读数"},
-    {"not 0 V). Best: a 50 ohm", "其关闭电平并非零伏。建议"},
-    {"output turns off.", "将关闭。"},
-    {"probe tip on its ground clip.", "各探头尖端接自身地夹。"},
-    {"terminator on each BNC, or each", "各 BNC 接 50 欧终端，或将"},
-    {"the scope on until it is done.", "完成前请保持开机。"},
-    {"through on the cable is fine).", "50 欧贯通式终端。"},
-    {"time, putting it back is tested.", "首次安装会测试恢复功能。"},
-    {"to load it.", "以加载镜像。"},
+LABEL("20mA value", "20mA 值")
+LABEL("4-20mA loop", "4-20mA 回路")
+LABEL("ALARM", "报警")
+LABEL("ALARM HI", "上限报警")
+LABEL("ALARM LO", "下限报警")
+LABEL("AUTO", "自动")
+LABEL("AUTO HOLD", "自动保持")
+LABEL("AUTO or Back cancels", "按 AUTO 或返回键取消")
+LABEL("About", "关于")
+LABEL("Acquire", "采集")
+LABEL("Address", "地址")
+LABEL("Adjust", "调整")
+LABEL("Alarm", "报警")
+LABEL("Alarm paused in this function", "当前功能暂停报警")
+LABEL("All", "全部")
+LABEL("All settings go back to their", "所有设置将恢复为出厂值")
+LABEL("Amp", "幅度")
+LABEL("Amplitude", "幅度")
+LABEL("Analyze", "分析")
+LABEL("Any", "任意")
+LABEL("Apply", "应用")
+LABEL("Arb", "任意波")
+LABEL("Auto", "自动")
+LABEL("Auto Setup", "自动设置")
+LABEL("Auto Setup canceled", "已取消自动设置")
+LABEL("Auto Setup: no signal", "自动设置未检测到信号")
+LABEL("Auto hold", "自动保持")
+LABEL("Auto hold: holds steady values", "自动保持稳定读数")
+LABEL("Auto hold: no steady reading", "暂无稳定读数")
+LABEL("Auto off", "自动关机")
+LABEL("Auto range", "自动量程")
+LABEL("Auto, CH1+2, sine ON. F1 start", "自动触发，双通道，正弦输出，F1 开始")
+LABEL("Average", "平均")
+LABEL("Averages", "平均次数")
+LABEL("BNC cable (a 50 ohm feed-", "接至 CH1，可在线上使用")
+LABEL("BW limit", "带宽限制")
+LABEL("Back", "返回")
+LABEL("Back cancels", "按返回键取消")
+LABEL("Base", "进制")
+LABEL("Baud", "波特率")
+LABEL("Big digits", "大字显示")
+LABEL("Bit rate", "位速率")
+LABEL("Blue", "蓝色")
+LABEL("Bode", "扫频")
+LABEL("Both", "双通道")
+LABEL("Brightness", "亮度")
+LABEL("Burst", "突发")
+LABEL("Busy, try again", "忙，请重试")
+LABEL("Byte", "字节")
+LABEL("CAP", "电容")
+LABEL("CH2 is off", "通道2已关闭")
+LABEL("CH2 off", "通道2关")
+LABEL("CLAMP AC", "交流钳")
+LABEL("CLAMP DC", "直流钳")
+LABEL("CONT", "通断")
+LABEL("CURRENT", "电流")
+LABEL("Cancel", "取消")
+LABEL("Canceled", "已取消")
+LABEL("Cannot start", "无法启动")
+LABEL("Capture", "采集")
+LABEL("Capture busy", "采集中")
+LABEL("Center", "居中")
+LABEL("Changed - Up to learn", "设置已变更，按上键学习")
+LABEL("Channel 1", "通道 1")
+LABEL("Channel 2", "通道 2")
+LABEL("Char", "字符")
+LABEL("Check decode settings", "检查解码设置")
+LABEL("Check levels and timebase", "检查信号幅度与时基")
+LABEL("Check sine output", "检查正弦波输出")
+LABEL("Clamp", "电流钳")
+LABEL("Clear", "清除")
+LABEL("Clear display", "清屏")
+LABEL("Close", "关闭")
+LABEL("Cold junction", "冷端")
+LABEL("Colors", "配色")
+LABEL("Comp", "补偿")
+LABEL("Compare", "比较")
+LABEL("Connect Gen Out to CH1 with a", "请用 BNC 线将信号源输出")
+LABEL("Count", "计数")
+LABEL("Counter", "频率计")
+LABEL("Coupling", "耦合")
+LABEL("Cur", "光标")
+LABEL("Current clamp", "电流钳")
+LABEL("Cursor", "光标")
+LABEL("Cursors", "光标")
+LABEL("DIODE", "二极管")
+LABEL("Data", "数据")
+LABEL("Debug line", "调试信息")
+LABEL("Decode", "解码")
+LABEL("Defaults", "默认设置")
+LABEL("Defaults restored", "已恢复默认设置")
+LABEL("Dialog", "对话框")
+LABEL("Digits", "数位")
+LABEL("Dim after", "调暗延时")
+LABEL("Diode beep", "二极管蜂鸣")
+LABEL("Discard", "放弃")
+LABEL("Disconnect both inputs. No cable", "断开两个输入端。")
+LABEL("Display", "显示")
+LABEL("Display cleared", "已清屏")
+LABEL("Duty", "占空比")
+LABEL("Edge", "边沿")
+LABEL("Edit", "编辑")
+LABEL("Either", "任一")
+LABEL("Enable input channels", "请开启输入通道")
+LABEL("Enter", "进入")
+LABEL("Envelope", "包络")
+LABEL("Equal", "等于")
+LABEL("Error", "错误")
+LABEL("Event", "事件")
+LABEL("Exit", "退出")
+LABEL("ExpFall", "指数下降")
+LABEL("ExpRise", "指数上升")
+LABEL("FPGA image", "FPGA 镜像")
+LABEL("FPGA image failed", "FPGA 镜像操作失败")
+LABEL("Factor", "系数")
+LABEL("Fall", "下降")
+LABEL("Fall time", "下降时间")
+LABEL("Falling", "下降沿")
+LABEL("Fine", "微调")
+LABEL("Fixed", "固定")
+LABEL("Follow", "跟随")
+LABEL("Follow system", "跟随系统")
+LABEL("Force trigger", "强制触发")
+LABEL("Force: Run first", "请先运行再强制触发")
+LABEL("Forced", "已强制触发")
+LABEL("Format", "格式")
+LABEL("Framing error", "帧错误")
+LABEL("Freq", "频率")
+LABEL("Frequency", "频率")
+LABEL("From start", "距起点")
+LABEL("GEN", "信号源")
+LABEL("GPL-3.0, no warranty", "GPL-3.0，无担保")
+LABEL("Gain / phase", "幅相")
+LABEL("Gauss", "高斯")
+LABEL("Gen", "信号源")
+LABEL("Gen Out", "信号源输出")
+LABEL("Gen cycle", "信号源周期")
+LABEL("Generator", "信号源")
+LABEL("Greater", "大于")
+LABEL("Green", "绿色")
+LABEL("Grid", "网格")
+LABEL("HOLD", "保持")
+LABEL("Hex", "十六进制")
+LABEL("Hi-res", "高分辨率")
+LABEL("High", "高")
+LABEL("High ", "高 ")
+LABEL("High contrast", "高对比度")
+LABEL("High limit", "上限")
+LABEL("High-Z", "高阻")
+LABEL("Holdoff", "释抑")
+LABEL("Home view", "视图复位")
+LABEL("I2C needs CH2 on", "I2C 需要开启通道2")
+LABEL("Idle", "空闲")
+LABEL("Image", "镜像")
+LABEL("Image trim", "镜像校准")
+LABEL("Infinite", "无限")
+LABEL("Input", "输入")
+LABEL("Input span", "输入范围")
+LABEL("Inside", "内部")
+LABEL("Install", "安装")
+LABEL("Install FreeHDS's image?", "安装 FreeHDS 镜像吗？")
+LABEL("Interpolation", "插值")
+LABEL("Inverted", "反相")
+LABEL("It takes a minute or two. Leave", "操作需要一到两分钟。")
+LABEL("Key beep", "按键音")
+LABEL("Keys only", "仅按键")
+LABEL("LF reject", "低频抑制")
+LABEL("LIVE", "实时")
+LABEL("Label lang.", "读数语言")
+LABEL("Language", "语言")
+LABEL("Later", "稍后")
+LABEL("Learn", "学习")
+LABEL("Leave the scope on", "请保持开机")
+LABEL("Left", "左")
+LABEL("Less", "小于")
+LABEL("Level", "电平")
+LABEL("Level 2", "电平 2")
+LABEL("Level of", "电平来源")
+LABEL("Limit alarm", "越限报警")
+LABEL("Linear", "线性")
+LABEL("Load", "负载")
+LABEL("Load now", "立即加载")
+LABEL("Log", "记录")
+LABEL("Log interval", "记录间隔")
+LABEL("Log wave", "对数波")
+LABEL("Lorentz", "洛伦兹")
+LABEL("Low", "低")
+LABEL("Low ", "低 ")
+LABEL("Low limit", "下限")
+LABEL("Low value", "低端值")
+LABEL("Lower", "下限")
+LABEL("MAN", "手动")
+LABEL("MANUAL", "手动")
+LABEL("Mask", "模板")
+LABEL("Match", "匹配")
+LABEL("Max", "最大")
+LABEL("Maximum", "最大值")
+LABEL("Mean", "平均值")
+LABEL("Measure", "测量")
+LABEL("Menu", "菜单")
+LABEL("Menu first", "先开菜单")
+LABEL("Meter", "万用表")
+LABEL("Min", "最小")
+LABEL("Minimum", "最小值")
+LABEL("Mode", "模式")
+LABEL("NO LINK", "未连接")
+LABEL("Need a complete pulse", "需要完整脉冲")
+LABEL("Negative", "负")
+LABEL("Never", "从不")
+LABEL("Next", "下一项")
+LABEL("Next range", "下一量程")
+LABEL("No ACK", "无应答")
+LABEL("No baud", "无波特率")
+LABEL("No data flash", "无数据闪存")
+LABEL("No date or time set", "日期和时间未设置")
+LABEL("No generator", "无信号源")
+LABEL("No parity", "无校验")
+LABEL("No record", "无记录")
+LABEL("No signal", "无信号")
+LABEL("Noise reject", "噪声抑制")
+LABEL("Normal", "正常")
+LABEL("Not equal", "不等于")
+LABEL("Nth edge", "第 N 边沿")
+LABEL("OFF", "关")
+LABEL("OK", "确定")
+LABEL("ON", "开")
+LABEL("Offset", "偏移")
+LABEL("One", "单个")
+LABEL("Open", "打开")
+LABEL("Open circuit ", "开路 ")
+LABEL("Orange", "橙色")
+LABEL("Output", "输出")
+LABEL("Output off", "输出关闭")
+LABEL("Outside", "外部")
+LABEL("Parity error", "奇偶校验错")
+LABEL("Pause", "暂停")
+LABEL("Peak", "峰值")
+LABEL("Peak-peak", "峰峰值")
+LABEL("Period", "周期")
+LABEL("Period ", "周期 ")
+LABEL("Persistence", "余辉")
+LABEL("Pink", "粉色")
+LABEL("Polarity", "极性")
+LABEL("Position", "位置")
+LABEL("Position at Run", "运行时应用位置")
+LABEL("Positive", "正")
+LABEL("Preset", "预设")
+LABEL("Previous", "上一项")
+LABEL("Probe", "探头")
+LABEL("Protocol", "协议")
+LABEL("Pulse", "脉冲")
+LABEL("Pulse test", "脉冲检测")
+LABEL("Put stock's image back?", "恢复原厂镜像吗？")
+LABEL("Quit", "退出")
+LABEL("REC", "记录")
+LABEL("REL", "相对")
+LABEL("RES", "电阻")
+LABEL("RMS", "有效值")
+LABEL("RUN", "运行")
+LABEL("Ramp", "斜波")
+LABEL("Range change failed", "切换量程失败")
+LABEL("Read", "读")
+LABEL("Read/Write", "读写")
+LABEL("Readouts", "读数")
+LABEL("Receiver", "接收器")
+LABEL("Record", "记录")
+LABEL("Record read failed", "读取记录失败")
+LABEL("Red", "红色")
+LABEL("Reference", "参考波形")
+LABEL("Relative: no reading", "相对测量无读数")
+LABEL("Reset", "重置")
+LABEL("Reset stats", "重置统计")
+LABEL("Reset to 0-100%", "重置百分比")
+LABEL("Reset trims", "重置校准")
+LABEL("Reset trims?", "重置校准值吗？")
+LABEL("Resolution", "分辨率")
+LABEL("Restart", "重复起始")
+LABEL("Restore", "恢复")
+LABEL("Restore defaults", "恢复默认")
+LABEL("Restore defaults?", "恢复默认设置吗？")
+LABEL("Right", "右")
+LABEL("Rise", "上升")
+LABEL("Rise time", "上升时间")
+LABEL("Rising", "上升沿")
+LABEL("Roll", "滚动")
+LABEL("Run", "执行")
+LABEL("Runt", "欠幅脉冲")
+LABEL("STALLED", "停滞")
+LABEL("STARTING", "启动中")
+LABEL("STOP", "停止")
+LABEL("Sample", "采样")
+LABEL("Sample rate", "采样率")
+LABEL("Save", "保存")
+LABEL("Save canceled", "已取消保存")
+LABEL("Save failed", "保存失败")
+LABEL("Save on Single", "单次保存")
+LABEL("Scale", "档位")
+LABEL("Scale CH1", "通道1档位")
+LABEL("Scale CH2", "通道2档位")
+LABEL("Scale x V", "系数 x V")
+LABEL("Scaled", "换算")
+LABEL("Scope", "示波器")
+LABEL("Scope, meter, generator", "示波器、万用表、信号源")
+LABEL("Screen", "屏幕")
+LABEL("Search", "查找")
+LABEL("Search - Back to cancel", "查找中，返回键取消")
+LABEL("Search cancelled", "查找已取消")
+LABEL("Segments", "分段数")
+LABEL("Self calibration", "自校准")
+LABEL("Self calibration 1/2", "自校准 1/2")
+LABEL("Self calibration 2/2", "自校准 2/2")
+LABEL("Self calibration canceled", "已取消自校准")
+LABEL("Self calibration done", "自校准完成")
+LABEL("Self calibration failed", "自校准失败")
+LABEL("Self calibration stopped", "自校准已停止")
+LABEL("Sensor", "传感器")
+LABEL("Settings", "设置")
+LABEL("Settings and trims as before", "保留原设置及校准值")
+LABEL("Settings changed", "设置已变更")
+LABEL("Settings changed - reset", "设置已变更，请重置")
+LABEL("Shape", "波形")
+LABEL("Show", "显示")
+LABEL("Sign", "正负")
+LABEL("Signal", "信号")
+LABEL("Signal analysis", "信号分析")
+LABEL("Sine", "正弦波")
+LABEL("Single", "单次")
+LABEL("Skip", "跳过")
+LABEL("Slope", "斜率")
+LABEL("Slot", "存储位")
+LABEL("Source", "信源")
+LABEL("Span", "范围")
+LABEL("Square", "方波")
+LABEL("Square root", "平方根")
+LABEL("StairDn", "下降阶梯")
+LABEL("StairUD", "升降阶梯")
+LABEL("StairUp", "上升阶梯")
+LABEL("Standard", "标准")
+LABEL("Start", "起始")
+LABEL("Stays", "保持")
+LABEL("Step 1", "第一步")
+LABEL("Step 2", "第二步")
+LABEL("Steps", "步进")
+LABEL("Stock", "原厂")
+LABEL("Stock's image is kept, and runs", "设备将保留原厂镜像，")
+LABEL("Stop", "停止")
+LABEL("Stop scope first", "请先停止采集")
+LABEL("Stored image: none. Send one", "未存储镜像。请先从电脑")
+LABEL("Strip", "条带")
+LABEL("Sweep", "扫描")
+LABEL("Sweep timeout", "扫频超时")
+LABEL("Switch", "切换")
+LABEL("Switch the scope off and on", "请关闭示波器并重新开机")
+LABEL("Symmetry", "对称性")
+LABEL("System", "系统")
+LABEL("TRIG", "触发")
+LABEL("Table", "表格")
+LABEL("Temp unit", "温度单位")
+LABEL("Test", "测试")
+LABEL("The scope starts over to load", "示波器将重新启动")
+LABEL("The zero and image trims go", "零点和镜像校准值将归零")
+LABEL("Then it stays until you install", "此后将一直使用原厂镜像，")
+LABEL("Thin trace", "细线")
+LABEL("Time", "时间")
+LABEL("Time ", "时间 ")
+LABEL("Timebase", "时基")
+LABEL("Timebase at Run", "运行时应用时基")
+LABEL("Timebase changed", "时基已变更")
+LABEL("Timeout", "超时")
+LABEL("Tolerance", "容差")
+LABEL("Too fast", "过快")
+LABEL("Transfer", "转换方式")
+LABEL("Trend graph", "趋势图")
+LABEL("Trend span", "趋势时长")
+LABEL("Triangle", "三角波")
+LABEL("Trig point", "触发点")
+LABEL("Trigger", "触发")
+LABEL("Trigger 50%", "触发 50%")
+LABEL("Trigger out", "触发输出")
+LABEL("Trim results", "校准结果")
+LABEL("Trims", "校准值")
+LABEL("Trims reset to zero", "校准值已清零")
+LABEL("Type", "类型")
+LABEL("Unit", "单位")
+LABEL("Upper", "上限")
+LABEL("Use Auto, faster TB, sine ON", "请用自动触发、较快时基和正弦输出")
+LABEL("Use normal sampling, 1024+ pts", "常规采样至少需要 1024 点")
+LABEL("User", "用户")
+LABEL("Value", "数值")
+LABEL("View", "视图")
+LABEL("Violet", "紫色")
+LABEL("Voltage warning", "电压警告")
+LABEL("WAIT", "等待")
+LABEL("Waiting for capture: Stop again to end", "等待采集，再按停止结束")
+LABEL("Waiting for record", "等待采集")
+LABEL("Waiting for trigger: Stop again to end", "等待触发，再按停止结束")
+LABEL("Wake on", "唤醒方式")
+LABEL("Warn at AC", "交流阈值")
+LABEL("Warn at DC", "直流阈值")
+LABEL("Warning color", "警告颜色")
+LABEL("Wave", "波形")
+LABEL("When", "条件")
+LABEL("White", "白色")
+LABEL("Width", "宽度")
+LABEL("Window", "窗口")
+LABEL("Write", "写")
+LABEL("Writing the FPGA image", "正在写入 FPGA 镜像")
+LABEL("Yellow", "黄色")
+LABEL("Zero", "零点")
+LABEL("Zero offset", "零点偏移")
+LABEL("again or send a newer image.", "直到重新安装或发送新镜像。")
+LABEL("back to zero (stock's values).", "并恢复原厂值。")
+LABEL("factory values; the generator", "信号发生器的输出")
+LABEL("fixed: calibration", "校准锁定")
+LABEL("from Gen Out (its off level is", "请勿连接信号源输出，")
+LABEL("from a computer first", "发送镜像文件")
+LABEL("if the new one can't. The first", "新镜像无法运行时自动回退。")
+LABEL("it.", "以加载镜像。")
+LABEL("no frames", "无数据帧")
+LABEL("no readings yet", "暂无读数")
+LABEL("not 0 V). Best: a 50 ohm", "其关闭电平并非零伏。建议")
+LABEL("output turns off.", "将关闭。")
+LABEL("probe tip on its ground clip.", "各探头尖端接自身地夹。")
+LABEL("terminator on each BNC, or each", "各 BNC 接 50 欧终端，或将")
+LABEL("the scope on until it is done.", "完成前请保持开机。")
+LABEL("through on the cable is fine).", "50 欧贯通式终端。")
+LABEL("time, putting it back is tested.", "首次安装会测试恢复功能。")
+LABEL("to load it.", "以加载镜像。")

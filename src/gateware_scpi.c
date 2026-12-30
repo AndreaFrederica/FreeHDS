@@ -1,3 +1,10 @@
+#ifdef EXTERNAL_FONTS
+#include "fontstore.h"
+#include "scheme.h"
+#include "sysmenu.h"
+#include "ui/menu_scope.h"
+#include "res.h"
+#endif
 #include "gateware_scpi.h"
 
 #include <string.h>
@@ -328,7 +335,58 @@ int gateware_take_reload(void) {
     return r;
 }
 
+#ifdef EXTERNAL_FONTS
+static int q_theme_save(const scpi_req_t *req, scpi_out_t *out) {
+    long slot;
+    if (!scpi_param_long(req->params, &slot) || slot < 1 || slot > 8) return -222;
+    if (!res_flash_may_write() || gwi_active() || gws_active() || ff_active()) scpi_out_str(out, "BUSY");
+    else if (!fontstore_save_theme((unsigned)slot, scheme_palette)) scpi_out_str(out, "FAILED");
+    else {
+        sysmenu_set(UI_SYS_SCHEME, (int32_t)slot + 7);
+        scpi_out_str(out, "OK");
+    }
+    return SCPI_OK;
+}
+
+// Same checked transport as gateware pieces, separate SPI0 partition.
+static int q_font(const scpi_req_t *req, scpi_out_t *out) {
+    const char *p = req->params;
+    if (!*p) {
+        scpi_out_int(out, FONT_BYTES);
+        scpi_out_str(out, ",");
+        out_hex(out, FONT_CRC, 8);
+        scpi_out_str(out, fontstore_ready() ? ",READY" : ",MISSING");
+        return SCPI_OK;
+    }
+    if (!res_flash_may_write() || gwi_active() || gws_active() || ff_active()) {
+        scpi_out_str(out, "BUSY");
+        return SCPI_OK;
+    }
+    bool ok;
+    if (!strncmp(p, "BEGIN,", 6)) {
+        p += 6;
+        uint32_t len, crc;
+        ok = number(&p, &len) && hex32(&p, &crc) && at_end(p) && fontstore_begin(len, crc);
+    } else if (!strcmp(p, "END")) {
+        ok = fontstore_finish();
+    } else {
+        uint8_t data[FF_PUT_MAX];
+        uint32_t off;
+        size_t n;
+        if (!piece(p, &off, data, &n) || !fontstore_put(off, data, n)) return SCPI_ERR_EXEC;
+        scpi_out_int(out, (long)(off + n));
+        return SCPI_OK;
+    }
+    scpi_out_str(out, ok ? "OK" : "FAILED");
+    return SCPI_OK;
+}
+#endif
+
 static const scpi_cmd_t cmds[] = {
+#ifdef EXTERNAL_FONTS
+    {":DISPlay:THEMe:SAVE", NULL, q_theme_save, NULL},
+    {":SYSTem:FONT", NULL, q_font, NULL},
+#endif
     {":SYSTem:GATEware:INFO", NULL, q_info, NULL},
     {":SYSTem:GATEware:STATe", NULL, q_state, NULL},
     {":SYSTem:GATEware:CRC", s_crc, NULL, NULL},

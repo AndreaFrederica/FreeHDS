@@ -118,6 +118,7 @@ void gen_init(void) {
 
 // The gateware lost its registers and holds its output off by itself: so it counts as off, with nothing written
 bool gen_lost(void) {
+    if (gen_sweeping()) over = 0;
     bool was = gen_is_on();
     on = false;
     lent = 0;
@@ -459,7 +460,7 @@ bool gen_debug_freq(double hz) {
     return true;
 }
 
-double gen_debug_freq_now(void) { return over; }
+double gen_debug_freq_now(void) { return gen_sweeping() ? 0 : over; }
 
 long gen_amp_max_mv(void) { return at_load_mv(GEN_AMP_MAX_MV); }
 long gen_offset_max_mv(void) { return at_load_mv(GEN_OFFSET_MAX_MV); }
@@ -606,7 +607,20 @@ SLOW bool gen_lend(int mv) {
 }
 
 // Stock switches only 90/B8 and leaves 56 at the code of its last write; here 56 follows the output state
+bool gen_sweeping(void) { return over > 0 && over <= GEN_FREQ_MAX_HZ; }
+
+SLOW bool gen_sweep_frequency(double hz) {
+    if (!hz && !gen_sweeping()) return true;
+    if (!loaded || !on || lent || uart_kept || shape != GEN_SINE || over > GEN_FREQ_MAX_HZ ||
+        !(hz >= 0 && hz <= GEN_FREQ_MAX_HZ)) return false;
+    over = hz;
+    write_step();
+    write_levels(true);
+    return true;
+}
+
 void gen_output(bool want) {
+    if (!want && gen_sweeping()) gen_sweep_frequency(0);
     if (lent) {
         if (R.back) R.next = want;
         else ramp_to(want);

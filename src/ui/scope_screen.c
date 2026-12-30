@@ -484,6 +484,13 @@ static void meter_overlay(const struct ui_scope_meter *m, int y) {
     x = gfx_text(x, y, m->reading, &font_small, m->warning ? UI_RED : UI_GREEN) + 7;
     if (m->state) x = gfx_text(x, y, m->state, &font_small, UI_TEXT) + 4;
     if (m->range) gfx_text(x, y, m->range, &font_small, UI_TEXT);
+    if (m->min[0]) {
+        x = gfx_text(UI_GRID_X + 4, y + 15, "MIN", &font_small, UI_MUTED);
+        x = gfx_text(x + 4, y + 15, m->min, &font_small, UI_TEXT);
+        x = gfx_text(x + 12, y + 15, "MAX", &font_small, UI_MUTED);
+        gfx_text(x + 4, y + 15, m->max, &font_small, UI_TEXT);
+        y += 15;
+    }
     if (m->trend.n) ui_trend_overlay(UI_GRID_X + 3, y + 16, UI_GRID_W - 6, 46, &m->trend);
 }
 

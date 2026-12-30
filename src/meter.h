@@ -8,6 +8,13 @@
 
 #include "meterfmt.h"
 
+#ifdef BENCH_U15
+void meter_trace_start(void);
+unsigned meter_trace_read(uint32_t *events, unsigned capacity, uint32_t *first);
+bool meter_probe_once(void);
+bool meter_trace_key(uint8_t key, bool release);
+#endif
+
 // U15's command 05 (AC V as frequency, from dbscrN's HDS2102S notes; toggled cleanly on this unit 2026-11-30, real
 // readings with a signal untested). -DMETER_FREQ=OFF compiles it out and METER_FREQ is then refused.
 #ifndef METER_FREQ_ENABLE

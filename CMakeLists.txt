@@ -57,6 +57,7 @@ endwhile()
 
 # The main image's sources. Host-tested ones: see tests/CMakeLists.txt.
 set(APP_SOURCES src/startup.c src/lead.c src/boardmap.c src/main.c src/modes.c src/board.c src/fpga.c src/lcd.c src/frame.c src/scheme.c src/ui_time.c src/keys.c src/led.c
+  src/analysis.c src/spectrum.c
   src/meter.c src/scope.c src/scope_hw.c src/scope_hw_fh.c src/scope_hw_stock.c src/gen.c src/trigout.c src/sertrig.c src/genwave.c src/genuser.c src/scope_ui.c src/selfcal_ui.c src/scope_keys.c src/keyev.c src/autoset.c src/selfcal.c src/selfcal_hw.c src/selfcal_scpi.c src/gen_ui.c src/battery.c src/power_ui.c src/debug_scpi.c src/fpga_bench.c src/fpga_bench_scpi.c src/handoff.c
   src/powermgr.c src/power_scpi.c src/clock.c src/clock_scpi.c src/settings.c src/settings_record.c src/settings_level.c src/flash.c
   src/flash_policy.c src/slots.c src/loader_update.c src/loader_mgr.c
@@ -72,10 +73,19 @@ set(APP_SOURCES src/startup.c src/lead.c src/boardmap.c src/main.c src/modes.c s
   src/ui/gfx.c src/ui/language.c src/ui/fonts.c src/ui/fonts_text.c src/ui/widgets.c src/ui/menu.c src/ui/menu_scope.c
   src/ui/scope_screen.c src/ui/meter_screen.c src/ui/gen_screen.c  # UI toolkit, host-tested
   src/meterfmt.c src/meterloop.c src/meterclamp.c src/meteralarm.c src/meter_scpi.c src/gen_scpi.c src/fault.c src/res.c src/beep.c src/meter_ui.c
-  src/deepread.c src/decode_scpi.c src/decode/decode.c src/decode/uart.c src/decode/i2c.c src/decode/spi.c src/decode/lin.c src/decode/can.c src/decode/modbus.c src/decode/onewire.c src/decode/mdio.c src/decode/ir.c src/decode/ws2812.c)
+  src/deepread.c)
+# Keep LTO local to the decoders and scope UI. Other files have per-object placement
+# rules for slow flash, or names consumed by the board and trace tools.
+set(DECODE_SOURCES src/decode_scpi.c src/decode/decode.c src/decode/uart.c src/decode/i2c.c src/decode/spi.c src/decode/lin.c src/decode/can.c src/decode/modbus.c src/decode/onewire.c src/decode/mdio.c src/decode/ir.c src/decode/ws2812.c src/decode/dmx.c)
+list(APPEND APP_SOURCES ${DECODE_SOURCES})
+# widgets.c is shared with the loaders. Apply this flag only to the app.
+set_source_files_properties(${DECODE_SOURCES} src/ui/menu.c src/ui/menu_scope.c src/ui/widgets.c
+  src/ui/language.c src/ui/scope_screen.c src/keyev.c src/scope_keys.c src/scope_ui.c
+  PROPERTIES COMPILE_OPTIONS "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,app>:-flto>")
 # U15 command 05 (AC V as frequency) and PB0 as the charger input, both checked on the scope 2026-11-30
 # (docs/re/bringup-notes.md section 9); OFF compiles them out
 option(METER_FREQ "Build with U15 command 05 (frequency on AC V)" ON)
+option(BENCH_U15 "Bench only: trace U15 UART, paired DCV keys and one-shot command 04" OFF)
 option(METER_NOTES "Show the meter's SETTLING, FAILED and MISMATCH notes (off: no use to the user)" OFF)
 option(BATTERY_PB0 "Build with PB0 read as the charger input" ON)
 # A bench-only build (owner, 2026-12-18): :DEBug:FPGA may write B8 (E6) alone, 0 or 1; never released
@@ -110,6 +120,13 @@ if(UART_BAUD)
   add_compile_definitions(UART_LINK_BAUD=${UART_BAUD}U)
 endif()
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
+# Keep offline builds independent of the full BDF while checking every label.
+add_custom_command(OUTPUT hanzi.checked
+  COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tools/ui_hanzi.py --check
+  COMMAND ${CMAKE_COMMAND} -E touch hanzi.checked
+  DEPENDS tools/ui_hanzi.py src/ui/zh_cn.inc src/ui/hanzi.inc VERBATIM)
+add_custom_target(check_hanzi DEPENDS hanzi.checked)
 
 # Stage 0 (src/stage0/): the page Owon's bootloader jumps to, never updated; it picks a loader slot. One per board, its
 # addresses fixed at compile time (stage0_board.h): stage0.bin (512 KB) and stage0-1mb.bin
@@ -167,7 +184,7 @@ function(add_app name)
     list(APPEND sources src/usb_comp.c src/usb_desc.c src/msc.c src/vfat.c src/usb_files.c src/usb_info.c src/scpi_chan.c)
   endif()
   add_executable(${name} ${sources} ${A_EXTRA_SOURCES} ${CMAKE_BINARY_DIR}/loader_blobs.c)
-  add_dependencies(${name} loader_blobs)
+  add_dependencies(${name} loader_blobs check_hanzi)
   target_compile_definitions(${name} PRIVATE FLASH_FOR_APP ${A_DEFS})  # flash.c: one loader slot (dataflash.c: dataflash_policy.c)
   if(BOOT_MODE)  # the first screen: MODE_SCOPE (default), MODE_METER or MODE_GEN
     target_compile_definitions(${name} PRIVATE BOOT_MODE=${BOOT_MODE})
@@ -181,6 +198,9 @@ function(add_app name)
   endif()
   if(NOT METER_FREQ)
     target_compile_definitions(${name} PRIVATE METER_FREQ_ENABLE=0)
+  endif()
+  if(BENCH_U15)
+    target_compile_definitions(${name} PRIVATE BENCH_U15=1)
   endif()
   if(METER_NOTES)
     target_compile_definitions(${name} PRIVATE METER_NOTES=1)
@@ -216,7 +236,8 @@ function(add_app name)
   target_compile_options(${name} PRIVATE -fno-reorder-blocks -fno-jump-tables -fno-schedule-insns2
     -fno-optimize-sibling-calls -fno-tree-tail-merge -fno-if-conversion
     -fno-inline-small-functions -fipa-pta)
-  target_link_options(${name} PRIVATE -T${CMAKE_BINARY_DIR}/${name}.ld -Wl,-Map=${name}.map -Wl,--gc-sections
+  target_link_options(${name} PRIVATE -flto=1 -Os -fstack-usage
+    -T${CMAKE_BINARY_DIR}/${name}.ld -Wl,-Map=${name}.map -Wl,--gc-sections
     -nostartfiles --specs=nano.specs --specs=nosys.specs)
   set_target_properties(${name} PROPERTIES SUFFIX .elf LINK_DEPENDS ${CMAKE_BINARY_DIR}/${name}.ld)
   add_custom_command(TARGET ${name} POST_BUILD
@@ -227,7 +248,16 @@ endfunction()
 # Our own memset (newlib-nano's is a byte loop): not to be turned back into a call to itself
 set_source_files_properties(src/fastmem.c PROPERTIES COMPILE_OPTIONS "-ffreestanding;-fno-tree-loop-distribute-patterns")
 
+option(EXTERNAL_FONTS "Load Chinese and meter artwork from SPI0" OFF)
 add_app(app COMPOSITE)
+if(EXTERNAL_FONTS)
+  add_custom_command(OUTPUT font_layout.h ui-font.bin
+    COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tools/fontpack.py ${CMAKE_BINARY_DIR}
+    DEPENDS tools/fontpack.py src/ui/hanzi.inc src/ui/fonts.c VERBATIM)
+  target_sources(app PRIVATE src/fontstore.c ${CMAKE_BINARY_DIR}/font_layout.h)
+  target_include_directories(app PRIVATE ${CMAKE_BINARY_DIR})
+  target_compile_definitions(app PRIVATE EXTERNAL_FONTS)
+endif()
 
 # The first install's image for each board; mkinstall.py checks app.bin's lead page and tags on the way
 add_custom_command(OUTPUT install.bin install-1mb.bin

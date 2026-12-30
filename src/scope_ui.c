@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "autoset.h"
+#include "analysis.h"
 #include "battery.h"
 #include "beep.h"
 #include "board.h"
@@ -90,6 +91,10 @@ static bool readouts = true;
 static bool grid = true;  // the FPGA's frame and grid dots
 // Measure > Span = Record: stopped, the voltage items come from the stored record, read once per stop and setting
 static bool span_record;
+static bool menu_first;
+bool scope_ui_menu_first(void) { return menu_first; }
+void scope_ui_set_menu_first(bool on) { menu_first = on; }
+
 static unsigned meter_display;
 
 unsigned scope_ui_meter_display(void) { return meter_display; }
@@ -103,6 +108,13 @@ static bool single_save, save_due;
 static bool dec_table;    // Decode > View: the table instead of the strip
 static unsigned dec_top;  // the table's first row shown (frame index), kept within the last capture's frames
 static uint32_t singles_seen, save_at;
+static struct {
+    unsigned mode, byte, pid, uid_hi, uid_lo;
+    enum decode_proto proto;
+    enum scope_sweep sweep;
+    bool running;
+    uint32_t singles;
+} search;
 static uint32_t stops_seen;     // scope_info.stops: another stopped record, so another segment shown
 static bool stop_wait_seen;  // scope_info.stopping as last seen: a toast when a Stop starts waiting
 static struct {
@@ -429,6 +441,8 @@ static uint8_t measured_channel(void) {
 }
 
 static bool meter_row(uint16_t id) {
+    if (id == UI_DMM_HOLD || id == UI_DMM_REL) return true;
+    if (id >= UI_SENSOR_KIND && id <= UI_SENSOR_TEMP) return true;
     return (id >= UI_METER_LOOP_PRESET && id <= UI_METER_CLAMP_FACTOR) ||
            (id >= UI_METER_SPAN && id <= UI_METER_ALARM_LOW);
 }
@@ -458,6 +472,7 @@ static int32_t op_get(uint16_t id) {
     case UI_CH1_COUPLING: case UI_CH2_COUPLING: return c.input;  // ui_input_names: DC, AC, GND
     case UI_CH1_BWLIMIT: case UI_CH2_BWLIMIT: return c.bwl;
     case UI_CH1_FINE: case UI_CH2_FINE: return scope_vdiv_vernier(ch_of(id));
+    case UI_DISP_MENU_FIRST: return menu_first;
     case UI_DISP_GRID: return grid;
     case UI_REF_SOURCE: return refs_app_source() - 1;
     case UI_REF_SLOT: return ref_slot;
@@ -509,6 +524,11 @@ static int32_t op_get(uint16_t id) {
     case UI_TRGOUT_LEVEL: return (int32_t)trigout_level();
     case UI_TRGOUT_INVERT: return trigout_inverted();
     case UI_DEC_VIEW: return dec_table;
+    case UI_SEARCH_MODE: return (int32_t)search.mode;
+    case UI_SEARCH_BYTE: return (int32_t)search.byte;
+    case UI_SEARCH_PID: return (int32_t)search.pid;
+    case UI_SEARCH_UID_HI: return (int32_t)search.uid_hi;
+    case UI_SEARCH_UID_LO: return (int32_t)search.uid_lo;
     case UI_MEAS_SOURCE: return !both_visible() ? measured_channel() - 1 : meas_both ? 2 : meas_ch - 1;  // CH1, CH2, Both
     case UI_DISP_READOUTS: return readouts;
     case UI_GEN_OUTPUT: return gen_is_on();
@@ -605,6 +625,7 @@ SLOW static void op_set(uint16_t id, int32_t v) {
     case UI_CH1_COUPLING: case UI_CH2_COUPLING: scope_set_input(ch_of(id), (enum scope_input)v); break;
     case UI_CH1_BWLIMIT: case UI_CH2_BWLIMIT: scope_set_bwl(ch_of(id), v != 0); break;
     case UI_CH1_FINE: case UI_CH2_FINE: scope_set_vdiv_vernier(ch_of(id), v != 0); break;
+    case UI_DISP_MENU_FIRST: menu_first = v != 0; break;
     case UI_DISP_GRID: scope_ui_set_grid(v != 0); break;
     case UI_REF_SOURCE: refs_app_set_source((int)v + 1); break;
     case UI_REF_SLOT: ref_slot = (uint8_t)(v & 3); break;
@@ -676,6 +697,11 @@ SLOW static void op_set(uint16_t id, int32_t v) {
     case UI_TRGOUT_LEVEL: refused(trigout_set_level((unsigned)v)); break;
     case UI_TRGOUT_INVERT: refused(trigout_set_inverted(v != 0)); break;
     case UI_DEC_VIEW: scope_ui_set_dec_table(v != 0); break;
+    case UI_SEARCH_MODE: search.mode = (unsigned)v; break;
+    case UI_SEARCH_BYTE: search.byte = (unsigned)v; break;
+    case UI_SEARCH_PID: search.pid = (unsigned)v; break;
+    case UI_SEARCH_UID_HI: search.uid_hi = (unsigned)v; break;
+    case UI_SEARCH_UID_LO: search.uid_lo = (unsigned)v; break;
     case UI_MEAS_SOURCE:
         meas_both = v == 2;
         if (v < 2) meas_ch = (uint8_t)(v + 1);
@@ -716,9 +742,53 @@ SLOW void scope_ui_set_setting(uint16_t id, int32_t v) {
 static void auto_toggle(uint32_t now);
 
 
+SLOW static void finish_search(bool hit) {
+    struct scope_trigger t;
+    scope_trigger(&t);
+    search.proto = DECODE_OFF;
+    if (t.sweep == SCOPE_SWEEP_SINGLE) {
+        if (!hit && !search.running) scope_stop_now();
+        scope_choose_sweep(search.sweep);
+        struct scope_info si;
+        scope_info(&si);
+        if (!hit && search.running && !si.running) scope_run(true);
+    }
+    force = true;
+}
+
+void scope_ui_cancel_analysis(void) {
+    analysis_close();
+    if (search.proto) finish_search(false);
+}
+
 SLOW static void op_action(uint16_t id) {
     char buf[40];
-    if (id == UI_METER_LOOP_RESET) {
+    if (id == UI_SEARCH_START) {
+        if (search.proto) {
+            finish_search(false);
+            return;
+        }
+        struct scope_trigger t;
+        struct scope_info si;
+        scope_trigger(&t);
+        scope_info(&si);
+        menu.depth = 0;
+        search.proto = decode_proto();
+        search.sweep = t.sweep;
+        search.running = si.running && !si.stopping;
+        search.singles = si.singles;
+        scope_set_sweep(SCOPE_SWEEP_SINGLE);
+        toast("Search - Back to cancel", "", board_millis());
+        force = true;
+        return;
+    }
+    if (id >= UI_PLOT_BASE && id < UI_PLOT_BASE + ANALYSIS_COUNT) {
+        menu.depth = 0;
+        analysis_open((enum analysis_mode)(id - UI_PLOT_BASE), sk_channel());
+        force = true;
+        return;
+    }
+    if (id == UI_METER_LOOP_RESET || id == UI_DMM_RESET) {
         meter_ui_set_setting(id, 0);
     } else if (id == UI_DMM_AUTO || id == UI_DMM_STEP) {
         bool ok = id == UI_DMM_AUTO ? meter_autorange() : meter_range_step();
@@ -768,6 +838,16 @@ SLOW static void op_action(uint16_t id) {
 }
 
 static bool op_enabled(uint16_t id) {
+    if (id == UI_SEARCH_MODE) return !search.proto;
+    if (id == UI_SEARCH_BYTE) return search.mode == MATCH_BYTE;
+    if (id == UI_SEARCH_PID) return search.mode == MATCH_PID;
+    if (id == UI_SEARCH_UID_HI || id == UI_SEARCH_UID_LO) return search.mode == MATCH_UID;
+    if (id == UI_SEARCH_START) return search.proto || (modes_current() == MODE_SCOPE && decode_proto() &&
+        !analysis_active() && !box_open() && (search.mode != MATCH_NACK || decode_proto() == DECODE_I2C) &&
+        (search.mode < MATCH_DMX || decode_proto() == DECODE_DMX));
+    if (id == UI_PLOT_BASE + ANALYSIS_BODE) return gen_present();
+    if (id >= UI_PLOT_BASE && id < UI_PLOT_BASE + ANALYSIS_COUNT) return true;
+    if (id >= UI_DMM_HOLD && id <= UI_DMM_RESET) return meter_display && !meter_busy();
     if (meter_row(id)) return id != UI_METER_LOG;  // logging requires the foreground meter
     if (id == UI_DMM_MODE) return meter_display != SCOPE_DMM_OFF;
     if (id == UI_DMM_AUTO || id == UI_DMM_STEP)
@@ -804,6 +884,7 @@ static bool op_enabled(uint16_t id) {
     case UI_MEAS_SOURCE: return both_visible();
     case UI_CH1_PROBE: case UI_CH2_PROBE: case UI_DISP_CURSORS: case UI_AN_HOME: case UI_AN_LEVEL50: case UI_AN_AUTOSET:
     case UI_SYS_SELFCAL: case UI_SYS_TRIMS: case UI_SYS_TRIMRESET: case UI_SYS_FPGA: return true;
+    case UI_DISP_MENU_FIRST:
     case UI_CH1_COUPLING: case UI_CH2_COUPLING: case UI_CH1_BWLIMIT: case UI_CH2_BWLIMIT: case UI_DISP_GRID:
     case UI_SYS_BEEP: case UI_TB_MODE: case UI_TB_TREF: case UI_ACQ_MODE: case UI_MEAS_SPAN: case UI_MEAS_LANGUAGE: return true;
     case UI_TB_POS: return !scope_hoff_rolling();  // stock ignores the offset while rolling
@@ -1007,7 +1088,7 @@ static void fill_decode(ui_scope_view_t *v, bool live) {
     if (p == DECODE_OFF) return;
     struct decode_status s;
     decode_status(&s);
-    static const char *const protos[] = {"", "UART", "I2C", "SPI", "RS-232", "RS-485", "LIN", "CAN", "Modbus", "1-Wire", "MDIO", "IR", "WS2812"};
+    static const char *const protos[] = {"", "UART", "I2C", "SPI", "RS-232", "RS-485", "LIN", "CAN", "Modbus", "1-Wire", "MDIO", "IR", "WS2812", "DMX"};
     static const char *const why[] = {"", "", " no signal", " timeout", " too slow", " busy"};
     char *o = v->decode;
     for (const char *t = protos[p]; *t; t++) *o++ = *t;
@@ -1064,6 +1145,30 @@ static void fill_decode(ui_scope_view_t *v, bool live) {
 }
 
 // The table view's rows from DEC_TOP: number, time from the trigger (the record's start in roll mode), DEC:DATA?'s text
+// A table can begin halfway through a packet. Recover the slot from the
+// retained start code, and leave a clipped prefix unlabelled.
+SLOW static const char *dmx_field(const struct dec_item *it, unsigned at) {
+    unsigned start = at;
+    while (start && !(it[start].flags & (DEC_F_ADDR | DEC_F_START))) start--;
+    if (!(it[start].flags & DEC_F_ADDR)) return "";
+    unsigned slot = at - start;
+    if (it[start].flags & DEC_F_READ) return !slot ? "DUB " : slot <= 6 ? "UID " : "Sum ";
+    if (!slot) return it[start].value == 0xCC ? "RDM " : "DMX ";
+    if (it[start].value != 0xCC) return "";
+    if (slot == 1) return "Sub ";
+    if (slot == 2) return "Len ";
+    if (slot < 9) return "To ";
+    if (slot < 15) return "From ";
+    if (slot == 15) return "TN ";
+    if (slot == 16) return "Port/RT ";
+    if (slot == 17) return "Msgs ";
+    if (slot < 20) return "Device ";
+    if (slot == 20) return "CC ";
+    if (slot < 23) return "PID ";
+    if (slot == 23) return "PDL ";
+    return slot >= it[start + 2].value ? "Sum " : "Data ";
+}
+
 static void fill_table(ui_scope_view_t *v, const struct decode_status *s) {
     const struct dec_item *it;
     unsigned n = decode_items(&it);
@@ -1094,7 +1199,10 @@ static void fill_table(ui_scope_view_t *v, const struct decode_status *s) {
             float hundredths = (float)((int32_t)d->start - t0) / rate * scale * 100.0f;
             ui_fmt_fixed(r->time, (int32_t)(hundredths < 0 ? hundredths - 0.5f : hundredths + 0.5f), 2);
         }
-        decode_item_text(r->data, sizeof r->data, d, s->proto);
+        const char *field = s->proto == DECODE_DMX ? dmx_field(it, dec_top + i) : "";
+        size_t prefix = strlen(field);
+        memcpy(r->data, field, prefix);
+        decode_item_text(r->data + prefix, sizeof r->data - prefix, d, s->proto);
         if (decode_is_uart(s->proto)) r->ascii = d->value >= 0x20 && d->value < 0x7F ? (char)d->value : '.';
         r->error = (d->flags & (DEC_F_FRAMING | DEC_F_PARITY)) != 0 || (s->proto == DECODE_I2C && !(d->flags & DEC_F_ACK));
         v->dec_nrows = (uint8_t)(i + 1);
@@ -1112,6 +1220,24 @@ static void fill_table(ui_scope_view_t *v, const struct decode_status *s) {
 // Table view: Up/Down a row, Left/Right a page (held: faster); the frames past the last row are clamped in the fill
 static bool table_key(int key, unsigned rep) {
     if (!dec_table || decode_proto() == DECODE_OFF) return false;
+#ifdef FREEHDS_FULL_UI
+    if (decode_proto() == DECODE_DMX && key >= KEY_F1 && key <= KEY_F3) {
+        const struct dec_item *items;
+        unsigned n = decode_items(&items);
+        if (!n) return true;
+        unsigned at = dec_top % n;
+        for (unsigned i = 0; i < n; i++) {
+            at = (at + (key == KEY_F1 ? n - 1 : 1)) % n;
+            unsigned f = items[at].flags;
+            bool begin = (f & DEC_F_START) || (f & (DEC_F_ADDR | DEC_F_READ)) == (DEC_F_ADDR | DEC_F_READ);
+            if (key == KEY_F3 ? (f & (DEC_F_PARITY | DEC_F_FRAMING)) != 0 : begin) {
+                dec_top = at;
+                break;
+            }
+        }
+        return true;
+    }
+#endif
     unsigned step = key == KEY_UP || key == KEY_DOWN ? sk_step(rep) : UI_DEC_ROWS;
     if (key == KEY_UP || key == KEY_LEFT) dec_top = dec_top > step ? dec_top - step : 0;
     else if (key == KEY_DOWN || key == KEY_RIGHT) dec_top += step;
@@ -1341,7 +1467,10 @@ static void fill(ui_scope_view_t *v) {
     }
 }
 
-static void paint(void) { ui_scope_draw(&view, &menu); }
+static void paint(void) {
+    if (analysis_active()) analysis_draw();
+    else ui_scope_draw(&view, &menu);
+}
 
 static void redraw(uint32_t now) {
     ui_time_begin(UI_TIME_SCOPE);
@@ -1359,6 +1488,9 @@ uint16_t scope_ui_palette_cd(void) { return grid ? GFX_PALETTE_CD : 0; }
 bool scope_ui_grid(void) { return grid; }
 
 bool scope_ui_single_save(void) { return single_save; }
+unsigned scope_ui_saved_sweep(unsigned current) {
+    return search.proto && current == SCOPE_SWEEP_SINGLE ? search.sweep : current;
+}
 
 void scope_ui_set_single_save(bool on) {
     single_save = on;
@@ -1380,6 +1512,7 @@ void scope_ui_set_grid(bool on) {
 }
 
 SLOW void scope_ui_init(const char *version) {
+    scope_ui_cancel_analysis();
     static bool keys_ready;  // the mode and the cursors stay as they were over a trip to the meter
     if (!keys_ready) sk_init();
     keys_ready = true;
@@ -1519,8 +1652,15 @@ SLOW static void direct_key(int key, unsigned rep, uint32_t now) {
     struct scope_info si;
     char buf[40];
     if (key == KEY_CH12 || key == KEY_HOR || key == KEY_TRIG) {
+        if (menu_first && key == KEY_CH12 && menu.depth == 1) {
+            const ui_page_t *page = menu.stack[0].page;
+            if (page == &ui_ch1_menu || page == &ui_ch2_menu) sk_select(page == &ui_ch1_menu ? 2 : 1);
+        }
         menu.depth = 0;
-        if (key == KEY_CH12 && quick == key) sk_select(3 - sk_channel());
+        if (menu_first) {
+            quick = key;
+            quick_function(KEY_F4);
+        } else if (key == KEY_CH12 && quick == key) sk_select(3 - sk_channel());
         else quick = quick == key ? 0 : key;
         view.toast[0] = 0;
         force = true;
@@ -1569,6 +1709,16 @@ SLOW static void direct_key(int key, unsigned rep, uint32_t now) {
 }
 
 void scope_ui_key(int key, uint32_t now) {
+    if (search.proto) {
+        finish_search(false);
+        toast("Search cancelled", "", now);
+        return;
+    }
+    if (analysis_active()) {
+        analysis_key(key);
+        force = true;
+        return;
+    }
     cards_key(key, now);
     if (view.msg_title && selfcal_ui_shown()) {
         selfcal_ui_key(key, now);
@@ -1619,6 +1769,11 @@ void scope_ui_key(int key, uint32_t now) {
 
 // A held arrow repeating: it steps the mode's value; in a menu only Up/Down and the number editor take it
 void scope_ui_repeat(int key, unsigned n, uint32_t now) {
+    if (search.proto) return;
+    if (analysis_active()) {
+        if (key == KEY_LEFT || key == KEY_RIGHT) scope_ui_key(key, now);
+        return;
+    }
     cards_key(key, now);
     if (box_open()) return;
     if (!ui_menu_is_open(&menu)) {
@@ -1630,6 +1785,7 @@ void scope_ui_repeat(int key, unsigned n, uint32_t now) {
 
 // Dedicated keys act only on hold or release. F keys and Play have already acted on press.
 SLOW void scope_ui_hold(int key, uint32_t now) {
+    if (analysis_active() || search.proto) return;
     char buf[40];
     if (ui_menu_is_open(&menu) || box_open()) return;
     if (quick && key >= KEY_F1 && key <= KEY_F4) return;
@@ -1666,7 +1822,96 @@ SLOW void scope_ui_hold(int key, uint32_t now) {
     }
 }
 
+static unsigned uid_half(const struct dec_item *p) {
+    return p[0].value << 16 | p[1].value << 8 | p[2].value;
+}
+
+// p starts at the start code. A break or a truncated table must never make
+// the next packet's bytes look like part of this RDM header.
+SLOW static bool packet_match(const struct dec_item *p, unsigned left) {
+    if (!(p->flags & DEC_F_ADDR)) return false;
+    if (search.mode == MATCH_DMX) return p->value == 0;
+    if (p->flags & DEC_F_READ) {
+        if (left < 9 || !(p[8].flags & DEC_F_STOP)) return false;
+        for (unsigned i = 1; i <= 8; i++) {
+            if (p[i].flags & (DEC_F_START | DEC_F_ADDR | DEC_F_FRAMING | DEC_F_PARITY)) return false;
+        }
+        if (search.mode == MATCH_UID) return uid_half(p + 1) == search.uid_hi && uid_half(p + 4) == search.uid_lo;
+        return search.mode == MATCH_DISCOVERY || search.mode == MATCH_RESPONSE || search.mode == MATCH_RDM;
+    }
+    if (p->value != 0xCC || left < 26 || p[1].value != 1) return false;
+    unsigned len = p[2].value;
+    if (len < 24 || len + 2 > left || p[23].value + 24 != len || !(p[len + 1].flags & DEC_F_STOP)) return false;
+    for (unsigned i = 0; i < len + 2; i++) {
+        if (p[i].flags & (DEC_F_START | DEC_F_FRAMING | DEC_F_PARITY)) return false;
+    }
+    unsigned cc = p[20].value;
+    bool reply = cc == 0x11 || cc == 0x21 || cc == 0x31;
+    switch (search.mode) {
+    case MATCH_RDM: return true;
+    case MATCH_RESPONSE: return reply;
+    case MATCH_REFUSAL: return reply && p[16].value == 2;
+    case MATCH_DISCOVERY: return cc == 0x10 || cc == 0x11;
+    case MATCH_PID: return (p[21].value << 8 | p[22].value) == search.pid;
+    case MATCH_UID:
+        for (int i = 3; i <= 9; i += 6) {
+            if (uid_half(p + i) == search.uid_hi && uid_half(p + i + 3) == search.uid_lo) return true;
+        }
+        return false;
+    default: return false;
+    }
+}
+
+// Each candidate stays stopped through decode. Only a miss rearms Single.
+SLOW static void search_poll(const struct scope_info *si, uint32_t now) {
+    struct scope_trigger t;
+    scope_trigger(&t);
+    if (box_open() || t.sweep != SCOPE_SWEEP_SINGLE || search.proto != decode_proto() || si->stopping ||
+        (!si->running && si->singles == search.singles)) {
+        finish_search(false);
+        return;
+    }
+    if (si->running || scope_busy_ms() || !res_record_may_read()) return;
+    if (decode_capture() < 0) {
+        struct decode_status st;
+        decode_status(&st);
+        if (st.state == DECODE_BUSY) return;
+        if (st.state == DECODE_NOSIGNAL) {
+            search.singles = si->singles;
+            scope_run(true);
+            return;
+        }
+        finish_search(false);
+        toast("Check decode settings", "", now);
+        return;
+    }
+    const struct dec_item *items;
+    unsigned n = decode_items(&items);
+    for (unsigned i = 0; i < n; i++) {
+        unsigned flags = items[i].flags;
+        if (search.mode == MATCH_ERROR && !(flags & (DEC_F_FRAMING | DEC_F_PARITY | DEC_F_GAP))) continue;
+        if (search.mode == MATCH_BYTE && (items[i].value != search.byte ||
+            (search.proto == DECODE_DMX && (flags & DEC_F_START)))) continue;
+        if (search.mode == MATCH_NACK && (flags & (DEC_F_ACK | DEC_F_FRAMING))) continue;
+        if (search.mode >= MATCH_DMX && !packet_match(items + i, n - i)) continue;
+        finish_search(true);
+        scope_ui_set_dec_table(true);
+        dec_top = i;
+        toast("Match", "", now);
+        return;
+    }
+    search.singles = si->singles;
+    scope_run(true);
+}
+
 bool scope_ui_poll(uint32_t now) {
+    if (analysis_active() && box_open()) analysis_close();
+    if (analysis_active()) {
+        if (analysis_update(now)) force = true;
+        if (!force || now - last_draw < DRAW_MS) return false;
+        redraw(now);
+        return true;
+    }
     if (view.msg_title && sysmenu_about_tick(about_text)) force = true;  // About's clock
     if (!box_open() && !ui_menu_is_open(&menu)) gateware_ui_poll();
     if (autoset_active()) {
@@ -1688,7 +1933,7 @@ bool scope_ui_poll(uint32_t now) {
     }
     if (si.singles != singles_seen) {
         singles_seen = si.singles;
-        if (single_save) {
+        if (single_save && !search.proto) {
             save_due = true;
             save_at = now + SINGLE_SAVE_MS;
         }
@@ -1703,7 +1948,8 @@ bool scope_ui_poll(uint32_t now) {
     }
     // Not while a capture over the shown record runs or a Stop waits for it, nor before a record newer than the last
     // setup can be in (the lease's wait): a read's restore restarts the capture, which then never completes
-    if (decode_proto() != DECODE_OFF && (now - last_decode >= decode_gap || last_decode == 0) && !si.stopping &&
+    if (search.proto) search_poll(&si, now);
+    else if (decode_proto() != DECODE_OFF && (now - last_decode >= decode_gap || last_decode == 0) && !si.stopping &&
         !scope_busy_ms() && (!si.running || board_millis() - si.setup_ms >= scope_fresh_ms())) {
         uint32_t t0 = board_millis();
         decode_capture();  // the result (or why none) shows in the next fill

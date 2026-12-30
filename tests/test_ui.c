@@ -1159,6 +1159,33 @@ static void test_menu(void) {
     ui_menu_key(&m, KEY_RIGHT);
     ui_menu_key(&m, KEY_UP);
     CHECK(ui_menu_key(&m, KEY_F1) == UI_MENU_CHANGED && !m.editing && store[UI_CH1_POS] == -115);
+#ifdef FREEHDS_FULL_UI
+    ui_menu_key(&m, KEY_RIGHT);
+    ui_menu_key(&m, KEY_F3);
+    ui_menu_key(&m, KEY_F1);  // 7 div, past the limit
+    ui_menu_key(&m, KEY_F3);
+    CHECK(m.pad.error && store[UI_CH1_POS] == -115);
+    ui_menu_key(&m, KEY_F2);
+    ui_menu_key(&m, KEY_DOWN);
+    ui_menu_key(&m, KEY_DOWN);
+    ui_menu_key(&m, KEY_F1);  // 1
+    ui_menu_key(&m, KEY_DOWN);
+    ui_menu_key(&m, KEY_F1);  // .
+    ui_menu_key(&m, KEY_UP);
+    ui_menu_key(&m, KEY_RIGHT);
+    ui_menu_key(&m, KEY_F1);  // 2
+    CHECK(ui_menu_key(&m, KEY_F3) == UI_MENU_CHANGED && store[UI_CH1_POS] == 120);
+    static const ui_item_t unit = {"Unit", UI_ITEM_CHOICE, UI_SENSOR_UNIT, ui_sensor_units};
+    static const ui_page_t page = {"Sensor", &unit, 1, NULL};
+    ui_menu_t editor;
+    ui_menu_open(&editor, &page, &ops);
+    ui_menu_key(&editor, KEY_F3);
+    ui_menu_key(&editor, KEY_F1);
+    ui_menu_key(&editor, KEY_DOWN);
+    ui_menu_key(&editor, KEY_F1);
+    CHECK(ui_menu_key(&editor, KEY_F3) == UI_MENU_CHANGED && !strcmp(ui_user_unit, "AM"));
+    memcpy(ui_user_unit, "User", 5);
+#endif
     CHECK(ui_menu_key(&m, KEY_BACK) == UI_MENU_REDRAW && m.depth == 1);
     CHECK(ui_menu_key(&m, KEY_PLAY) == UI_MENU_IGNORED);
 

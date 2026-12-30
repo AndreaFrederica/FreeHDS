@@ -63,7 +63,12 @@ static const char *const wake_names[WAKE_CHOICES] = {"off", "dmm", "scope", "bot
 static const char *const startup_names[1] = {"off"};  // the output is always off at power-up here
 static const char *const false_only[1] = {"false"};    // a Boolean we don't have: false (JSON, unquoted)
 static const char *const true_only[1] = {"true"};      // a Boolean that is always so here
-static const char *const scheme_names[2] = {"current", "high_contrast"};  // System > Colours
+static const char *const scheme_names[] = {"current", "high_contrast",
+#ifdef EXTERNAL_FONTS
+    "amber", "ice", "green", "neon", "sunset", "silver",
+    "user1", "user2", "user3", "user4", "user5", "user6", "user7", "user8",
+#endif
+};
 static const char *const view_names[2] = {"annotations", "table"};        // Decode > View (OpenOSC's split: none here)
 
 enum { P_BRIGHT, P_DIM, P_DIM_PCT, P_SWAP, P_OFF, P_WAKE, P_HOLD, P_STARTUP, P_SCHEME, P_DEC_VIEW, P_KEEP_OFFSET, P_REF_OUT, P_COUNT };
@@ -83,7 +88,7 @@ static const struct setting_path {
     [P_WAKE] = {"power.wake", NULL, wake_names, WAKE_CHOICES, false, 0},
     [P_HOLD] = {"hold_ms", hold_ms, NULL, 1, false, 0},
     [P_STARTUP] = {"generator.startup_output", NULL, startup_names, 1, false, 0},
-    [P_SCHEME] = {"scope.appearance.scheme", NULL, scheme_names, 2, false, UI_SYS_SCHEME},
+    [P_SCHEME] = {"scope.appearance.scheme", NULL, scheme_names, sizeof scheme_names / sizeof scheme_names[0], false, UI_SYS_SCHEME},
     [P_DEC_VIEW] = {"scope.decoder.view", NULL, view_names, 2, false, UI_DEC_VIEW},
     [P_KEEP_OFFSET] = {"scope.keys.keep_offset", NULL, true_only, 1, true, 0},  // Auto Setup never moves a position
     [P_REF_OUT] = {"generator.reference_output", NULL, true_only, 1, true, 0},  // the probe terminal is always on
