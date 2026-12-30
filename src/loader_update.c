@@ -4,7 +4,37 @@
 
 #include "crc32.h"
 
-#define CHUNK 256U  // a patched image is rebuilt this much at a time
+// Decode one page or its prefix (the vectors and tag during planning).
+static bool unpack(const struct lu_blob *b, uint32_t off, uint8_t *out, uint32_t n) {
+    unsigned page = off / FLASH_PAGE;
+    if (page >= SLOT_IMAGE_MAX / FLASH_PAGE || off % FLASH_PAGE || n > FLASH_PAGE) return false;
+    unsigned start = b->pack->offsets[page], finish = b->pack->offsets[page + 1];
+    if (start >= finish || finish > b->pack->packed_size) return false;
+    const uint8_t *p = b->img[0] + start;
+    const uint8_t *end = b->img[0] + finish;
+    unsigned pos = 0;
+    while (pos < n) {
+        if (p >= end) return false;
+        unsigned flags = *p++;
+        for (int i = 0; i < 8 && pos < n; i++, flags >>= 1) {
+            if (p >= end) return false;
+            if (!(flags & 1)) {
+                out[pos++] = *p++;
+                continue;
+            }
+            if (end - p < 2) return false;
+            unsigned token = p[0] | (p[1] << 8);
+            p += 2;
+            unsigned distance = (token & 2047) + 1, count = (token >> 11) + 3;
+            if (distance > pos) return false;
+            while (count-- && pos < n) {
+                out[pos] = out[pos - distance];
+                pos++;
+            }
+        }
+    }
+    return true;
+}
 
 static bool patched(const struct lu_blob *b, int slot) { return slot == 1 && b->patch; }
 
@@ -14,23 +44,26 @@ static int kept_slot(const struct lu_flash *f, const struct slots *s) {
 }
 
 // Bytes [off, off + n) of the image linked for SLOT, with the patch applied when it has one
-static void blob_read(const struct lu_blob *b, int slot, uint32_t off, uint8_t *out, uint32_t n) {
+static bool blob_read(const struct lu_blob *b, int slot, uint32_t off, uint8_t *out, uint32_t n) {
     bool pat = patched(b, slot);
-    memcpy(out, b->img[pat ? 0 : slot] + off, n);
-    if (!pat) return;
+    if (b->pack) {
+        if (!unpack(b, off, out, n)) return false;
+    } else memcpy(out, b->img[pat ? 0 : slot] + off, n);
+    if (!pat) return true;
     const uint8_t *p = b->patch, *end = p + b->patch_len;
     uint32_t pos = 0;
     while (end - p >= 3 && pos < off + n) {
         pos += (uint32_t)(p[0] | p[1] << 8);
         uint32_t len = p[2];
         p += 3;
-        if (len > (uint32_t)(end - p)) return;  // malformed (mkslots.py never writes one): stop
+        if (len > (uint32_t)(end - p)) return false;  // malformed (mkslots.py never writes one): stop
         for (uint32_t k = 0; k < len; k++) {
             if (pos + k >= off && pos + k < off + n) out[pos + k - off] = p[k];
         }
         p += len;
         pos += len;
     }
+    return true;
 }
 
 void lu_plan(const struct lu_flash *f, const struct lu_blob *b, struct lu_plan *p) {
@@ -43,9 +76,9 @@ void lu_plan(const struct lu_flash *f, const struct lu_blob *b, struct lu_plan *
         const uint8_t *img = b->img[patched(b, i) ? 0 : i];
         uint8_t head[LOADER_TAG_OFF + sizeof(struct loader_tag)];  // all slots_image_ok reads of a patched image
         if (!img) return;
-        if (patched(b, i)) {
+        if (b->pack || patched(b, i)) {
             if (b->length[i] < sizeof head) return;
-            blob_read(b, i, 0, head, sizeof head);
+            if (!blob_read(b, i, 0, head, sizeof head)) return;
             img = head;
         }
         if (!slots_image_ok(img, b->length[i], i, &v[i])) return;
@@ -75,29 +108,21 @@ static bool program_chunk(const struct lu_flash *f, uint32_t addr, const uint8_t
 }
 
 // The CRC-32 of the whole image, as it will be programmed
-static uint32_t blob_crc(const struct lu_blob *b, int slot, uint32_t len) {
-    if (!patched(b, slot)) return crc32(0, b->img[slot], len);
-    uint8_t buf[CHUNK];
-    uint32_t crc = 0;
-    for (uint32_t off = 0; off < len; off += CHUNK) {
-        uint32_t n = len - off < CHUNK ? len - off : CHUNK;
-        blob_read(b, slot, off, buf, n);
-        crc = crc32(crc, buf, n);
+static bool blob_crc(const struct lu_blob *b, int slot, uint32_t len, uint32_t *crc) {
+    uint8_t buf[FLASH_PAGE];
+    *crc = 0;
+    for (uint32_t off = 0; off < len; off += FLASH_PAGE) {
+        uint32_t n = len - off < FLASH_PAGE ? len - off : FLASH_PAGE;
+        if (!blob_read(b, slot, off, buf, n)) return false;
+        *crc = crc32(*crc, buf, n);
     }
-    return crc;
+    return !b->pack || *crc == b->pack->crc[slot];
 }
 
-// One page (or what is left of the image in it) of the image
 static bool program_page(const struct lu_flash *f, const struct lu_blob *b, int slot, uint32_t base, uint32_t off,
                          uint32_t n) {
-    if (!patched(b, slot)) return program_chunk(f, base + off, b->img[slot] + off, n);
-    uint8_t buf[CHUNK];
-    for (uint32_t done = 0; done < n; done += CHUNK) {
-        uint32_t k = n - done < CHUNK ? n - done : CHUNK;
-        blob_read(b, slot, off + done, buf, k);
-        if (!program_chunk(f, base + off + done, buf, k)) return false;
-    }
-    return true;
+    uint8_t buf[FLASH_PAGE];
+    return blob_read(b, slot, off, buf, n) && program_chunk(f, base + off, buf, n);
 }
 
 bool lu_write(const struct lu_flash *f, const struct lu_blob *b, const struct lu_plan *p) {
@@ -105,7 +130,8 @@ bool lu_write(const struct lu_flash *f, const struct lu_blob *b, const struct lu
     // Never the slot that started this boot (or, not knowing it, the active one); A when none boots
     int slot = p->target, kept = kept_slot(f, &p->slots);
     if (p->slots.active >= 0 && slot == kept) return false;
-    uint32_t len = b->length[slot], base = SLOT_BASE(slot), crc = blob_crc(b, slot, len);
+    uint32_t len = b->length[slot], base = SLOT_BASE(slot), crc;
+    if (!blob_crc(b, slot, len, &crc)) return false;
     if (f->arm) f->arm(slot);
     bool ok = true;
     f->feed();

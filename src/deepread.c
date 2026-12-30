@@ -15,6 +15,10 @@ int8_t *deep_buffer(void) { return (int8_t *)(void *)workspace; }
 int deep_read(int ch, int8_t *dst, unsigned n) { return deep_read_at(ch, dst, 0, n); }
 
 int deep_read_at(int ch, int8_t *dst, uint32_t first, unsigned n) {
+    return deep_read_columns(ch, dst, first, n, 0);
+}
+
+int deep_read_columns(int ch, int8_t *dst, uint32_t first, unsigned n, struct span *columns) {
     struct scope_window w;
     scope_window(&w);
     if (first > w.len) first = w.len;
@@ -30,7 +34,10 @@ int deep_read_at(int ch, int8_t *dst, uint32_t first, unsigned n) {
         info.timeouts++;                             // the capture under way, which a Stop may be waiting for
         return -1;
     }
+    if (columns) columns[0] = (struct span){127, -128};
+    info.columns = columns;
     bool ok = scope_hw->record(ch, dst, first, n, w.len, &info);
+    info.columns = 0;
     scope_deep_restore();
     deep_resume(held);
     if (!ok) {

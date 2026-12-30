@@ -35,6 +35,7 @@ enum {
     UI_METER_CLAMP, UI_METER_CLAMP_PRESET, UI_METER_CLAMP_FACTOR,  // Meter > Current clamp
     UI_SER_EVENT = 0xF0, UI_SER_QUAL, UI_SER_VALUE, UI_SER_BASE, UI_SER_BURST, UI_SER_IDLE,  // Trigger, Type UART
     UI_I2C_SDA, UI_I2C_EVENT, UI_I2C_ADDR, UI_I2C_DIR, UI_I2C_QUAL, UI_I2C_DATA, UI_I2C_BYTE, UI_I2C_ACK,  // and I2C
+    UI_MATH_MODE = 0x140, UI_MATH_SOURCE, UI_MATH_POS, UI_MATH_SCALE, UI_MATH_WINDOW, UI_MATH_OPEN,
     UI_PLOT_BASE = 0x100,  // plus enum analysis_mode
     UI_SEARCH_MODE = 0x110, UI_SEARCH_BYTE, UI_SEARCH_START,
     UI_SEARCH_PID, UI_SEARCH_UID_HI, UI_SEARCH_UID_LO,
@@ -92,6 +93,10 @@ extern const ui_page_t ui_settings_menu, ui_settings_nogen_menu;  // the second 
 extern const ui_page_t ui_ch1_menu, ui_ch2_menu, ui_measure_menu, ui_gen_menu, ui_reference_menu;
 extern ui_page_t ui_trigger_menu;  // its rows follow ui_trig_rows
 // F4's Analyze menu: cursors, measurements, decode, Auto Setup, Home view, trigger level 50 %, readouts
+extern const char *const ui_math_modes[];
+extern const char *const ui_math_scales[];
+extern const char *const ui_math_windows[];
+extern const char *const ui_sources[];
 extern const ui_page_t ui_analyze_menu;
 // The other screens' Settings: the meter's (Meter, System) and the shared System page (the generator opens it directly)
 extern const ui_page_t ui_meter_settings, ui_system_menu, ui_calibration_menu;

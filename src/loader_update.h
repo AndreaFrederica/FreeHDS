@@ -15,11 +15,18 @@
 
 // With a patch, slot B's image is img[0] with the patch applied (img[1] unused, length[1] = length[0]): a list of
 // (gap u16 LE from the end of the previous run, length u8, bytes). It is rebuilt a chunk at a time, so no RAM holds it.
+// Independent compressed pages permit reconstruction without a full RAM copy.
+struct lu_pack {
+    uint32_t crc[2];
+    uint16_t packed_size;
+    uint16_t offsets[SLOT_IMAGE_MAX / FLASH_PAGE + 1];
+};
 struct lu_blob {
     const uint8_t *img[2];  // the loader linked for slot A and for slot B
     uint32_t length[2];
     const uint8_t *patch;  // NULL: img[1] is slot B's image as it is
     uint32_t patch_len;
+    const struct lu_pack *pack;  // NULL for uncompressed input
 };
 
 struct lu_flash {

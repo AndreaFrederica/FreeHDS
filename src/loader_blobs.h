@@ -3,7 +3,9 @@
 #ifndef LOADER_BLOBS_H
 #define LOADER_BLOBS_H
 
-#include <stdint.h>
+#include "loader_update.h"
+
+extern const struct lu_pack loader_pack;
 
 extern const uint8_t loader_blob_a[], loader_blob_b_patch[];
 extern const uint32_t loader_blob_a_len, loader_blob_b_patch_len;

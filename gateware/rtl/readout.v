@@ -29,6 +29,31 @@ module readout #(parameter AW = 15) (
     wire pop = move && cnt != 2'd0;
     wire got = val && g3 == gen;    // only while cnt is 0 or 1, so e1 is free then
     wire issue = !set && {1'b0, cnt} + {1'b0, fly} < 3'd2 && (!req || gnt);   // a read's end refills a clock later
+    // Follow consumed words only. Prefetch may run ahead or be discarded on a seek.
+    reg [1:0] group_mode, phase;
+    reg signed [7:0] minimum, maximum;
+    wire signed [7:0] a = group_mode[0] ? e0[15:8] : e0[7:0];
+    wire signed [7:0] b = group_mode[1] ? e0[15:8] : a;
+    wire signed [7:0] small_sample = a < b ? a : b;
+    wire signed [7:0] large_sample = a < b ? b : a;
+    wire select_group = wr && wa == `R_RD_GROUP;
+    initial begin
+        {group_mode, phase} = 4'd0;
+        {minimum, maximum} = 16'd0;
+    end
+    always @(posedge clk) begin
+        if (rst) group_mode <= 2'd0;
+        else if (select_group) group_mode <= wd[1:0];
+        if (rst || set || select_group) begin
+            phase <= 2'd0;
+            {minimum, maximum} <= 16'd0;
+        end else if (pop) begin
+            if (phase == 0 || small_sample < minimum) minimum <= small_sample;
+            if (phase == 0 || large_sample > maximum) maximum <= large_sample;
+            phase <= phase + (group_mode[1] ? 2'd2 : 2'd1);
+        end
+    end
+
     initial begin
         {pos, ask, addr} = {(3 * AW){1'b0}};
         {e0, e1, rd} = 48'd0;
@@ -63,7 +88,13 @@ module readout #(parameter AW = 15) (
                 ask  <= ask + 1'b1;
             end else if (gnt) req <= 1'b0;
         end
-        rd <= ra == `R_RD_DATA ? e0 : ra == `R_RD_POS ? {raw, {(15-AW){1'b0}}, pos} : 16'd0;
+        case (ra)
+            `R_RD_DATA: rd <= e0;
+            `R_RD_POS: rd <= {raw, {(15-AW){1'b0}}, pos};
+            `R_RD_GROUP: rd <= 16'h534D;
+            `R_RD_SPAN: rd <= {maximum, minimum};
+            default: rd <= 16'd0;
+        endcase
         if (rst) begin
             {cnt, fly} <= 4'd0;
             {req, raw} <= 2'b00;

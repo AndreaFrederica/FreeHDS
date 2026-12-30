@@ -229,13 +229,31 @@ with its edge when Auto Setup is cancelled or finds no signal), and it takes at 
 The generator output is not on AUTO: use the generator screen (F4, Play/Pause, Auto), `OUTPut`, Settings >
 Generator, or hold Play/Pause on the scope.
 
+### Math channel on the scope
+
+**F4 > Analyze > MATH** adds a violet M trace to the live grid. Choose FFT, CH1 + CH2, CH1 - CH2,
+Average or Envelope. Select OFF to hide M. The physical channels keep their controls. Position moves M
+through seven levels. Scale selects 1x, 2x or 4x. Choose CH1 or CH2 for a single-input operation.
+Full screen opens that operation in Signal analysis. Back returns to the grid with M enabled.
+M and Decode share scratch memory. Selecting either from the panel switches the other off.
+
+- FFT uses a 1024-sample block around the trigger. The strip gives the frequency span from zero to half
+  the sampling rate, the strongest peak and the vertical scale (20, 10 or 5 dB/div). Time cursors belong
+  to CH1 and CH2. The M marker is two divisions below 0 dBFS. Choose Hann, Rect or Blackman under Window.
+- Time-domain operations follow the 300 displayed columns. Addition and subtraction bound each column
+  using both inputs’ extrema, so the displayed interval can be wider than a sample-by-sample result.
+  Use the independent analysis page for sample-by-sample arithmetic. Average and Envelope accumulate
+  across refreshes until a new setup, source or record selection.
+
 ### Signal analysis
 
 Open **F4 > Analyze > Signal analysis**. Use normal sampling with at least 1024 points. The selected channel
 supplies 1024 samples around the trigger, shifted inward at a record edge. F1 takes another snapshot,
 F3 toggles repeated snapshots while running, and F4 or Back exits. Dense plots switch to points to fit the LCD.
 
-- **FFT** starts with a Hann window. F2 cycles Hann, rectangular and Blackman. Left and Right move one bin.
+- **FFT** shows the original time trace above its spectrum. Auto switches between this view and a
+  full-height spectrum. The upper trace shows the first block for a whole-record average, or the latest
+  block with smoothing. The default window is Hann. F2 cycles Hann, rectangular and Blackman. Left and Right move one bin.
   Up and Down select among five peaks. Zero dBFS represents 100 counts peak (four divisions). THD uses available
   harmonics 2 through 9 and is omitted for clipping, rectangular windows and insufficient bin separation.
   On a stopped record, Play toggles power averaging across complete, non-overlapping 1024-point blocks.

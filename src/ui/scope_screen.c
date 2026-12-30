@@ -161,17 +161,17 @@ static int kind_icon(int x, int y, unsigned kind, unsigned edge, uint8_t c) {
 
 // Trigger point: a small triangle on the grid's top edge, pointing down. Past the edge (the horizontal
 // position moved it off the screen) a triangle pointing out of the screen sits at that edge instead.
-static void position_marker(int dx, uint8_t c) {  // in the trigger source's colour, as its level and top-bar summary
+static void position_marker(int dx, int y, uint8_t c) {  // in the trigger source's colour, as its level and top-bar summary
     int lo = UI_GRID_X + 4, hi = UI_GRID_X + UI_GRID_W - 5, x = UI_SCOPE_CX + dx;
     if (x >= lo && x <= hi) {
         for (int i = 0; i < 5; i++) {
-            gfx_hline(x - (4 - i), UI_GRID_Y + i, 2 * (4 - i) + 1, c);
+            gfx_hline(x - (4 - i), y + i, 2 * (4 - i) + 1, c);
         }
         return;
     }
     bool left = x < lo;
     for (int i = 0; i < 5; i++) {  // apex at the edge, 9 rows tall at the base
-        gfx_vline(left ? UI_GRID_X + i : UI_GRID_X + UI_GRID_W - 1 - i, UI_GRID_Y + 4 - i, 2 * i + 1, c);
+        gfx_vline(left ? UI_GRID_X + i : UI_GRID_X + UI_GRID_W - 1 - i, y + 4 - i, 2 * i + 1, c);
     }
 }
 
@@ -540,8 +540,10 @@ void ui_scope_draw(const ui_scope_view_t *v, const ui_menu_t *menu) {
     bool menu_open = menu && ui_menu_is_open(menu);
     if (!menu_open && v->refs) references(v);
 
+    bool math = !menu_open && v->math_trace && !v->msg_title && !v->prog_title[0];
+    if (math) v->math_trace();
     markers(v);
-    if (!v->trig_hidden) position_marker(v->trig_x, trig_colour(v));
+    if (!v->trig_hidden) position_marker(v->trig_x, UI_GRID_Y + (math ? 15 : 0), trig_colour(v));
     if (!menu_open && v->cursors) cursor_lines(v);
 
     // The strips stack up from the cards (over the grid's last rows), over the decode strip when it is shown
@@ -552,7 +554,7 @@ void ui_scope_draw(const ui_scope_view_t *v, const ui_menu_t *menu) {
     bool strips = !menu_open && !v->msg_title && !(v->decode[0] && v->dec_table);
     bool meter = strips && v->meter.mode && !v->prog_title[0] && !v->toast[0];
     int load = strip_load(v) + (meter ? (v->meter.trend.n ? 2 : 1) : 0);
-    if (meter) meter_overlay(&v->meter, UI_GRID_Y + (v->seg[0] || v->cursors ? 19 : 7));
+    if (meter) meter_overlay(&v->meter, UI_GRID_Y + (v->math_trace || v->seg[0] || v->cursors ? 19 : 7));
     if (v->readouts && v->nmeas && strips && load <= LOAD_MOST) meas_strips(v, &bottom);
     if (!menu_open && v->cursors) {
         if (strips) cursor_strip(v, &bottom);
@@ -562,7 +564,7 @@ void ui_scope_draw(const ui_scope_view_t *v, const ui_menu_t *menu) {
         ui_tag(UI_GRID_X + UI_GRID_W - 3 - (gfx_text_width("CAL", &font_small) + 6), UI_GRID_Y + 3, 11, "CAL", &font_small,
                UI_RED, UI_WHITE);
     }
-    if (v->seg[0]) ui_tag(UI_GRID_X + 3, UI_GRID_Y + 3, 11, v->seg, &font_small, UI_PANEL, UI_TEXT);
+    if (v->seg[0]) ui_tag(UI_GRID_X + 3, UI_GRID_Y + (v->math_trace ? 20 : 3), 11, v->seg, &font_small, UI_PANEL, UI_TEXT);
     if (!menu_open && v->decode[0]) {
         if (v->dec_table) decode_table(v);
         else decode_strip(v, dec_y);

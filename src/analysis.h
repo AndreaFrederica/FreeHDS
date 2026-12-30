@@ -33,6 +33,11 @@ void analysis_saved_window(uint16_t *tb, int32_t *offset);
 void analysis_key(int key);
 bool analysis_update(uint32_t now);
 void analysis_draw(void);
+int analysis_math_get(unsigned id);
+void analysis_math_set(unsigned id, int value);
+void analysis_math_open(void);
+bool analysis_math_poll(uint32_t now, bool suspend);
+void analysis_math_draw(void);
 unsigned analysis_export(void);
 // Bode state for desktop clients. points is the number of completed frequency points.
 const char *analysis_bode_status(unsigned *points, unsigned *total);

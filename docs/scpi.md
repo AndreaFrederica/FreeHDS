@@ -359,6 +359,11 @@ allows retry. See [installation and recovery](development.md#optional-spi0-fonts
 `DEC:PROT DMX` selects DMX512 and automatic RDM checks. With DMX selected, use `DEC:RS485:SOUR` to choose
 CHAN1, CHAN2 or DIFF, and `DEC:RS485:POL` for NORM or INV. BRK marks a break,
 S prefixes the start code, ! marks a timing or framing problem, and ? flags an RDM checksum mismatch.
+The scope's M channel uses `ACQ:CONT MATH,1` (0 off, 1 FFT, 2 sum, 3 difference, 4 average, 5 envelope).
+The same command takes MSOURCE (0 CH1, 1 CH2), MPOS (-3 to 3), MSCALE (0 to 2 for 1x, 2x, 4x),
+MWINDOW (0 Hann, 1 rectangular, 2 Blackman) and MOPEN (open the independent page, no argument).
+Read a value with `ACQ:CONT? MATH` or the corresponding row name.
+
 For stopped-record search on the scope, `ACQ:CONT MATCH,2` and `ACQ:CONT BYTE,85` select the item value 0x55.
 MATCH accepts 0 Any, 1 Error, 2 Byte, 3 I²C NACK, 4 DMX start code 00, 5 RDM, 6 RDM response, 7 RDM NACK,
 8 RDM discovery command or reply, 9 PID or 10 UID. BYTE accepts 0 through 255. Set PID as a decimal integer

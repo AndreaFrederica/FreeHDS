@@ -50,6 +50,29 @@ module tb_capture;
         end
     endtask
 
+    // Check all three byte layouts through the actual MCU bus, including ring wrap.
+    task check_groups(input [1:0] mode);
+        integer col, j;
+        reg signed [7:0] lo, hi, sample_value;
+        reg [15:0] word_value;
+        begin
+            mcu.write(`R_RD_GROUP, {14'd0, mode});
+            mcu.write(`R_RD_POS, 16'd32765);
+            for (col = 0; col < 256; col = col + 1) begin
+                lo = 8'sh7F;
+                hi = 8'sh80;
+                for (j = 0; j < 4; j = j + 1) begin
+                    if (mode != 2 || !j[0]) mcu.read(`R_RD_DATA, word_value);
+                    sample_value = (mode == 1 || (mode == 2 && j[0])) ? word_value[15:8] : word_value[7:0];
+                    if (sample_value < lo) lo = sample_value;
+                    if (sample_value > hi) hi = sample_value;
+                end
+                expect_reg(`R_RD_SPAN, {hi, lo});
+            end
+            expect_reg(`R_RD_POS, mode == 2 ? 16'd509 : 16'd1021);
+        end
+    endtask
+
     initial begin
         errors = 0;
         jumps = 0;
@@ -142,6 +165,10 @@ module tb_capture;
             end
         end
         expect_reg(`R_RD_POS, 16'h0000);            // 32,768 reads went once around
+        expect_reg(`R_RD_GROUP, 16'h534D);
+        check_groups(0);
+        check_groups(1);
+        check_groups(2);
         mcu.write(`R_RD_POS, 16'd1234);             // and from any place, also the last word back to the first
         mcu.read(`R_RD_DATA, v);
         mcu.write(`R_RD_POS, 16'd1233);

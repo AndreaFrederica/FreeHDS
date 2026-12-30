@@ -455,6 +455,7 @@ static bool meter_row(uint16_t id) {
 }
 
 static int32_t op_get(uint16_t id) {
+    if (id >= UI_MATH_MODE && id <= UI_MATH_WINDOW) return analysis_math_get(id);
     if (meter_row(id)) return meter_ui_setting(id);
     if (id == UI_DMM_MODE) {
         enum meter_func f = meter_target();
@@ -599,6 +600,14 @@ SLOW static void vdiv_row(uint16_t id, int32_t v) {
 }
 
 SLOW static void op_set(uint16_t id, int32_t v) {
+    if (id >= UI_MATH_MODE && id <= UI_MATH_WINDOW) {
+        if (id == UI_MATH_MODE && v && decode_proto()) {
+            decode_set_proto(DECODE_OFF);
+            toast("Decode OFF", "", board_millis());
+        }
+        analysis_math_set(id, v);
+        return;
+    }
     if (meter_row(id)) {
         meter_ui_set_setting(id, v);
         return;
@@ -730,7 +739,11 @@ SLOW static void op_set(uint16_t id, int32_t v) {
     case UI_GEN_AMP: gen_ui_apply(UI_GEN_ROW_AMP, v); break;
     case UI_GEN_OFFSET: gen_ui_apply(UI_GEN_ROW_OFFSET, v); break;
     case UI_GEN_LOAD: gen_set_load(v ? 50 : 0); break;
-    case UI_DEC_PROTO: decode_set_proto((enum decode_proto)v); last_decode = 0; break;
+    case UI_DEC_PROTO:
+        if (v) analysis_math_set(UI_MATH_MODE, 0);
+        decode_set_proto((enum decode_proto)v);
+        last_decode = 0;
+        break;
     case UI_DEC_SOURCE: decode_set_source((int)v + 1); last_decode = 0; break;
     case UI_DEC_INPUT: decode_set_rx(v != 0); last_decode = 0; break;
     case UI_DEC_FORMAT: decode_set_ascii(v != 0); break;
@@ -789,6 +802,12 @@ SLOW static void op_action(uint16_t id) {
         search.singles = si.singles;
         scope_set_sweep(SCOPE_SWEEP_SINGLE);
         toast("Search - Back to cancel", "", board_millis());
+        force = true;
+        return;
+    }
+    if (id == UI_MATH_OPEN) {
+        menu.depth = 0;
+        analysis_math_open();
         force = true;
         return;
     }
@@ -862,6 +881,13 @@ SLOW static void op_action(uint16_t id) {
 }
 
 static bool op_enabled(uint16_t id) {
+    if (id >= UI_MATH_MODE && id <= UI_MATH_OPEN) {
+        int mode = analysis_math_get(UI_MATH_MODE);
+        if (id == UI_MATH_MODE) return true;
+        if (id == UI_MATH_WINDOW) return mode == 1;
+        if (id == UI_MATH_SOURCE) return mode == 1 || mode > 3;
+        return mode != 0;
+    }
     if (id == UI_SEARCH_MODE) return !search.proto;
     if (id == UI_SEARCH_BYTE) return search.mode == MATCH_BYTE;
     if (id == UI_SEARCH_PID) return search.mode == MATCH_PID;
@@ -1629,6 +1655,7 @@ static void fill(ui_scope_view_t *v) {
     memset(v, 0, sizeof *v);
     memcpy(v->toast, toast_keep, sizeof toast_keep);
     if (meter_display) meter_ui_overlay(&v->meter, meter_display == SCOPE_DMM_TREND);
+    if (analysis_math_get(UI_MATH_MODE) && !decode_proto()) v->math_trace = analysis_math_draw;
     v->cards = cards_on || quick;
     v->msg_title = msg;
     v->msg_keys = msg ? msg_keys : 0;
@@ -2041,6 +2068,7 @@ void scope_ui_key(int key, uint32_t now) {
         force = true;
         if (confirm && key == KEY_F1) {
             confirm = false;
+            analysis_math_set(UI_MATH_MODE, 0);
             settings_defaults();
             menu.depth = 0;  // close the menu: its rows would show the old values for a moment
             toast("Defaults restored", "", now);
@@ -2219,6 +2247,7 @@ bool scope_ui_poll(uint32_t now) {
         redraw(now);
         return true;
     }
+    if (analysis_math_poll(now, decode_proto() || box_open() || search.proto)) force = true;
     if (view.msg_title && sysmenu_about_tick(about_text)) force = true;  // About's clock
     if (!box_open() && !ui_menu_is_open(&menu)) gateware_ui_poll();
     if (autoset_active()) {

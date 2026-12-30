@@ -237,6 +237,10 @@ int deep_read_at(int ch, int8_t *dst, uint32_t first, unsigned n) {
     }
     return (int)n;
 }
+int deep_read_columns(int ch, int8_t *dst, uint32_t first, unsigned n, struct span *columns) {
+    columns[0] = (struct span){127, -128};
+    return deep_read_at(ch, dst, first, n);
+}
 static bool may_read;  // the record buffer free
 static unsigned deep_reads;
 static uint32_t read_end;  // where the last Span Record read ended
@@ -1379,6 +1383,41 @@ static void test_analysis(void) {
     }
     static uint8_t pixels[GFX_FRAME_BYTES];
     gfx_init(pixels);
+    scope_ui_set_setting(UI_MATH_MODE, 1);
+    CHECK(!decode_proto() && scope_ui_setting_enabled(UI_MATH_WINDOW), "FFT replaces decoder workspace");
+    analysis_reads = 0;
+    clock_ms += 400;
+    scope_ui_poll(clock_ms);
+    CHECK(!analysis_active() && drawn.math_trace && analysis_reads == 1, "FFT on normal screen");
+    CHECK(analysis_export() > 0, "overlay FFT is available for export");
+    scope_ui_set_setting(UI_MATH_POS, -1);
+    scope_ui_set_setting(UI_MATH_SCALE, 1);
+    clock_ms += 400;
+    scope_ui_poll(clock_ms);
+    CHECK(analysis_reads == 1, "stopped FFT position and scale reuse the capture");
+    gfx_init(pixels);
+    ui_scope_draw(&drawn, NULL);
+    int ink = 0, runs_end;
+    for (int y = UI_GRID_Y; y < UI_GRID_Y + UI_GRID_H; y++) {
+        for (int x = UI_TRACE_X0; x < UI_TRACE_X0 + 300; x++) ink += gfx_get(x, y) == UI_VIOLET;
+    }
+    CHECK(ink >= 250 && lcd_runs(pixels, &runs_end) <= LCD_RUNS_MAX, "visible M trace, %d pixels", ink);
+    scope_ui_run_row(UI_MATH_OPEN);
+    CHECK(analysis_active(), "M opens the selected standalone plot");
+    scope_ui_key(KEY_BACK, clock_ms);
+    CHECK(!analysis_active() && scope_ui_setting(UI_MATH_MODE) == 1, "Back retains M");
+    for (int m = 2; m <= 5; m++) {
+        scope_ui_set_setting(UI_MATH_MODE, m);
+        CHECK(!scope_ui_setting_enabled(UI_MATH_WINDOW) && scope_ui_setting_enabled(UI_MATH_SOURCE) == (m >= 4),
+              "M source rules %d", m);
+        clock_ms += 400;
+        scope_ui_poll(clock_ms);
+        CHECK(!analysis_active() && scope_work_in_analysis && drawn.math_trace, "M operation %d", m);
+    }
+    scope_ui_set_setting(UI_DEC_PROTO, DECODE_UART);
+    CHECK(!scope_work_in_analysis && !scope_ui_setting(UI_MATH_MODE), "decoder reclaims workspace");
+    scope_ui_set_setting(UI_DEC_PROTO, DECODE_OFF);
+    gfx_init(pixels);
     for (int mode = 0; mode < ANALYSIS_BODE; mode++) {
         analysis_open((enum analysis_mode)mode, 1);
         analysis_reads = 0;
@@ -1392,6 +1431,22 @@ static void test_analysis(void) {
         if (mode == ANALYSIS_FFT) {
             struct scope_window w;
             scope_window(&w);
+            for (int x = 0; x < ANALYSIS_COLS; x++) {
+                struct span span = scope_work.fft.trace[x];
+                int8_t *a = deep_buffer() + 4 * x;
+                int lo = a[0], hi = a[0];
+                for (int j = 1; j < 4; j++) {
+                    if (a[j] < lo) lo = a[j];
+                    if (a[j] > hi) hi = a[j];
+                }
+                CHECK(span.low == lo && span.high == hi, "FFT column %d extrema", x);
+                CHECK(gfx_get(32 + x, 56 - hi * 6 / 25) == UI_CH1, "FFT trace at %d", x);
+            }
+            analysis_key(KEY_AUTO);
+            analysis_draw();
+            CHECK(gfx_get(32, 56) != UI_CH1, "full spectrum hides waveform");
+            analysis_key(KEY_AUTO);
+            CHECK(analysis_reads == 1, "layout change reuses FFT capture");
             CHECK(analysis_export() == 4 + 4 * (6 + ANALYSIS_BINS) && !memcmp(deep_buffer(), "FFT1", 4), "FFT snapshot");
             analysis_key(KEY_CH12);
             analysis_key(KEY_CH12);

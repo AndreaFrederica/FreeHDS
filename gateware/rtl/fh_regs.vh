@@ -111,6 +111,8 @@
 `define R_TRG_COUNT   8'h3B
 `define R_RD_POS      8'h70
 `define R_RD_DATA     8'h71
+`define R_RD_GROUP    8'h98   // read 534D; write 0 low byte, 1 high, 2 packed pair
+`define R_RD_SPAN     8'h99   // signed max over min of four consumed samples
 
 // The ADC
 `define R_TRIG_OUT    8'h3C   // the compensation terminal: bits 1:0 1 kHz, the trigger's pulse, the generator's cycle

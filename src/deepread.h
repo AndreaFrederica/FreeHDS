@@ -11,7 +11,9 @@
 #define DEEP_BLOCK 600U  // reads between watchdog feeds (stock's block, 0803EFCC; its discards are left out)
 #define DEEP_TIMEOUT_MS 1000U  // per ready flag (0x4E, 0x3B), as stock's 080237F0
 
+struct span { int8_t low, high; };
 struct deep_info {
+    struct span *columns;  // optional record-port reduction, one signed min/max per four samples
     uint32_t reads, timeouts;  // records read, given up
     uint32_t mode_wait_ms, ready_wait_ms;  // last waits for 0x4E and 0x3B
     bool stopped_for_pair;     // the last pair read stopped a running acquisition and restarted it
@@ -23,6 +25,8 @@ struct deep_info {
 int deep_read(int ch, int8_t *dst, unsigned n);
 // The same from value first: a record longer than DEEP_LEN (our gateware's, to 65536) is read in pieces
 int deep_read_at(int ch, int8_t *dst, uint32_t first, unsigned n);
+// Like deep_read_at. An inverted first span means the backend needs software reduction.
+int deep_read_columns(int ch, int8_t *dst, uint32_t first, unsigned n, struct span *columns);
 // wav_measure over values first to end of a record of any length, read through deep_buffer(): a longer one in pieces,
 // twice, so the caller holds it (stopped, or the lease). False if a read failed.
 struct wav_meas;

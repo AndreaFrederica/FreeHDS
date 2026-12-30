@@ -72,6 +72,8 @@
 #define R_VRT_POS 0x68U
 #define R_RD_POS 0x70U
 #define R_RD_DATA 0x71U
+#define R_RD_GROUP 0x98U
+#define R_RD_SPAN 0x99U
 #define R_TRACE_CTRL 0xD0U
 #define R_TRACE_START0 0xD1U
 #define R_TRACE_STEP 0xD2U
@@ -1773,8 +1775,16 @@ static bool fh_record(int ch, int8_t *dst, uint32_t first, unsigned n, uint32_t 
         struct reader r;
         rd_begin(&r, &v.l, ch);
         int64_t k0 = v.l.roll ? v.trig256 / 256 - (int64_t)v.l.len + first : (int64_t)first;
+        // One RD_POS per contiguous read. An odd packed start would include an extra sample.
+        bool reduce = d->columns && !r.raw && !r.none && !v.l.roll && !v.l.peak && !wide(&v.l) &&
+                      !(n % 4) && !(first % v.l.uv) && fpga_read(R_RD_GROUP) == 0x534D;
+        if (reduce) put(R_RD_GROUP, v.l.uv == 2 ? 2 : r.b);
         for (unsigned i = 0; i < n; i++) {
             dst[i] = rd_value(&r, k0 + i);
+            if (reduce && i % 4 == 3) {
+                uint16_t span = fpga_read(R_RD_SPAN);
+                d->columns[i / 4] = (struct span){(int8_t)span, (int8_t)(span >> 8)};
+            }
             if (i % DEEP_BLOCK == DEEP_BLOCK - 1) board_watchdog_feed();
         }
         if (segs_run()) {  // one begun stays the one read: its other pieces and channel come from it

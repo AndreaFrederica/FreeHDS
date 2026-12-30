@@ -27,7 +27,7 @@ static int booted = LU_BOOTED_UNKNOWN;  // whose loader started this boot, from 
 
 static struct lu_blob blob_now(void) {
     return (struct lu_blob){{loader_blob_a, NULL}, {loader_blob_a_len, loader_blob_a_len}, loader_blob_b_patch,
-                            loader_blob_b_patch_len};
+                            loader_blob_b_patch_len, &loader_pack};
 }
 
 // The test hook: counts erases and programs of a slot write, then fails every one (the header is never written)

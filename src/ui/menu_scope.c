@@ -26,7 +26,7 @@ const char *const ui_input_names[] = {"DC", "AC", "GND", 0};
 const char *const ui_probe_names[] = {"1X", "10X", "100X", "1000X", 0};
 const char *const ui_sweep_names[] = {"Auto", "Normal", "Single", 0};
 const char *const ui_shape_names[] = {"Sine", "Square", "Ramp", "Pulse", "Triangle", "Arb", 0};
-static const char *const sources[] = {"CH1", "CH2", 0};
+const char *const ui_sources[] = {"CH1", "CH2", 0};
 static const char *const meas_sources[] = {"CH1", "CH2", "Both", 0};  // Both: a strip per channel, 4 items each
 static const char *const edges[] = {"Rising", "Falling", 0};
 static const char *const tb_modes[] = {"Auto", "Roll", "Normal", 0};  // enum scope_roll
@@ -77,7 +77,7 @@ static const ui_item_t tb_items[] = {
 static PAGE(tb_page, "Timebase", tb_items);
 
 static const ui_item_t trig_items[] = {
-    {"Source", UI_ITEM_CHOICE, UI_TRIG_SOURCE, sources},
+    {"Source", UI_ITEM_CHOICE, UI_TRIG_SOURCE, ui_sources},
     {"Edge", UI_ITEM_CHOICE, UI_TRIG_EDGE, edges},
     {"Level", UI_ITEM_NUMBER, UI_TRIG_LEVEL, &trig_level},
     {"Trigger 50%", UI_ITEM_ACTION, UI_AN_LEVEL50, 0},  // also in Analyze; OpenOSC's page order (#201)
@@ -136,7 +136,7 @@ static const char *const whens[] = {"Greater", "Less", "Inside", "Outside", "Any
 static const ui_item_t trig_all[] = {
     {"Type", UI_ITEM_CHOICE, UI_TRIG_KIND, trig_kind_names},
     {"Source", UI_ITEM_CHOICE, UI_TRIG_SOURCE, trig_sources},
-    {"SDA", UI_ITEM_CHOICE, UI_I2C_SDA, sources},
+    {"SDA", UI_ITEM_CHOICE, UI_I2C_SDA, ui_sources},
     {"Edge", UI_ITEM_CHOICE, UI_TRIG_EDGE, edges3},
     {"Edge", UI_ITEM_CHOICE, UI_TRIG_EDGE, edges},
     {"Polarity", UI_ITEM_CHOICE, UI_TRIG_EDGE, polarities},
@@ -157,7 +157,7 @@ static const ui_item_t trig_all[] = {
     {"Data", UI_ITEM_NUMBER, UI_I2C_DATA, &ser_value},
     {"Byte", UI_ITEM_NUMBER, UI_I2C_BYTE, &ser_burst},  // 0: any
     {"ACK", UI_ITEM_CHOICE, UI_I2C_ACK, i2c_acks},
-    {"Level of", UI_ITEM_CHOICE, UI_TRIG_SOURCE, sources},
+    {"Level of", UI_ITEM_CHOICE, UI_TRIG_SOURCE, ui_sources},
     {"Level", UI_ITEM_NUMBER, UI_TRIG_LEVEL, &trig_level},
     {"Level 2", UI_ITEM_NUMBER, UI_TRIG_LEVEL2, &trig_level},
     {"When", UI_ITEM_CHOICE, UI_TRIG_WHEN, whens},
@@ -299,7 +299,7 @@ _Static_assert(sizeof can_rates / sizeof can_rates[0] == UI_CAN_RATE_N + 1, "one
 static const ui_item_t dec_items[] = {
     {"Protocol", UI_ITEM_CHOICE, UI_DEC_PROTO, ui_decode_names},
     {"Input", UI_ITEM_CHOICE, UI_DEC_INPUT, dec_inputs},  // RS-485 and CAN
-    {"Source", UI_ITEM_CHOICE, UI_DEC_SOURCE, sources},  // UART data, I2C SDA, SPI clock, MDC; 1-Wire, IR, WS2812
+    {"Source", UI_ITEM_CHOICE, UI_DEC_SOURCE, ui_sources},  // UART data, I2C SDA, SPI clock, MDC; 1-Wire, IR, WS2812
     {"Baud", UI_ITEM_CHOICE, UI_DEC_BAUD, bauds},
     {"Bit rate", UI_ITEM_CHOICE, UI_DEC_BITRATE, can_rates},  // CAN only
     {"Format", UI_ITEM_CHOICE, UI_DEC_FORMAT, dec_formats},  // UART, RS-232, RS-485 on the strip (the table shows both)
@@ -307,6 +307,20 @@ static const ui_item_t dec_items[] = {
     {"Search", UI_ITEM_MENU, 0, &search_page},
 };
 static PAGE(dec_page, "Decode", dec_items);
+
+const char *const ui_math_modes[] = {"OFF", "FFT", "CH1 + CH2", "CH1 - CH2", "Average", "Envelope", 0};
+const char *const ui_math_scales[] = {"1x", "2x", "4x", 0};
+const char *const ui_math_windows[] = {"Hann", "Rect", "Blackman", 0};
+static const ui_num_t math_pos = {-3, 3, 0, 1, 0, false};
+static const ui_item_t math_items[] = {
+    {"M", UI_ITEM_CHOICE, UI_MATH_MODE, ui_math_modes},
+    {"Source", UI_ITEM_CHOICE, UI_MATH_SOURCE, ui_sources},
+    {"Position", UI_ITEM_NUMBER, UI_MATH_POS, &math_pos},
+    {"Scale", UI_ITEM_CHOICE, UI_MATH_SCALE, ui_math_scales},
+    {"Window", UI_ITEM_CHOICE, UI_MATH_WINDOW, ui_math_windows},
+    {"Full screen", UI_ITEM_ACTION, UI_MATH_OPEN, 0},
+};
+static PAGE(math_page, "MATH", math_items);
 
 static const ui_item_t plot_items[] = {
     {"FFT", UI_ITEM_ACTION, UI_PLOT_BASE + ANALYSIS_FFT, 0},
@@ -336,6 +350,7 @@ static const ui_item_t analyze_items[] = {
     {"Force trigger", UI_ITEM_ACTION, UI_TRIG_FORCE, 0},
     {"Readouts", UI_ITEM_TOGGLE, UI_DISP_READOUTS, 0},
     {"Signal analysis", UI_ITEM_MENU, 0, &plot_page},
+    {"MATH", UI_ITEM_MENU, 0, &math_page},
 };
 static const uint8_t analyze_jump[3] = {0, 1, 2};
 const ui_page_t ui_analyze_menu = {"Analyze", analyze_items, COUNT(analyze_items), analyze_jump};
@@ -360,7 +375,7 @@ void ui_disp_offer(bool ours) { disp_page.count = (uint8_t)(ours ? COUNT(disp_it
 static const char *const ref_slots[] = {"R1", "R2", "R3", "R4", 0};
 static const char *const ref_modes[] = {"OFF", "Fixed", "Follow", 0};
 static const ui_item_t ref_items[] = {
-    {"Source", UI_ITEM_CHOICE, UI_REF_SOURCE, sources},
+    {"Source", UI_ITEM_CHOICE, UI_REF_SOURCE, ui_sources},
     {"Slot", UI_ITEM_CHOICE, UI_REF_SLOT, ref_slots},
     {"Save", UI_ITEM_ACTION, UI_REF_SAVE, 0},
     {"Clear", UI_ITEM_ACTION, UI_REF_CLEAR, 0},

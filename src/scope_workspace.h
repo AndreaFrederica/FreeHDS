@@ -1,16 +1,17 @@
 #ifndef SCOPE_WORKSPACE_H
 #define SCOPE_WORKSPACE_H
 #include "analysis.h"
+#include "deepread.h"
+#include "scope.h"
 #include "wav_calc.h"
 
 // Decoders use thresholded bits only during a capture. Their retained rows
 // live separately, so a host can still read them while a plot is open.
-struct span { int8_t low, high; };
 struct waveform {
-    struct span trace[ANALYSIS_COLS];
+    struct span trace[SCOPE_SCREEN_POINTS / 2];
     union {
-        struct span learned[ANALYSIS_COLS];
-        struct { int16_t low, high; } mean[ANALYSIS_COLS];
+        struct span learned[SCOPE_SCREEN_POINTS / 2];
+        struct { int16_t low, high; } mean[SCOPE_SCREEN_POINTS / 2];
     };
     int low, high, shortest, longest;
     struct pulse_event { uint16_t start, width, kind; } events[ANALYSIS_N / 2];
@@ -21,6 +22,8 @@ union scope_workspace {
     uint8_t bits[65536 / 8];
     struct {
         float power[ANALYSIS_BINS], average[ANALYSIS_BINS];
+        struct span trace[ANALYSIS_COLS];
+        uint8_t tops[ANALYSIS_COLS];
     } fft;
     struct { int8_t x[ANALYSIS_N], y[ANALYSIS_N]; } xy;
     struct waveform wave;

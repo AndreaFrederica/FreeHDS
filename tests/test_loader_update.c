@@ -92,7 +92,7 @@ static void make_blob(uint32_t len, uint32_t version) {
     make_loader(img[0], len, 0, version);
     if (!patched_mode) {
         make_loader(img[1], len, 1, version);
-        blob = (struct lu_blob){{img[0], img[1]}, {len, len}, NULL, 0};
+        blob = (struct lu_blob){{img[0], img[1]}, {len, len}, NULL, 0, NULL};
         return;
     }
     memcpy(img[1], img[0], len);
@@ -101,7 +101,7 @@ static void make_blob(uint32_t len, uint32_t version) {
     for (uint32_t i = 1000; i < 1400 && i < len; i++) img[1][i] ^= 0x3C;  // a run over 255 bytes, over a chunk edge
     img[1][len - 1] ^= 1;
     uint32_t n = make_patch(patch_buf, img[0], img[1], len);
-    blob = (struct lu_blob){{img[0], NULL}, {len, len}, patch_buf, n};
+    blob = (struct lu_blob){{img[0], NULL}, {len, len}, patch_buf, n, NULL};
 }
 
 // Flash with slot A at version VA and slot B at VB (0: erased), each image LEN bytes, no main image
@@ -204,18 +204,18 @@ static void refusals(void) {
     make_blob(4000, 4);
     memcpy(tmp[0], img[0], 4000);
     memcpy(tmp[1], img[1], 4000);
-    bad = (struct lu_blob){{tmp[0], tmp[1]}, {4000, 4000}, NULL, 0};
+    bad = (struct lu_blob){{tmp[0], tmp[1]}, {4000, 4000}, NULL, 0, NULL};
     lu_plan(&fl, &bad, &p);
     CHECK(p.status == LU_NEEDED);
-    bad = (struct lu_blob){{tmp[1], tmp[0]}, {4000, 4000}, NULL, 0};  // swapped links
+    bad = (struct lu_blob){{tmp[1], tmp[0]}, {4000, 4000}, NULL, 0, NULL};  // swapped links
     lu_plan(&fl, &bad, &p);
     CHECK(p.status == LU_BAD_BLOB);
     CHECK(!lu_write(&fl, &bad, &p));
-    bad = (struct lu_blob){{tmp[0], tmp[1]}, {4000, SLOT_IMAGE_MAX + 2U}, NULL, 0};
+    bad = (struct lu_blob){{tmp[0], tmp[1]}, {4000, SLOT_IMAGE_MAX + 2U}, NULL, 0, NULL};
     lu_plan(&fl, &bad, &p);
     CHECK(p.status == LU_BAD_BLOB);
     tmp[1][LOADER_TAG_OFF + 4] = 9;  // versions differ between the links
-    bad = (struct lu_blob){{tmp[0], tmp[1]}, {4000, 4000}, NULL, 0};
+    bad = (struct lu_blob){{tmp[0], tmp[1]}, {4000, 4000}, NULL, 0, NULL};
     lu_plan(&fl, &bad, &p);
     CHECK(p.status == LU_BAD_BLOB);
     tmp[1][LOADER_TAG_OFF] ^= 1;  // no tag
@@ -226,20 +226,20 @@ static void refusals(void) {
     // B's entry point, as linked for B (A's has A's address), then optionally a version in the tag
     uint8_t pp[12] = {4, 0, 4};
     put32(pp + 3, SLOT_BASE(1) + 0x41U);
-    bad = (struct lu_blob){{tmp[0], NULL}, {4000, 4000}, pp, 7};
+    bad = (struct lu_blob){{tmp[0], NULL}, {4000, 4000}, pp, 7, NULL};
     lu_plan(&fl, &bad, &p);
     CHECK(p.status == LU_NEEDED);  // the patch is all that makes B's vectors right
-    bad = (struct lu_blob){{tmp[0], NULL}, {4000, 4000}, pp, 0};
+    bad = (struct lu_blob){{tmp[0], NULL}, {4000, 4000}, pp, 0, NULL};
     lu_plan(&fl, &bad, &p);
     CHECK(p.status == LU_BAD_BLOB);  // without it B's entry is A's
     pp[7] = LOADER_TAG_OFF + 4 - 8, pp[8] = 0, pp[9] = 1, pp[10] = 9;  // from the entry to the tag: B says 9, A 4
-    bad = (struct lu_blob){{tmp[0], NULL}, {4000, 4000}, pp, 11};
+    bad = (struct lu_blob){{tmp[0], NULL}, {4000, 4000}, pp, 11, NULL};
     lu_plan(&fl, &bad, &p);
     CHECK(p.status == LU_BAD_BLOB);  // the links disagree on the version
     pp[10] = 4;
     lu_plan(&fl, &bad, &p);
     CHECK(p.status == LU_NEEDED);
-    bad = (struct lu_blob){{NULL, tmp[1]}, {0, 4000}, NULL, 0};
+    bad = (struct lu_blob){{NULL, tmp[1]}, {0, 4000}, NULL, 0, NULL};
     lu_plan(&fl, &bad, &p);
     CHECK(p.status == LU_BAD_BLOB);
     CHECK(memcmp(mem, before, sizeof mem) == 0);

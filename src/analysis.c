@@ -10,6 +10,8 @@
 #include "ui/fonts.h"
 #include "ui/widgets.h"
 #include "ui/language.h"
+#include "ui/menu_scope.h"
+#include "ui/scope_screen.h"
 
 #define N ANALYSIS_N
 #define COLS ANALYSIS_COLS
@@ -35,14 +37,19 @@ static struct {
     bool pending, continuous, learn, marker, dots;
     enum analysis_mode mode;
     int channel, cursor, option, peak, bad;
-    uint32_t last, captures, failures;
+    uint32_t last, captures, failures, setup, stops;
+    bool running;
+    int32_t pan;
+    unsigned timebase;
+    uint8_t segment;
+    uint16_t probe[2];
     const char *error;
     float rate, volts_div;
     int position;
     unsigned first;
     unsigned blocks, smoothing, averaged, scale;
     float ratio;
-    bool difference, details;
+    bool difference, details, full_fft, overlay;
     uint16_t saved_tb, sweep_tb;
     int32_t saved_offset;
     float sweep_bin;
@@ -62,7 +69,7 @@ static bool paired(void) {
     return plot.difference || (plot.mode >= ANALYSIS_GAIN && plot.mode <= ANALYSIS_XY) || plot.mode == ANALYSIS_BODE;
 }
 
-bool analysis_active(void) { return scope_work_in_analysis; }
+bool analysis_active(void) { return scope_work_in_analysis && !plot.overlay; }
 void analysis_saved_window(uint16_t *tb, int32_t *offset) {
     if (plot.mode == ANALYSIS_BODE && plot.continuous && plot.option && *tb == plot.sweep_tb) {
         *tb = plot.saved_tb;
@@ -95,6 +102,7 @@ static void stop_sweep(void) {
 
 void analysis_close(void) {
     stop_sweep();
+    plot.overlay = false;
     scope_work_in_analysis = false;
 }
 
@@ -111,6 +119,72 @@ void analysis_open(enum analysis_mode mode, int channel) {
         plot.pending = false;
         plot.error = "Auto, CH1+2, sine ON. F1 start";
     }
+}
+
+// Independent of the channel selected for the front-panel keys.
+static int8_t math_settings[UI_MATH_WINDOW - UI_MATH_MODE + 1];
+static const enum analysis_mode math_modes[] = {ANALYSIS_FFT, ANALYSIS_FFT, ANALYSIS_ADD, ANALYSIS_SUB,
+                                                 ANALYSIS_AVG, ANALYSIS_ENV};
+
+int analysis_math_get(unsigned id) { return math_settings[id - UI_MATH_MODE]; }
+
+void analysis_math_set(unsigned id, int value) {
+    if (id < UI_MATH_MODE || id > UI_MATH_WINDOW) return;
+    if (id == UI_MATH_MODE && (unsigned)value >= sizeof math_modes / sizeof math_modes[0]) return;
+    if (id == UI_MATH_SOURCE && (unsigned)value > 1) return;
+    if (id == UI_MATH_POS && (value < -3 || value > 3)) return;
+    if ((id == UI_MATH_SCALE || id == UI_MATH_WINDOW) && (unsigned)value > 2) return;
+    math_settings[id - UI_MATH_MODE] = (int8_t)value;
+    if (plot.overlay && id != UI_MATH_POS && id != UI_MATH_SCALE) analysis_close();
+}
+
+void analysis_math_open(void) {
+    int mode = analysis_math_get(UI_MATH_MODE);
+    if (!mode) return;
+    analysis_open(math_modes[mode], 1 + analysis_math_get(UI_MATH_SOURCE));
+    if (plot.mode == ANALYSIS_FFT) {
+        plot.option = analysis_math_get(UI_MATH_WINDOW);
+        plot.scale = analysis_math_get(UI_MATH_SCALE);
+    }
+}
+
+bool analysis_math_poll(uint32_t now, bool suspend) {
+    if (suspend || !analysis_math_get(UI_MATH_MODE)) {
+        if (plot.overlay) analysis_close();
+        return false;
+    }
+    if (!plot.overlay) {
+        analysis_math_open();
+        plot.overlay = true;
+    }
+    struct scope_info si;
+    scope_info(&si);
+    int32_t pan = scope_hoff_shown();
+    struct scope_segs segments;
+    scope_segs(&segments);
+    struct scope_channel a, b;
+    scope_channel(plot.channel, &a);
+    scope_channel(2, &b);
+    if (si.setup_ms != plot.setup || si.stops != plot.stops || si.running != plot.running ||
+        plot.pan != pan || plot.timebase != si.timebase || plot.segment != segments.shown ||
+        plot.probe[0] != a.probe || plot.probe[1] != b.probe) {
+        plot.segment = segments.shown;
+        plot.probe[0] = a.probe;
+        plot.probe[1] = b.probe;
+        plot.pan = pan;
+        plot.timebase = si.timebase;
+        plot.setup = si.setup_ms;
+        plot.stops = si.stops;
+        plot.running = si.running;
+        plot.pending = plot.learn = true;
+        plot.captures = 0;
+    }
+    plot.continuous = si.running;
+    if (!analysis_update(now)) return false;
+    // Releasing a held record may itself restart acquisition. That restart is not a control change.
+    scope_info(&si);
+    plot.setup = si.setup_ms;
+    return true;
 }
 
 static const char *const pulse_kind[] = {"Any", "Short", "Long", "Runt"};
@@ -235,6 +309,7 @@ void analysis_key(int key) {
             plot.channel = plot.difference ? 1 : source;
             plot.marker = false;
         }
+        if (key == KEY_AUTO) plot.full_fft = !plot.full_fft;
         if (key == KEY_HOR) plot.scale = (plot.scale + 1) % 3;
         if (key == KEY_MEASURE) plot.details = !plot.details;
         if (key == KEY_TRIG) plot.smoothing = !plot.smoothing ? 4 : plot.smoothing == 4 ? 16 : 0;
@@ -335,12 +410,16 @@ static int distance(int a, int b) { return a > b ? a - b : b - a; }
 static void waveform(const int8_t *a, const int8_t *b, int pos_b, float ratio) {
     struct waveform *w = &scope_work.wave;
     int cost = 0;
-    for (int x = 0; x < COLS; x++) {
+    int width = plot.overlay ? 2 : 4;
+    int cols = plot.overlay ? SCOPE_SCREEN_POINTS / 2 : COLS;
+    for (int x = 0; x < cols; x++) {
         struct span s = {127, -128};
-        for (int i = x * 4; i < x * 4 + 4; i++) {
+        for (int i = x * width; i < (x + 1) * width; i++) {
             float v = (float)(a[i] - plot.position);
             if (plot.mode == ANALYSIS_ADD || plot.mode == ANALYSIS_SUB) {
-                float other = (float)(b[i] - pos_b) * ratio;
+                // Screen pairs are max/min intervals. Subtract the opposite endpoint.
+                int j = plot.overlay && plot.mode == ANALYSIS_SUB ? (i ^ 1) : i;
+                float other = (float)(b[j] - pos_b) * ratio;
                 v += plot.mode == ANALYSIS_ADD ? other : -other;
             }
             int8_t y = limit((int)(v + (v < 0 ? -0.5f : 0.5f)));
@@ -399,6 +478,16 @@ static const char *read_record(void) {
     scope_channel(plot.channel, &a);
     scope_channel(2, &b);
     if (!a.on || (paired() && !b.on)) return "Enable input channels";
+    if (plot.overlay && plot.mode != ANALYSIS_FFT) {
+        int8_t *samples = deep_buffer();
+        if (scope_read_screen(plot.channel, samples, SCOPE_SCREEN_POINTS) != SCOPE_SCREEN_POINTS ||
+            (paired() && scope_read_screen(2, samples + N, SCOPE_SCREEN_POINTS) != SCOPE_SCREEN_POINTS))
+            return "Record read failed";
+        plot.volts_div = (float)scope_range_mv(a.rec_range) * a.probe * 0.001f;
+        plot.position = a.rec_pos;
+        if (plot.learn) plot.captures = 0;
+        return NULL;
+    }
     if (window.roll || window.peak || window.len < N || window.rate_hz <= 0) return "Use normal sampling, 1024+ pts";
     int stride = plot.mode == ANALYSIS_BODE ? plot.stride : 1;
     unsigned width = N * (unsigned)stride;
@@ -418,7 +507,10 @@ static const char *read_record(void) {
         plot.blocks = window.len / N;
         first = (int)(window.len % N) / 2;
     }
-    bool ok = read_input(plot.channel, left, (unsigned)first, stride);
+    bool ok;
+    if (plot.mode == ANALYSIS_FFT && !plot.difference && !plot.overlay)
+        ok = deep_read_columns(plot.channel, left, (unsigned)first, N, scope_work.fft.trace) == N;
+    else ok = read_input(plot.channel, left, (unsigned)first, stride);
     if (ok && paired()) ok = read_input(2, right, (unsigned)first, stride);
     if (!ok) return "Record read failed";
     if (plot.rate != (float)window.rate_hz || div != plot.volts_div || plot.first != (unsigned)first) plot.averaged = 0;
@@ -546,6 +638,22 @@ static const char *capture_metrics(void) {
 }
 #endif
 
+// Preserve the first FFT block before averaging or a host request reuses deep_buffer().
+static void fft_trace(const int8_t *a, const int8_t *b, int pos_b, float ratio) {
+    struct span *trace = scope_work.fft.trace;
+    if (!b && trace[0].low <= trace[0].high) return;
+    for (int x = 0; x < COLS; x++) {
+        struct span s = {127, -128};
+        for (int i = 4 * x; i < 4 * x + 4; i++) {
+            int8_t v = a[i];
+            if (b) v = limit((int)(a[i] - plot.position - (b[i] - pos_b) * ratio));
+            if (v < s.low) s.low = v;
+            if (v > s.high) s.high = v;
+        }
+        trace[x] = s;
+    }
+}
+
 static const char *capture(void) {
     bool held = deep_hold();
     struct scope_info si;
@@ -568,6 +676,15 @@ static const char *capture(void) {
     if (plot.mode == ANALYSIS_FFT || plot.mode == ANALYSIS_GAIN) {
         float *scratch = (float *)(void *)(right + N);
         int8_t *other = plot.difference ? right : NULL;
+        if (plot.mode == ANALYSIS_FFT && !plot.overlay) {
+            fft_trace(left, other, b.rec_pos, ratio);
+            // Budget LCD runs once per acquisition, before the five band paints.
+            const struct span *trace = scope_work.fft.trace;
+            int cost = 0;
+            for (int i = 1; i < COLS; i++)
+                cost += distance(trace[i].low, trace[i - 1].low) + distance(trace[i].high, trace[i - 1].high);
+            plot.dots = cost > 6500;
+        }
         bool clipped = analysis_power_pair(left, other, ratio, plot.option, scratch, scope_work.fft.power, 0);
         // Full-record averaging runs only on a stopped acquisition. Drop the
         // partial edges equally so every window has the same coherent gain.
@@ -774,7 +891,8 @@ static bool sweep_update(uint32_t now, const struct scope_info *si) {
 }
 
 bool analysis_update(uint32_t now) {
-    if (!plot.pending && (!plot.continuous || now - plot.last < 300)) return false;
+    unsigned interval = plot.mode == ANALYSIS_FFT ? 100 : 300;
+    if (!plot.pending && (!plot.continuous || now - plot.last < interval)) return false;
     struct scope_info si;
     scope_info(&si);
     if (plot.mode == ANALYSIS_BODE) return sweep_update(now, &si);
@@ -796,7 +914,7 @@ bool analysis_update(uint32_t now) {
 // Snapshot the chart before handing the buffer to a streaming USB/BLE reply.
 // Four ASCII bytes select the record layout. Values are little-endian floats.
 unsigned analysis_export(void) {
-    if (!analysis_active() || !plot.captures || plot.pending || plot.error || !res_record_may_read()) return 0;
+    if (!scope_work_in_analysis || !plot.captures || plot.pending || plot.error || !res_record_may_read()) return 0;
     uint8_t *buf = (uint8_t *)deep_buffer();
     _Static_assert(4 + SWEEP_CAP * 12 <= DEEP_LEN, "Bode snapshot");
     if (plot.mode == ANALYSIS_BODE) {
@@ -909,6 +1027,94 @@ static void draw_record(void) {
 }
 #endif
 
+static void math_curve(bool fft, int baseline, int scale) {
+    int last = 0;
+    const int cols = SCOPE_SCREEN_POINTS / 2;
+    for (int i = 0; i < cols; i++) {
+        int high, low;
+        if (fft) {
+            const float *p = scope_work.fft.power;
+            int k = i * BINS / cols;
+            float power = p[k];
+            if ((i + 1) * BINS / cols > k + 1 && p[k + 1] > power) power = p[k + 1];
+            high = low = baseline - (int)(power * scale * 1.25f);
+        } else {
+            struct span span = scope_work.wave.trace[i];
+            high = baseline - scale * span.high;
+            low = baseline - scale * span.low;
+        }
+        int col = UI_TRACE_X0 + i;
+        if (fft && high > baseline + 100) high = low = baseline + 100;
+        if (i && (distance(high, last) < 8 || (fft && (high < baseline + 50 || last < baseline + 50)))) {
+            int peak = high < last ? high : last;
+            gfx_vline(high < last ? col : col - 1, peak, distance(high, last) + 1, UI_VIOLET);
+        }
+        if (low - high < 8) gfx_vline(col, high, low - high + 1, UI_VIOLET);
+        else {
+            gfx_pixel(col, high, UI_VIOLET);
+            gfx_pixel(col, low, UI_VIOLET);
+        }
+        last = low;
+    }
+}
+
+void analysis_math_draw(void) {
+    if (!plot.overlay) return;
+    const int scale = 1 << analysis_math_get(UI_MATH_SCALE);
+    int center = UI_SCOPE_CY - 25 * analysis_math_get(UI_MATH_POS);
+    bool fft = plot.mode == ANALYSIS_FFT;
+    // Keep all seven positions distinct while leaving space for the scale strip.
+    int baseline = fft ? 77 - 14 * analysis_math_get(UI_MATH_POS) : center;
+    gfx_rect_t was = gfx_clip_get();
+    gfx_clip(0, UI_GRID_Y, GFX_W, UI_GRID_H);
+    ui_tag(0, (fft ? baseline + 50 : center) - 7, 14, "M", &font_small, UI_VIOLET, UI_BLACK);
+    if (!plot.error && plot.captures) math_curve(fft, baseline, scale);
+    gfx_clip_set(was);
+    const int y = UI_GRID_Y + 2;
+    gfx_fill(UI_TRACE_X0, UI_GRID_Y, 300, 15, UI_BG);
+    int x = label(16, y, ui_tr(titles[plot.mode]), UI_VIOLET);
+    if (!paired()) x = label(x, y, plot.channel == 1 ? "CH1" : "CH2", UI_VIOLET);
+    if (plot.error || !plot.captures) {
+        label(x, y, ui_tr(plot.error ? plot.error : "Waiting for record"), UI_ACCENT);
+        return;
+    }
+    char text[20];
+    if (fft) {
+        x = number(x, y, 20 / scale, 0, "dB/div");
+        x = label(x, y, "0-", UI_MUTED);
+        x = label(x, y, ui_fmt_si_short(text, plot.rate / 2, "Hz"), UI_VIOLET);
+        if (plot.tone.peaks[0]) {
+            x = label(x + 3, y, "Pk", UI_MUTED);
+            label(x, y, ui_fmt_si_short(text, plot.tone.bin * plot.rate / N, "Hz"), UI_VIOLET);
+        }
+    } else label(x, y, ui_fmt_si_short(text, plot.volts_div / scale, "V/div"), UI_VIOLET);
+}
+
+static void fft_wave(void) {
+    uint8_t colour = plot.channel == 1 ? UI_CH1 : UI_CH2;
+    for (int i = -2; i <= 2; i++) gfx_hdots(32, 56 + i * 12, 257, i ? 8 : 2, UI_FRAME);
+    const struct span *trace = scope_work.fft.trace;
+    int last = 56;
+    for (int i = 0; i < COLS; i++) {
+        int top = 56 - trace[i].high * 6 / 25;
+        int bottom = 56 - trace[i].low * 6 / 25;
+        if (plot.dots) {
+            gfx_pixel(32 + i, top, colour);
+            gfx_pixel(32 + i, bottom, colour);
+            continue;
+        }
+        int next = (top + bottom) / 2;
+        if (i && last < top) top = last;
+        if (i && last > bottom) bottom = last;
+        last = next;
+        gfx_vline(32 + i, top, bottom - top + 1, colour);
+    }
+    char text[20];
+    label(32, 88, ui_fmt_si_short(text, N / plot.rate, "s"), colour);
+    label(118, 88, ui_fmt_si_short(text, 2 * plot.volts_div, "V/div"), UI_MUTED);
+    label(217, 88, ui_fmt_si_short(text, plot.rate / 2, "Hz"), UI_CH2);
+}
+
 static void spectrum(void) {
     const float *p = scope_work.fft.power;
     static const int scales[] = {20, 10, 5};
@@ -928,24 +1134,40 @@ static void spectrum(void) {
         }
         return;
     }
+    bool split = plot.mode == ANALYSIS_FFT && !plot.full_fft;
+    int start = split ? 104 : 24, step = split ? 20 : 40;
+    if (split) fft_wave();
     int cost = 0, previous = 184;
+    uint8_t *tops = scope_work.fft.tops;
     for (int x = 0; x < COLS; x++) {
         float power = p[x * 2] > p[x * 2 + 1] ? p[x * 2] : p[x * 2 + 1];
         int top = row(80 + (int)(40 * power / db));
+        if (split) top = 92 + top / 2;
+        tops[x] = (uint8_t)top;
         cost += distance(top, previous);
         previous = top;
     }
+    bool dense = cost > (split ? 1500 : 3000);
     for (int x = 0; x < COLS; x++) {
-        float power = p[x * 2] > p[x * 2 + 1] ? p[x * 2] : p[x * 2 + 1];
-        int top = row(80 + (int)(40 * power / db));
-        gfx_vline(32 + x, top, cost > 3000 ? 1 : 185 - top, UI_CH2);
+        int top = tops[x];
+        // On a busy spectrum keep the five strongest lines visible above the noise floor.
+        bool bar = !dense;
+        if (split && dense) {
+            for (int i = 0; i < 5 && plot.tone.peaks[i]; i++)
+                if (plot.tone.peaks[i] / 2 == x) bar = true;
+        }
+        gfx_vline(32 + x, top, bar ? 185 - top : 1, UI_CH2);
     }
-    for (int y = 0; y <= 4; y++) number(3, 19 + 40 * y, (float)(-db * y), 0, "");
+    for (int y = 0; y <= 4; y++) number(3, start - 5 + step * y, (float)(-db * y), 0, "");
     if (!plot.tone.peaks[0]) {
         label(32, 190, ui_tr("No signal"), UI_ACCENT);
         return;
     }
-    gfx_vline(32 + plot.cursor / 2, 24, 161, UI_PINK);
+    int marker = 32 + plot.cursor / 2;
+    if (split) {
+        gfx_hline(marker - 2, start, 5, UI_PINK);
+        for (int y = start; y <= 184; y += 4) gfx_pixel(marker, y, UI_PINK);
+    } else gfx_vline(marker, start, 185 - start, UI_PINK);
     float bin = plot.marker ? (float)plot.cursor : plot.tone.bin;
     int x = frequency(12, 190, bin * plot.rate / N);
     x = number(x + 4, 190, p[plot.cursor], 1, "dBFS");
@@ -1046,7 +1268,7 @@ static void draw_wave(void) {
         }
         gfx_vline(x, high, low - high + 1, UI_VIOLET);
         if (i) {
-            int last_low = row(w->trace[i-1].low), last_high = row(w->trace[i-1].high);
+            int last_low = row(w->trace[i - 1].low), last_high = row(w->trace[i - 1].high);
             if (low < last_high) gfx_line(x - 1, last_high, x, low, UI_VIOLET);
             if (high > last_low) gfx_line(x - 1, last_low, x, high, UI_VIOLET);
         }
@@ -1096,7 +1318,11 @@ void analysis_draw(void) {
     else if (plot.details) spectrum();
     else {
         for (int y = 24; y <= 184; y += 4) gfx_hdots(32, y, 257, 32, UI_FRAME);
-        for (int i = 0; i <= 4; i++) gfx_hdots(32, 24 + i * 40, 257, 4, UI_FRAME);
+        if (plot.mode == ANALYSIS_FFT && !plot.full_fft) {
+            for (int y = 104; y <= 184; y += 20) gfx_hdots(32, y, 257, 4, UI_FRAME);
+        } else {
+            for (int i = 0; i <= 4; i++) gfx_hdots(32, 24 + i * 40, 257, 4, UI_FRAME);
+        }
         if (plot.mode == ANALYSIS_FFT || plot.mode == ANALYSIS_GAIN) spectrum();
         else if (plot.mode == ANALYSIS_BODE) draw_sweep();
         else if (plot.mode == ANALYSIS_XY) {

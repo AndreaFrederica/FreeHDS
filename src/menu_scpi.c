@@ -351,6 +351,12 @@ static const struct cont chan_rows[] = {
     {NULL, 0, NULL, 0, 0},
 };
 static const struct cont acq_rows[] = {  // OpenOSC's rows (TIMEBASE, MEMORY, ...) are TIM:SCAL and ACQ:* here
+    {"MATH", UI_MATH_MODE, ui_math_modes, 0, 0},
+    {"MSOURCE", UI_MATH_SOURCE, ui_sources, 0, 0},
+    {"MPOS", UI_MATH_POS, NULL, -3, 3},
+    {"MSCALE", UI_MATH_SCALE, ui_math_scales, 0, 0},
+    {"MWINDOW", UI_MATH_WINDOW, ui_math_windows, 0, 0},
+    {"MOPEN", UI_MATH_OPEN, NULL, 0, 0},
     {"MATCH", UI_SEARCH_MODE, ui_search_modes, 0, 0},
     {"BYTE", UI_SEARCH_BYTE, NULL, 0, 255},
     {"PID", UI_SEARCH_PID, NULL, 0, 65535},
@@ -557,7 +563,7 @@ static int s_cont(const scpi_req_t *req) {
     if (!c->names) {  // a number: whole, within its limits
         if (v < c->min || v > c->max) return ERR_RANGE;
         if (id == ROW_VIEW_SHIFT) return SCPI_OK;  // its one value
-        if (id == UI_SEARCH_BYTE || (id >= UI_SEARCH_PID && id <= UI_SEARCH_UID_LO)) {
+        if (id == UI_MATH_POS || id == UI_SEARCH_BYTE || (id >= UI_SEARCH_PID && id <= UI_SEARCH_UID_LO)) {
             scope_ui_set_setting(id, (int32_t)v);
             return SCPI_OK;
         }

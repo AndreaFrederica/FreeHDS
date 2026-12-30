@@ -83,6 +83,8 @@ value in each ("each"), or one value split across them, low word first; "20 ms" 
 | `68` | VRT_POS | read, write | 0 | What a half gives with its channel on GND (stock's `37`, `38`): half B, half A, signed |
 | `70` | RD_POS | read, write | 0 | Place in the record, 0 the oldest word; in roll, the ring's own address. Bit 15: an address of the whole memory instead, whatever is shown |
 | `71` | RD_DATA | read | | The word there; each read moves on by one |
+| `98` | RD_GROUP | R/W | 0 | Read 534D for the optional four-sample reducer. Write 0 for the low byte, 1 for high or 2 for both (packed single channel). Writing this or RD_POS resets the group. |
+| `99` | RD_SPAN | read | 0 | Signed maximum above signed minimum of the current group. Read after four RD_DATA samples (two packed words or four dual words). The next consumed sample starts a new group. Reads here leave RD_POS alone. |
 | `49` | READY | read | | 1 once writes are taken, 0.5 ms after the PLL locks; 0 before, as writes made then are lost |
 | `80`-`82` | GEN_STEP | read, write (group 4) | 0 | Stock's: the phase step a clock, f x 2^48 / 125 MHz, low word first; taken whole with the write of `82` |
 | `83` | GEN_TABLE_RST | read, write (group 4) | 0 | Any write starts the table over at entry 0 (stock's firmware writes 1). Reads: bits 12:0 the next entry, bit 15 once the end was passed |
