@@ -1013,6 +1013,31 @@ static void test_scpi(void) {
     test_dmm_prefix();
     test_range_list();
     test_scpi_temp();
+    meterfmt_cap_trim("HDS272S", 180);
+    EXPECT("SYST:DMM:CAP:TRIM?", "180\n");
+    uint8_t cap[] = FRAME(0xE0, 0, 0, 16, 0, 160, 128);
+    for (unsigned range = 0; range < 8; range++) {
+        cap[0] = (uint8_t)(0xE0 + range);
+        const unsigned counts[] = {20, 21, 1018, 1518};
+        for (unsigned i = 0; i < 4; i++) {
+            unsigned count = counts[i];
+            cap[1] = (uint8_t)(count >> 8);
+            cap[2] = (uint8_t)count;
+            struct meter_decoded d = dec(cap);
+            if (range == 7) {
+                CHECK(d.ol && !strcmp(d.text, "OL"));
+                continue;
+            }
+            unsigned expected = range || count <= 20 ? count : count - 18;
+            CHECK(d.count == count && fabs(d.value * 1e12 - expected) < 0.001);
+            CHECK(fabs(atof(d.text) * 1000 - expected) < 0.001);
+        }
+    }
+    CHECK(dec(F_CAP_OL).ol);
+    meterfmt_cap_trim("HDS272S", -1);
+    CHECK(!meterfmt_cap_tenths_pf());
+    meterfmt_cap_trim("HDS242S", 180);
+    CHECK(!meterfmt_cap_tenths_pf());
 }
 
 static void test_temp_func(void) {

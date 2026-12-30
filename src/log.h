@@ -10,6 +10,12 @@
 // Formats %d %i %u %x %X %c %s %% (flags 0 and -, width, l); adds uptime in ms and "\r\n". A line that doesn't
 // fit the buffer is dropped and counted.
 void log_printf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+#ifdef LOG_MODULE
+#include "log_ids.h"
+#define LOG_TOKEN_(module, line) log_id_##module##_##line
+#define LOG_TOKEN(module, line) LOG_TOKEN_(module, line)
+#define log_printf(fmt, ...) log_printf(LOG_TOKEN(LOG_MODULE, __LINE__), ##__VA_ARGS__)
+#endif
 // Takes up to cap waiting bytes (whole ring: 2 KiB), as "LOG?" would send them; *lost: lines dropped since the
 // last report.
 size_t log_take(char *dst, size_t cap, uint32_t *lost);

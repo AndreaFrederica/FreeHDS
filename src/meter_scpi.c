@@ -369,6 +369,12 @@ static int q_sensor(const scpi_req_t *req, scpi_out_t *out) {
     return SCPI_OK;
 }
 
+static int q_cap_trim(const scpi_req_t *req, scpi_out_t *out) {
+    if (*req->params) return SCPI_ERR_PARAM_NOT_ALLOWED;
+    scpi_out_int(out, meterfmt_cap_tenths_pf());
+    return SCPI_OK;
+}
+
 static int q_charge(const scpi_req_t *req, scpi_out_t *out) {
     if (req->params[0]) return SCPI_ERR_PARAM_NOT_ALLOWED;
     struct meter_session s;
@@ -490,6 +496,7 @@ static const scpi_cmd_t cmds[] = {
     {":SYSTem:DMM:HOLD:MODE", s_hold_mode, q_hold_mode, NULL},
     {":SYSTem:DMM:RELative", s_hold, q_hold, (void *)1},
     {":SYSTem:DMM:STATistics", NULL, q_stats, NULL},
+    {":SYSTem:DMM:CAPacitance:TRIM", NULL, q_cap_trim, NULL},
     {":SYSTem:DMM:CHARge", NULL, q_charge, NULL},
     {":SYSTem:DMM:SENSor", NULL, q_sensor, NULL},
     {":SYSTem:DMM:STATistics:RESet", s_stats_reset, NULL, NULL},

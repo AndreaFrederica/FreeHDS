@@ -1131,6 +1131,18 @@ static const ui_menu_ops_t ops = {get, set, act, enabled, NULL, NULL};
 
 static void test_menu(void) {
     ui_menu_t m;
+    ui_menu_open(&m, &ui_calibration_menu, &ops);
+    ui_menu_key(&m, KEY_DOWN);
+    set(UI_SYS_CAL_CH1, 14);
+    ui_menu_key(&m, KEY_F1);
+    ui_menu_key(&m, KEY_UP);
+    CHECK(m.edit.value != 14 && get(UI_SYS_CAL_CH1) == 14);
+    ui_menu_key(&m, KEY_BACK);
+    CHECK(get(UI_SYS_CAL_CH1) == 14);
+    ui_menu_key(&m, KEY_F1);
+    ui_menu_key(&m, KEY_MEASURE);
+    ui_menu_key(&m, KEY_F1);
+    CHECK(get(UI_SYS_CAL_CH1) == 0);
     ui_menu_open(&m, &ui_settings_menu, &ops);
     CHECK(ui_menu_is_open(&m) && !strcmp(ui_menu_item(&m)->name, "Channel 1"));
     CHECK(ui_menu_key(&m, KEY_UP) == UI_MENU_REDRAW && !strcmp(ui_menu_item(&m)->name, "System"));  // wraps

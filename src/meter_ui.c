@@ -372,10 +372,10 @@ void meter_ui_overlay(struct ui_scope_meter *out, bool graph) {
     int32_t clamp = meter_ui_session(&s);
     enum meter_func f = meter_target();
     enum meter_link link = meter_link();
-    if (f > METER_ACMV) return;
+    if ((unsigned)f >= METER_FUNC_COUNT) return;
     out->mode = clamp ? (s.last.ac ? "AC A" : "DC A") : tags[f];
     hv_update(board_millis());
-    out->warning = (hv_on && hv_state.on) || alarm_state == METERALARM_HIGH || alarm_state == METERALARM_LOW;
+    out->warning = meter_is_current(f) || (hv_on && hv_state.on) || alarm_state == METERALARM_HIGH || alarm_state == METERALARM_LOW;
     if (link != METER_LINK_OK || !s.have || s.func != f) {
         copy(out->reading, sizeof out->reading, link == METER_LINK_OK ? "---" : link_name(link));
     } else {
@@ -388,15 +388,16 @@ void meter_ui_overlay(struct ui_scope_meter *out, bool graph) {
         else if (s.last.autorange) out->state = "Auto";
     }
     if (link == METER_LINK_OK && s.func == f && sensor_text(&s, out->reading, sizeof out->reading)) {
-        out->mode = sensor.kind == SENSOR_LINEAR ? "Scale" : "TC";
+        out->mode = sensor.kind == SENSOR_LINEAR ? "Scale" : f == METER_OHM ? "RTD" : "TC";
         out->range = NULL;
     }
     if (graph && trend) {
         out->trend = (ui_trend_t){trend->lo, trend->hi, METER_TREND_N, trend->first, trend->n, METER_TREND_N,
-                                  trend_min_span(&s), sensor_active(&s) ? sensor_unit() : clamp ? "A" : "V", meterfmt_span_name(span), UI_GREEN};
+                                  trend_min_span(&s), sensor_active(&s) ? sensor_unit() : clamp ? "A" : base_units[meterfmt_func_base(f)], meterfmt_span_name(span), UI_GREEN};
         out->seq = trend->seq;
         bool scaled = sensor_active(&s);
         if (link == METER_LINK_OK && s.func == f && (scaled ? converted.count : s.n)) {
+            if (clamp || (meter_is_current(f) && !scaled)) ui_fmt_si_short(out->avg, (float)meterfmt_session_avg(&s), "A");
             ui_fmt_si_short(out->min, scaled ? converted.low : (float)s.min, out->trend.unit);
             ui_fmt_si_short(out->max, scaled ? converted.high : (float)s.max, out->trend.unit);
         }

@@ -1,4 +1,5 @@
 #include "menu_scope.h"
+#include "../ilv.h"
 #include "../analysis.h"
 
 #include "../genwave.h"
@@ -381,6 +382,24 @@ const char *const ui_scheme_names[] = {"Standard", "High contrast",
     0};
 
 static const char *const languages[] = {"English", "简体中文", 0};
+static const char *const cal_ranges[] = {"10mV", "20mV", "50mV", "100mV", "200mV", "500mV", "1V", "2V", "5V", "10V", 0};
+static const ui_num_t cal_zero = {-ILV_ZERO_MAX, ILV_ZERO_MAX, 0, 5, "DAC", false};
+static const ui_num_t cal_d5a = {-ILV_D5A_MAX, ILV_D5A_MAX, 0, 2, "step", false};
+static const ui_num_t cal_db3 = {-ILV_DB3_MAX, ILV_DB3_MAX, 0, 2, "count", false};
+static const ui_num_t cal_phase = {-ILV_D0_MAX, ILV_D0_MAX, 0, 1, 0, false};
+static const ui_num_t cal_clear = {0, 1, 0, 1, 0, false};
+static const ui_num_t cal_tag = {-1, -1, UI_NUM_HEX, 6, 0, false};
+static const ui_item_t calibration_items[] = {
+    {"Range", UI_ITEM_CHOICE, UI_SYS_CAL_RANGE, cal_ranges},
+    {"CH1 zero +/-1500", UI_ITEM_NUMBER, UI_SYS_CAL_CH1, &cal_zero},
+    {"CH2 zero +/-1500", UI_ITEM_NUMBER, UI_SYS_CAL_CH2, &cal_zero},
+    {"5A +/-24", UI_ITEM_NUMBER, UI_SYS_CAL_D5A, &cal_d5a},
+    {"B3 +/-16", UI_ITEM_NUMBER, UI_SYS_CAL_DB3, &cal_db3},
+    {"D0 (+/-8)", UI_ITEM_NUMBER, UI_SYS_CAL_D0, &cal_phase},
+    {"Reset all (1)", UI_ITEM_NUMBER, UI_SYS_CAL_CLEAR, &cal_clear},
+    {"Unit ID", UI_ITEM_NUMBER, UI_SYS_CAL_TAG, &cal_tag},
+};
+PAGE(ui_calibration_menu, "Calibration editor", calibration_items);
 
 #define SYSTEM_ROWS                                                  \
     {"Brightness", UI_ITEM_NUMBER, UI_SYS_BRIGHTNESS, &brightness},  \
@@ -397,12 +416,13 @@ static const ui_item_t sys_items[] = {
     {"Self calibration", UI_ITEM_ACTION, UI_SYS_SELFCAL, 0},
     {"Trim results", UI_ITEM_ACTION, UI_SYS_TRIMS, 0},
     {"Reset trims", UI_ITEM_ACTION, UI_SYS_TRIMRESET, 0},
+    {"Calibration editor", UI_ITEM_MENU, 0, &ui_calibration_menu},
     {"FPGA image", UI_ITEM_ACTION, UI_SYS_FPGA, 0},
     {"About", UI_ITEM_ACTION, UI_SYS_ABOUT, 0},
 };
 static PAGE(sys_page, "System", sys_items);
 
-static const ui_item_t sys_common_items[] = {SYSTEM_ROWS, {"About", UI_ITEM_ACTION, UI_SYS_ABOUT, 0}};
+static const ui_item_t sys_common_items[] = {SYSTEM_ROWS, {"Calibration editor", UI_ITEM_MENU, 0, &ui_calibration_menu}, {"About", UI_ITEM_ACTION, UI_SYS_ABOUT, 0}};
 PAGE(ui_system_menu, "System", sys_common_items);
 
 // The meter's Settings (System on the meter screen)
@@ -492,7 +512,21 @@ static const ui_item_t meter_items[] = {
 };
 static PAGE(meter_page, "Meter", meter_items);
 // Background voltage monitor. The nested settings share the foreground meter's values.
-static const char *const voltage_modes[] = {"DC V", "AC V", "DC mV", "AC mV", 0};
+static const char *const voltage_modes[] = {"DC V", "AC V", "DC mV", "AC mV", "RES", "CONT", "DIODE", "CAP", "DC A", "AC A", "DC mA", "AC mA", "AC Hz", 0};
+// Passive tests drive the leads. Select by an action, never while scrolling voltage ranges.
+static const ui_item_t background_tests[] = {
+    {"DC V", UI_ITEM_ACTION, UI_BG_DCV, 0},
+    {"AC Hz", UI_ITEM_ACTION, UI_BG_HZ, 0},
+    {"RES", UI_ITEM_ACTION, UI_BG_RES, 0},
+    {"CONT", UI_ITEM_ACTION, UI_BG_CONT, 0},
+    {"DIODE", UI_ITEM_ACTION, UI_BG_DIODE, 0},
+    {"CAP", UI_ITEM_ACTION, UI_BG_CAP, 0},
+    {"DC A", UI_ITEM_ACTION, UI_BG_DCA, 0},
+    {"AC A", UI_ITEM_ACTION, UI_BG_ACA, 0},
+    {"DC mA", UI_ITEM_ACTION, UI_BG_DCMA, 0},
+    {"AC mA", UI_ITEM_ACTION, UI_BG_ACMA, 0},
+};
+static PAGE(background_page, "DMM", background_tests);
 static const ui_item_t scope_meter_items[] = {
     {"Display", UI_ITEM_CHOICE, UI_MEAS_DMM, meter_display},
     {"Mode", UI_ITEM_CHOICE, UI_DMM_MODE, voltage_modes},
@@ -503,6 +537,7 @@ static const ui_item_t scope_meter_items[] = {
     {"HOLD", UI_ITEM_TOGGLE, UI_DMM_HOLD, 0},
     {"REL", UI_ITEM_TOGGLE, UI_DMM_REL, 0},
     {"Reset stats", UI_ITEM_ACTION, UI_DMM_RESET, 0},
+    {"More tests", UI_ITEM_MENU, 0, &background_page},
 };
 static PAGE(scope_meter_page, "Meter", scope_meter_items);
 static const ui_item_t meter_root_items[] = {

@@ -40,14 +40,15 @@ void meter_init(bool start);
 void meter_poll(void);     // every main-loop pass, in every mode; never blocks for more than a byte time
 void meter_gateware_again(void);  // reg 0xAA as last written, after the FPGA lost its registers
 void meter_suspend(void);  // leaving the meter screen: volts, receive off; U15 off after stock's 300 s
-void meter_resume_voltage(void);  // scope overlay: voltage only, preserve foreground function
+void meter_resume_voltage(void);  // scope overlay: starts in voltage, preserve foreground function
 void meter_resume(void);   // entering it: restart U15 if it was switched off, else the function it left in (current too)
 // The function meter_resume() comes back to: the stored setting at boot. Current functions give DC V instead.
 void meter_set_resume(enum meter_func f);
 enum meter_func meter_saved_func(void);  // the function in use, or the one the meter screen comes back to
 // Starts switching; false if refused (current without allow_current). Logs the change; cancels range requests.
 bool meter_select(enum meter_func f, bool allow_current);
-bool meter_select_voltage(enum meter_func f);  // active scope overlay only
+bool meter_confirm_current(enum meter_func f);  // physical confirmation on the scope screen only
+bool meter_select_background(enum meter_func f);  // explicit overlay action, no current paths
 // Range requests are queued and sent once U15 is idle (500 ms after the last byte, as stock waits).
 bool meter_range_step(void);  // U15 command 0x03, as stock's range key: manual, then the next range
 bool meter_autorange(void);   // U15 command 0x06, as stock's Auto key

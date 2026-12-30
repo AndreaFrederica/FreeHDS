@@ -165,6 +165,9 @@ static void clamp(void) {
     CHECK(trend_store.n <= 3 && fabsf(trend_last() - 12.345f) < 1e-4f && !strcmp(view.trend.unit, "A"));  // started again, in amperes
     mv(10000);
     CHECK(!strcmp(view.min, "10.000") && !strcmp(view.max, "12.345"));
+    struct ui_scope_meter overlay = {0};
+    meter_ui_overlay(&overlay, true);
+    CHECK(overlay.avg[0] && !strcmp(overlay.trend.unit, "A") && target == METER_DCMV);
     shot("clamp-trend");
     meter_ui_show_trend(false);
 
@@ -667,6 +670,13 @@ int main(int argc, char **argv) {
     pass(100);
     CHECK(view.trend.lo == trend_store.lo);
     meter_ui_show_trend(false);
+    feed_as(METER_CAP, "nF", 1e-9, 1250, 3, false);
+    struct ui_scope_meter background = {0};
+    meter_ui_overlay(&background, true);
+    CHECK(!strcmp(background.mode, "CAP") && !strcmp(background.trend.unit, "F"));
+    feed_as(METER_FREQ, "Hz", 1, 10000, 1, false);
+    meter_ui_overlay(&background, true);
+    CHECK(!strcmp(background.mode, "AC Hz") && !strcmp(background.trend.unit, "Hz"));
     meter_ui_set_setting(UI_SENSOR_KIND, SENSOR_LINEAR);
     meter_ui_set_trend_span(METER_SPAN_10S);
     meter_ui_set_setting(UI_SENSOR_GAIN, 2000);

@@ -13,6 +13,8 @@
 #include "scheme.h"
 #include "ui/language.h"
 #include "settings.h"
+#include "scope.h"
+#include "selfcal.h"
 #include "ui/menu_scope.h"
 #include "ui/widgets.h"
 
@@ -46,7 +48,41 @@ const char *sysmenu_about(void) {  // at each opening: the slots are read again 
     return about;
 }
 
+static unsigned cal_range;
+
+static int32_t cal_get(uint16_t id) {
+    const struct ilv_cal *c = scope_ilv();
+    if (id == UI_SYS_CAL_RANGE) return (int32_t)cal_range;
+    if (id == UI_SYS_CAL_CH1) return c->r[cal_range].zero[0];
+    if (id == UI_SYS_CAL_CH2) return c->r[cal_range].zero[1];
+    if (id == UI_SYS_CAL_D5A) return c->r[cal_range].d5a;
+    if (id == UI_SYS_CAL_DB3) return c->r[cal_range].db3;
+    if (id == UI_SYS_CAL_D0) return scope_own_trims() ? ILV_D0_MAX + 1 : c->d0;
+    if (id == UI_SYS_CAL_TAG) return (int32_t)scope_unit_tag();
+    return 0;
+}
+
+static void cal_set(uint16_t id, int32_t v) {
+    if (selfcal_active()) return;
+    struct ilv_cal c = *scope_ilv();
+    if (id == UI_SYS_CAL_RANGE) { cal_range = (unsigned)v % ILV_RANGES; return; }
+    if (v < -ILV_ZERO_MAX || v > ILV_ZERO_MAX) return;
+    if (id >= UI_SYS_CAL_D5A && (v < -ILV_D5A_MAX || v > ILV_D5A_MAX)) return;
+    if (id == UI_SYS_CAL_CH1) c.r[cal_range].zero[0] = (int16_t)v;
+    else if (id == UI_SYS_CAL_CH2) c.r[cal_range].zero[1] = (int16_t)v;
+    else if (id == UI_SYS_CAL_D5A) c.r[cal_range].d5a = (int8_t)v;
+    else if (id == UI_SYS_CAL_DB3) c.r[cal_range].db3 = (int8_t)v;
+    else if (id == UI_SYS_CAL_D0 && !scope_own_trims()) c.d0 = (int8_t)v;
+    else if (id == UI_SYS_CAL_CLEAR && v == 1) memset(&c, 0, sizeof c);
+    else return;
+    scope_set_ilv(&c);  // validates the unit and hardware limits before applying
+}
+
 bool sysmenu_get(uint16_t id, int32_t *v) {
+    if (id >= UI_SYS_CAL_RANGE && id <= UI_SYS_CAL_TAG) {
+        *v = cal_get(id);
+        return true;
+    }
     switch (id) {
     case UI_SYS_BRIGHTNESS: *v = powermgr_brightness(); return true;
     case UI_SYS_DIM: *v = powermgr_dim(); return true;
@@ -69,6 +105,10 @@ void sysmenu_set_scheme(bool contrast) {  // the panel shows it at once: the pal
 }
 
 SLOW bool sysmenu_set(uint16_t id, int32_t v) {
+    if (id >= UI_SYS_CAL_RANGE && id <= UI_SYS_CAL_TAG) {
+        cal_set(id, v);
+        return true;
+    }
     switch (id) {
     case UI_SYS_BRIGHTNESS: powermgr_set_brightness((int)v); return true;
     case UI_SYS_DIM: powermgr_set_dim((int)v); return true;

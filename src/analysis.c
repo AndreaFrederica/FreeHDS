@@ -49,9 +49,11 @@ static struct {
     uint32_t saved_uv[2], sweep_uv[2];
     int low_tick, high_tick, tick, cursor_b;
     int density, resume_tick, stride;
+    int global_low, global_high, global_density, global_option, global_cursor, global_b;
+    unsigned global_count, insert;
     bool refining, reverse, delta;
     unsigned retries;
-    bool second, retry;
+    bool second, retry, completed;
     struct analysis_tone tone;
     struct analysis_transfer transfer;
 } plot;
@@ -111,8 +113,54 @@ void analysis_open(enum analysis_mode mode, int channel) {
     }
 }
 
+static const char *const pulse_kind[] = {"Any", "Short", "Long", "Runt"};
+
+static void zoom_sweep(void) {
+    if (plot.global_count) {
+        memcpy(scope_work.bode.sweep, scope_work.bode.prefix, sizeof scope_work.bode.prefix);
+        memcpy(scope_work.bode.hz, scope_work.bode.prefix_hz, sizeof scope_work.bode.prefix_hz);
+        memcpy(scope_work.bode.ticks, scope_work.bode.prefix_ticks, sizeof scope_work.bode.prefix_ticks);
+        plot.low_tick = plot.global_low;
+        plot.high_tick = plot.global_high;
+        plot.option = plot.global_option;
+        plot.density = plot.global_density;
+        plot.cursor = plot.global_cursor;
+        plot.cursor_b = plot.global_b;
+        plot.captures = plot.global_count;
+        plot.global_count = 0;
+        plot.completed = true;
+        plot.error = NULL;
+        return;
+    }
+    if (!plot.option || !plot.completed || !plot.captures) return;
+    memcpy(scope_work.bode.prefix, scope_work.bode.sweep, sizeof scope_work.bode.prefix);
+    memcpy(scope_work.bode.prefix_hz, scope_work.bode.hz, sizeof scope_work.bode.prefix_hz);
+    memcpy(scope_work.bode.prefix_ticks, scope_work.bode.ticks, sizeof scope_work.bode.prefix_ticks);
+    plot.global_low = plot.low_tick;
+    plot.global_high = plot.high_tick;
+    plot.global_option = plot.option;
+    plot.global_density = plot.density;
+    plot.global_count = plot.captures;
+    plot.global_cursor = plot.cursor;
+    plot.global_b = plot.cursor_b;
+    int low = scope_work.bode.ticks[plot.second ? plot.cursor_b : plot.cursor] - 100;
+    if (low < MIN_TICK) low = MIN_TICK;
+    if (low > MAX_TICK - 200) low = MAX_TICK - 200;
+    plot.low_tick = low;
+    plot.high_tick = low + 200;
+    plot.option = 1;
+    plot.density = 2;
+    analysis_key(KEY_F1);
+}
+
 void analysis_key(int key) {
     if (plot.mode == ANALYSIS_BODE && key != KEY_BACK && key != KEY_F4) {
+        if (key == KEY_TRIG && !plot.continuous && !plot.pending) {
+            zoom_sweep();
+            return;
+        }
+        if (plot.global_count && (key == KEY_F2 || key == KEY_HOR || key == KEY_CH12 || key == KEY_AUTO ||
+            (!plot.captures && key >= KEY_UP && key <= KEY_RIGHT))) return;
         if (key == KEY_F2 && !plot.continuous) {
             plot.option = (plot.option + 1) % 3;
             plot.captures = plot.cursor = 0;
@@ -136,6 +184,8 @@ void analysis_key(int key) {
             }
         }
         if (key == KEY_F1 && !plot.continuous) {
+            plot.completed = false;
+            plot.insert = 0;
             plot.pending = true;
             plot.second = false;
             plot.tick = plot.low_tick;
@@ -159,6 +209,25 @@ void analysis_key(int key) {
         }
         return;
     }
+    if (plot.mode == ANALYSIS_PULSE) {
+        if (key == KEY_MEASURE) plot.details = !plot.details;
+        if (key == KEY_UP || key == KEY_DOWN) {
+            plot.option = (plot.option + (key == KEY_UP ? 3 : 1)) % 4;
+            plot.cursor = 0;
+        }
+        if (key == KEY_LEFT && plot.cursor) plot.cursor--;
+        if (key == KEY_RIGHT && (unsigned)(plot.cursor + 1) < scope_work.wave.counts[plot.option]) plot.cursor++;
+    }
+#ifdef FREEHDS_FULL_UI
+    if (plot.mode == ANALYSIS_RECORD) {
+        if (key == KEY_MEASURE) plot.details = !plot.details;
+        if (key == KEY_CH12) plot.channel = 3 - plot.channel;
+        if (key == KEY_F2) {
+            memset(scope_work.record.history, 0, sizeof scope_work.record.history);
+            plot.captures = 0;
+        }
+    }
+#endif
     if (plot.mode == ANALYSIS_FFT) {
         if (key == KEY_CH12) {
             int source = plot.difference ? 1 : plot.channel + 1;
@@ -230,6 +299,8 @@ static bool compare_pulses(const int8_t *a) {
         w->shortest = N;
         w->longest = 0;
     }
+    memset(w->counts, 0, sizeof w->counts);
+    plot.cursor = 0;
     int swing = w->high - w->low;
     int low = w->low + swing / 4, high = w->high - swing / 4;
     int start = -1, peak = -128;
@@ -243,8 +314,10 @@ static bool compare_pulses(const int8_t *a) {
             if (width < w->shortest) w->shortest = width;
             if (width > w->longest) w->longest = width;
         } else if (!plot.learn && (peak < high || width < w->shortest - 1 || width > w->longest + 1)) {
-            plot.bad = start / 4;
-            break;
+            unsigned kind = peak < high ? 3 : width < w->shortest - 1 ? 1 : 2;
+            w->events[w->counts[0]++] = (struct pulse_event){start, width, kind};
+            w->counts[kind]++;
+            if (plot.bad < 0) plot.bad = start / 4;
         }
         start = -1;
         peak = -128;
@@ -379,7 +452,10 @@ static bool adjust_range(int ch, const int8_t *samples) {
 #ifdef FREEHDS_FULL_UI
 // The edge closest to the trigger at half the histogram swing. Carry the
 // previous sample across reads, including when the edge straddles a block.
-static bool record_edge(int ch, const struct scope_window *w, float mid, float *edge) {
+static bool record_edge(int ch, const struct scope_window *w, float mid, float band, float *edge, float times[2]) {
+    int start[2] = {-1, -1};
+    unsigned count[2] = {0};
+    float sum[2] = {0};
     int8_t *data = deep_buffer();
     float previous = 0;
     *edge = __builtin_nanf("");
@@ -393,11 +469,31 @@ static bool record_edge(int ch, const struct scope_window *w, float mid, float *
                 float t = (float)(first + i - 1) - (float)w->trig + (mid - previous) / (current - previous);
                 if (!__builtin_isfinite(*edge) || __builtin_fabsf(t) < __builtin_fabsf(*edge)) *edge = t;
             }
+            for (int dir = 0; dir < 2; dir++) {
+                float y = dir ? mid - current : current - mid;
+                if (y <= -band) start[dir] = (int)(first + i);
+                if (y >= band && start[dir] >= 0) {
+                    sum[dir] += (float)((int)(first + i) - start[dir]);
+                    count[dir]++;
+                    start[dir] = -1;
+                }
+            }
             previous = current;
         }
         first += n;
     }
+    for (int k = 0; k < 2; k++)
+        if (count[k]) times[k] = sum[k] / (count[k] * plot.rate);
     return true;
+}
+
+static void remember(struct metric_history *h, float value) {
+    h->previous = h->last;
+    h->last = value;
+    if (!__builtin_isfinite(value)) return;
+    if (!h->n || value < h->min) h->min = value;
+    if (!h->n || value > h->max) h->max = value;
+    h->mean += (value - h->mean) / ++h->n;
 }
 
 static const char *capture_metrics(void) {
@@ -405,6 +501,8 @@ static const char *capture_metrics(void) {
     scope_window(&w);
     if (w.roll || w.peak || !w.len || w.rate_hz <= 0) return "Use normal sampling, 1024+ pts";
     plot.rate = (float)w.rate_hz;
+    float times[2][2];
+    memset(times, 0xff, sizeof times);  // missing crossing: IEEE float NaN
     scope_work.record.delay = scope_work.record.phase = __builtin_nanf("");
     for (int i = 0; i < 2; i++) {
         struct scope_channel c;
@@ -417,7 +515,20 @@ static const char *capture_metrics(void) {
         if (!deep_measure(i + 1, 0, w.len, plot.rate, div, c.rec_pos, m)) return "Record read failed";
         if (m->clipped || !(m->v[12] > div * 0.2f)) continue;
         float mid = (m->v[13] + m->v[14]) * 12.5f / div + c.rec_pos;
-        if (!record_edge(i + 1, &w, mid, &scope_work.record.edge[i])) return "Record read failed";
+        if (!record_edge(i + 1, &w, mid, m->v[12] * 10 / div, &scope_work.record.edge[i], times[i]))
+            return "Record read failed";
+    }
+    for (int i = 0; i < 2; i++) {
+        struct metric_history *h = scope_work.record.history[i];
+        if (!scope_work.record.on[i]) {
+            memset(h, 0, sizeof scope_work.record.history[i]);
+            continue;
+        }
+        struct wav_meas *m = &scope_work.record.channel[i];
+        for (int j = 0; j < 5; j++) {
+            float value = j < 3 ? m->v[j] : times[i][j - 3];
+            remember(&h[j], m->clipped ? __builtin_nanf("") : value);
+        }
     }
     float delta = (scope_work.record.edge[1] - scope_work.record.edge[0]) / plot.rate;
     if (__builtin_isfinite(delta)) {
@@ -509,9 +620,43 @@ static const char *capture(void) {
 
 // Measure coarse endpoints first. A steep interval gets one geometric
 // midpoint, inserted in order so both cursors still walk by frequency.
+static bool refine_extrema(void) {
+    // Revisit both shoulders of each peak or notch down to one logarithmic tick.
+    if (plot.captures >= SWEEP_CAP) return false;
+    const struct analysis_transfer *v = scope_work.bode.sweep;
+    const int16_t *t = scope_work.bode.ticks;
+    for (unsigned i = 1; i + 1 < plot.captures; i++) {
+        float a = v[i].gain_db - v[i - 1].gain_db;
+        float b = v[i].gain_db - v[i + 1].gain_db;
+        if (a * b <= 0 || __builtin_fabsf(a + b) < 0.25f) continue;
+        for (unsigned j = i; j <= i + 1; j++) {
+            if (t[j] - t[j - 1] <= 1) continue;
+            plot.insert = j;
+            plot.tick = t[j - 1] + (t[j] - t[j - 1]) / 2;
+            return true;
+        }
+    }
+    return false;
+}
+
 static bool advance_sweep(void) {
     unsigned i = plot.captures - 1;
     if (!plot.option) return plot.captures < sizeof sweep_bins;
+    if (plot.insert) {
+        unsigned j = plot.insert;
+        struct analysis_transfer value = scope_work.bode.sweep[i];
+        for (unsigned k = i; k > j; k--) {
+            scope_work.bode.sweep[k] = scope_work.bode.sweep[k - 1];
+            scope_work.bode.hz[k] = scope_work.bode.hz[k - 1];
+            scope_work.bode.ticks[k] = scope_work.bode.ticks[k - 1];
+        }
+        scope_work.bode.sweep[j] = value;
+        scope_work.bode.hz[j] = tick_hz(plot.tick);
+        scope_work.bode.ticks[j] = (int16_t)plot.tick;
+        plot.cursor = (int)j;
+        plot.insert = 0;
+        return refine_extrema();
+    }
     int step = 200 / density[plot.density];
     if (plot.refining) {
         struct analysis_transfer midpoint = scope_work.bode.sweep[i];
@@ -537,7 +682,8 @@ static bool advance_sweep(void) {
             }
         }
     }
-    if (plot.tick >= plot.high_tick || plot.captures >= SWEEP_CAP) return false;
+    if (plot.tick >= plot.high_tick || plot.captures >= SWEEP_CAP)
+        return plot.option == ADAPTIVE && refine_extrema();
     plot.tick += step;
     if (plot.tick > plot.high_tick) plot.tick = plot.high_tick;
     return true;
@@ -616,6 +762,7 @@ static bool sweep_update(uint32_t now, const struct scope_info *si) {
             return false;
         }
         if (!plot.error && !advance_sweep()) {
+            plot.completed = true;
             stop_sweep();
             return true;
         }
@@ -670,10 +817,22 @@ unsigned analysis_export(void) {
     return 4 + sizeof values + sizeof scope_work.fft.power;
 }
 
-bool analysis_bode_status(unsigned *points, unsigned *total) {
-    if (points) *points = plot.mode == ANALYSIS_BODE ? plot.captures : 0;
-    if (total) *total = SWEEP_CAP;
-    return analysis_active() && plot.mode == ANALYSIS_BODE;
+const char *analysis_bode_status(unsigned *points, unsigned *total) {
+    *points = *total = 0;
+    if (!analysis_active() || plot.mode != ANALYSIS_BODE) return "IDLE";
+    *points = plot.captures;
+    if (plot.completed && plot.captures) {
+        *total = plot.captures;
+        return "DONE";
+    }
+    if (!plot.option) *total = sizeof sweep_bins;
+    else if (plot.option != ADAPTIVE) {
+        int step = 200 / density[plot.density];
+        *total = 1U + (unsigned)((plot.high_tick - plot.low_tick + step - 1) / step);
+    }
+    if (plot.pending || plot.continuous) return "RUN";
+    if (plot.error && strcmp(plot.error, "Auto, CH1+2, sine ON. F1 start")) return "ERROR";
+    return plot.captures ? "STOP" : "IDLE";
 }
 
 static int label(int x, int y, const char *text, uint8_t colour) {
@@ -699,7 +858,33 @@ static void metric(int x, int y, float v, const char *unit, uint8_t colour) {
     label(x, y, __builtin_isfinite(v) ? ui_fmt_si_short(text, v, unit) : "---", colour);
 }
 
+static void draw_history(void) {
+    static const char *const names[] = {"Freq", "Vpp", "RMS", "Rise", "Fall"};
+    static const char *const heads[] = {"Min", "Avg", "Max", "Now", "Prev"};
+    int ch = plot.channel - 1;
+    label(5, 24, ch ? "CH2" : "CH1", ch ? UI_CH2 : UI_CH1);
+    for (int k = 0; k < 5; k++) label(48 + 88 * (k % 3), k < 3 ? 24 : 118, heads[k], UI_MUTED);
+    for (int i = 0; i < 5; i++) {
+        struct metric_history *h = &scope_work.record.history[ch][i];
+        const char *unit = i == 0 ? "Hz" : i < 3 ? "V" : "s";
+        int y = 39 + i * 15;
+        label(4, y, names[i], UI_MUTED);
+        label(4, y + 93, names[i], UI_MUTED);
+        if (!h->n) continue;
+        metric(48, y, h->min, unit, UI_TEXT);
+        metric(136, y, h->mean, unit, UI_GREEN);
+        metric(224, y, h->max, unit, UI_TEXT);
+        metric(48, y + 93, h->last, unit, UI_TEXT);
+        if (h->n > 1) metric(136, y + 93, h->previous, unit, UI_MUTED);
+        number(224, y + 93, (float)h->n, 0, "");
+    }
+}
+
 static void draw_record(void) {
+    if (plot.details) {
+        draw_history();
+        return;
+    }
     static const char *const fields[] = {"Freq", "Vpp", "RMS", "AC RMS", "Duty", "Top", "Base", "Overshoot", "Preshoot"};
     static const int index[] = {0, 1, 2, 7, 8, 13, 14};
     for (int row = 0; row < 9; row++) label(6, 38 + 16 * row, fields[row], UI_MUTED);
@@ -820,6 +1005,30 @@ static void draw_sweep(void) {
     number(x + 6, 190, v.phase_deg, 1, UI_DEGREE);
 }
 
+static void draw_pulses(void) {
+    const struct waveform *w = &scope_work.wave;
+    unsigned match = 0;
+    for (unsigned i = 0; i < w->counts[0]; i++) {
+        const struct pulse_event *e = &w->events[i];
+        if (plot.option && e->kind != plot.option) continue;
+        int line = (int)match++ - plot.cursor;
+        if (line < 0) continue;
+        if (!plot.details) {
+            gfx_vline(32 + e->start / 4, 24, 161, UI_RED);
+            break;
+        }
+        if (line >= 9) break;
+        int y = 42 + 16 * line;
+        label(8, y, pulse_kind[e->kind], line ? UI_TEXT : UI_ACCENT);
+        number(88, y, (float)e->start, 0, "Sa");
+        number(188, y, e->width * 1e6f / plot.rate, 3, "us");
+    }
+    if (plot.details) {
+        label(8, 24, "Type       Start         Width", UI_MUTED);
+        for (int i = 1; i <= 3; i++) number(label(4 + 104 * (i - 1), 190, pulse_kind[i], UI_MUTED), 190, (float)w->counts[i], 0, "");
+    }
+}
+
 static void draw_wave(void) {
     struct waveform *w = &scope_work.wave;
     for (int i = 0; i < COLS; i++) {
@@ -844,7 +1053,8 @@ static void draw_wave(void) {
     }
     int x = number(10, 190, plot.volts_div, 3, "V/25px");
     if (plot.mode == ANALYSIS_MASK || plot.mode == ANALYSIS_PULSE) {
-        if (plot.bad >= 0) gfx_vline(32 + plot.bad, 24, 161, UI_RED);
+        if (plot.mode == ANALYSIS_PULSE) draw_pulses();
+        else if (plot.bad >= 0) gfx_vline(32 + plot.bad, 24, 161, UI_RED);
         x = label(x + 8, 190, plot.bad < 0 ? "PASS" : "FAIL", plot.bad < 0 ? UI_GREEN : UI_RED);
         x = number(x, 190, (float)plot.failures, 0, "/");
         number(x, 190, (float)(plot.captures - 1), 0, "");
@@ -873,6 +1083,8 @@ void analysis_draw(void) {
         if (plot.smoothing && !plot.blocks) number(x, 3, (float)plot.smoothing, 0, "avg");
         if (plot.blocks) number(x, 3, (float)plot.blocks, 0, "avg");
     }
+    if (plot.mode == ANALYSIS_PULSE)
+        number(label(x, 3, pulse_kind[plot.option], UI_ACCENT), 3, (float)scope_work.wave.counts[plot.option], 0, "");
     if (plot.mode == ANALYSIS_MASK) number(x, 3, (float)tolerance[plot.option], 0, "counts");
     label(221, 3, plot.continuous ? "RUN" : "SNAP", plot.continuous ? UI_GREEN : UI_MUTED);
     if (plot.mode <= ANALYSIS_BODE) label(268, 3, "1024 pt", UI_TEXT);
@@ -880,6 +1092,7 @@ void analysis_draw(void) {
 #ifdef FREEHDS_FULL_UI
     else if (plot.mode == ANALYSIS_RECORD) draw_record();
 #endif
+    else if (plot.details && plot.mode == ANALYSIS_PULSE) draw_pulses();
     else if (plot.details) spectrum();
     else {
         for (int y = 24; y <= 184; y += 4) gfx_hdots(32, y, 257, 32, UI_FRAME);
@@ -893,7 +1106,7 @@ void analysis_draw(void) {
         } else draw_wave();
     }
     const char *option = "Reset";
-    if (paired() || plot.mode > ANALYSIS_BODE) option = "";
+    if (paired()) option = "";
     if (plot.mode == ANALYSIS_FFT) option = "Window";
     if (plot.mode == ANALYSIS_MASK) option = "Tolerance";
     if (plot.mode == ANALYSIS_PULSE) option = "Learn";
@@ -902,6 +1115,7 @@ void analysis_draw(void) {
         keys[0] = "Start";
         keys[1] = !plot.option ? "Wide" : plot.option == 1 ? "Adaptive" : "Fixed TB";
         keys[2] = "Stop";
+        if (plot.global_count) keys[1] = "Trig: Back";
     }
     for (int i = 0; i < 4; i++) {
         gfx_fill(i * 80 + 2, 211, 76, 27, UI_PANEL);

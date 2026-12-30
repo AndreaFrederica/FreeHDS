@@ -153,8 +153,11 @@ int decode_capture(void) {
     decodes++;
     return 0;
 }
+static unsigned capture_id;
 void decode_status(struct decode_status *s) {
     memset(s, 0, sizeof *s);
+    s->captures = capture_id;
+    s->rate_hz = 1000000;
     s->proto = proto;
     s->baud = stat_baud;
     s->inverted = stat_inv;
@@ -200,8 +203,15 @@ static unsigned analysis_reads;
 static bool stepped_response;
 bool deep_hold(void) { return scope_pause(true); }
 void deep_resume(bool held) { if (held) scope_pause(false); }
-static bool metric_fixture;
+static bool metric_fixture, pulse_fixture;
 int deep_read_at(int ch, int8_t *dst, uint32_t first, unsigned n) {
+    if (pulse_fixture) {
+        memset(dst, -50, n);
+        memset(dst + 8, 50, 3);
+        memset(dst + 40, 50, 60);
+        memset(dst + 120, 0, 10);
+        return (int)n;
+    }
     if (metric_fixture) {
         for (unsigned i = 0; i < n; i++) dst[i] = (first + i + (ch == 1 ? 10U : 0U)) % 100U < 50U ? 50 : -50;
         return (int)n;
@@ -237,6 +247,7 @@ bool deep_measure(int ch, uint32_t first, uint32_t end, float rate, float vdiv, 
     read_end = end;
     memset(m, 0, sizeof *m);
     if (metric_fixture) {
+        m->v[0] = rate / 100;
         m->v[3] = 100 / rate;
         m->v[12] = 4 * vdiv;
         m->v[13] = (50 - pos) * vdiv / 25;
@@ -314,7 +325,8 @@ static int range_requests, auto_requests;
 static int32_t meter_values[256];
 enum meter_func meter_target(void) { return voltage_mode; }
 bool meter_busy(void) { return false; }
-bool meter_select_voltage(enum meter_func f) { voltage_mode = f; return true; }
+bool meter_confirm_current(enum meter_func f) { voltage_mode = f; return true; }
+bool meter_select_background(enum meter_func f) { voltage_mode = f; return true; }
 bool meter_autorange(void) { auto_requests++; return true; }
 bool meter_range_step(void) { range_requests++; return true; }
 int32_t meter_ui_setting(uint16_t id) { return meter_values[id]; }
@@ -360,6 +372,42 @@ static void test_back_table(void) {
     scope_ui_set_dec_table(true);
     frame();
     CHECK(drawn.dec_table && drawn.key_sel == 0, "the table is shown and owns the arrows");
+    candidate = (struct dec_item){.start = 2, .end = 21, .flags = DEC_F_PARITY, .value = 65};
+    nlabels = 1;
+    key(KEY_F4);
+    frame();
+    CHECK(!strcmp(drawn.dec_rows[0].data, "41"), "raw HEX");
+    key(KEY_F4);
+    key(KEY_F4);
+    frame();
+    CHECK(drawn.dec_stats && !strcmp(drawn.dec_rows[2].time, "1") && !strcmp(drawn.dec_rows[8].time, "20"), "summary");
+    proto = DECODE_DMX;
+    packet[0] = (struct dec_item){.start = 4, .end = 103, .flags = DEC_F_START, .value = 90};
+    packet[1] = (struct dec_item){.start = 104, .end = 147, .flags = DEC_F_ADDR, .value = 0xCC};
+    for (unsigned i = 2; i < 26; i++) packet[i].start = packet[i].end = (uint16_t)(150 + i);
+    packet[22].value = 0x12;
+    packet[23].value = 0x34;
+    key(KEY_F4);
+    frame();
+    CHECK(drawn.dec_stats && drawn.dec_nrows == 14 && !strcmp(drawn.dec_rows[6].time, "10") &&
+          !strcmp(drawn.dec_rows[12].time, "1234"), "RDM MAB and PID");
+    capture_id++;
+    packet[12] = (struct dec_item){.flags = DEC_F_START, .start = 1004, .end = 1103};
+    key(KEY_F4);
+    frame();
+    CHECK(drawn.dec_nrows == 2 && !strcmp(drawn.dec_count, "Log"), "two packets logged");
+    key(KEY_F4);
+    frame();
+    CHECK(!strcmp(drawn.dec_rows[0].time, "2") && !strcmp(drawn.dec_rows[9].time, "1000") &&
+          !strcmp(drawn.dec_rows[10].time, "1000.00"), "same record not repeated, BREAK rate");
+    key(KEY_F4);
+    memset(packet, 0, sizeof packet);
+    proto = DECODE_UART;
+    key(KEY_F3);
+    frame();
+    CHECK(!drawn.dec_stats && drawn.dec_rows[0].error, "alert navigation");
+    candidate = (struct dec_item){0};
+    nlabels = 0;
     key(KEY_BACK);
     frame();
     CHECK(!scope_ui_dec_table() && !drawn.dec_table, "Back: View is Strip again");
@@ -1121,7 +1169,26 @@ static void test_quick_keys(void) {
     key(KEY_BACK);
     key(KEY_BACK);
     key(KEY_BACK);
+    for (int id = UI_BG_RES; id <= UI_BG_CAP; id++) {
+        scope_ui_run_row((uint16_t)id);
+        CHECK(voltage_mode == (enum meter_func)(METER_OHM + id - UI_BG_RES), "background test %d", id);
+    }
+    scope_ui_run_row(UI_BG_HZ);
+    CHECK(voltage_mode == METER_FREQ && !scope_ui_setting_enabled(UI_DMM_STEP), "frequency has no range");
+    scope_ui_run_row(UI_BG_DCV);
+    CHECK(voltage_mode == METER_DCV, "return to voltage");
+    scope_ui_run_row(UI_BG_DCA);
+    CHECK(scope_ui_current_prompt() && voltage_mode == METER_DCV, "no shunt on entry");
+    key(KEY_BACK);
+    CHECK(!scope_ui_current_prompt() && voltage_mode == METER_DCV, "cancel current");
+    for (int id = UI_BG_DCA; id <= UI_BG_ACMA; id++) {
+        scope_ui_run_row((uint16_t)id);
+        key(KEY_F3);
+        CHECK(voltage_mode == (enum meter_func)(METER_DCA + id - UI_BG_DCA), "confirmed current %d", id);
+        scope_ui_run_row(UI_BG_DCV);
+    }
     scope_ui_set_meter_display(SCOPE_DMM_OFF);
+    CHECK(!scope_ui_setting_enabled(UI_BG_CAP), "disabled overlay blocks passive tests");
     ours = false;
 }
 
@@ -1350,7 +1417,26 @@ static void test_analysis(void) {
     int end;
     CHECK(lcd_runs(pixels, &end) <= LCD_RUNS_MAX, "record page fits");
     CHECK(scope_work.record.phase < -35.99f && scope_work.record.phase > -36.01f, "delay of 10/100 cycle");
+    analysis_key(KEY_MEASURE);
+    analysis_key(KEY_F1);
+    CHECK(analysis_update(clock_ms) && scope_work.record.history[0][0].n == 2 &&
+          scope_work.record.history[1][3].min > 0 && scope_work.record.history[0][4].n == 2, "edge statistics");
+    analysis_draw();
+    analysis_key(KEY_F2);
+    CHECK(!scope_work.record.history[0][0].n, "history reset");
+    analysis_open(ANALYSIS_PULSE, 1);
+    CHECK(analysis_update(clock_ms) && scope_work.wave.shortest == 50, "pulse baseline");
     metric_fixture = false;
+    pulse_fixture = true;
+    analysis_key(KEY_F1);
+    CHECK(analysis_update(clock_ms) && scope_work.wave.counts[0] == 3, "three pulse anomalies");
+    analysis_key(KEY_MEASURE);
+    for (int i = 1; i <= 3; i++) {
+        CHECK(scope_work.wave.counts[i] == 1, "pulse class %d", i);
+        analysis_key(KEY_DOWN);
+        analysis_draw();
+    }
+    pulse_fixture = false;
     analysis_close();
 #endif
     // Run all frequencies through the stock backend and a unity transfer fixture.
@@ -1374,7 +1460,20 @@ static void test_analysis(void) {
     scope_info(&temporary);
     CHECK(analysis_reads == 82 && last_hz > 9999000 && !gen_sweeping(), "wide sweep reads %u at %g", analysis_reads, last_hz);
     CHECK(temporary.timebase == original.timebase, "wide sweep completes at original timebase");
+    unsigned points, total;
+    CHECK(!strcmp(analysis_bode_status(&points, &total), "DONE") && points == 41 && total == 41, "actual sweep total");
     CHECK(analysis_export() == 4 + 41 * 12 && !memcmp(deep_buffer(), "BODE", 4), "Bode snapshot");
+    uint8_t global[4 + 41 * 12];
+    memcpy(global, deep_buffer(), sizeof global);
+    analysis_key(KEY_TRIG);
+    analysis_update(clock_ms);
+    for (int i = 0; i < 51; i++) {
+        clock_ms += 5000;
+        analysis_update(clock_ms);
+    }
+    CHECK(!strcmp(analysis_bode_status(&points, &total), "DONE") && points == 51, "decade zoom");
+    analysis_key(KEY_TRIG);
+    CHECK(analysis_export() == sizeof global && !memcmp(global, deep_buffer(), sizeof global), "restore exact global sweep");
     scope_set_range_ch(2, 6);
     stepped_response = true;
     analysis_key(KEY_F2);  // adaptive
@@ -1414,7 +1513,7 @@ static void test_analysis(void) {
     analysis_key(KEY_F1);
     analysis_update(clock_ms);
     CHECK(gen_out_freq() > 9.99 && gen_out_freq() < 10.01, "10 Hz endpoint");
-    unsigned points = 0;
+    points = 0;
     while (gen_sweeping() && points < 320) {
         last_hz = gen_out_freq();
         clock_ms += 5000;
@@ -1429,11 +1528,11 @@ int main(void) {
     scope_init();
     scope_ui_init("test");
     frame();
+    test_cards_timer();
     test_back_table();
     test_tag();
     test_list();
     test_narrow_address();
-    test_cards_timer();
     test_cards_boxes();
     test_fpga_install();
     test_span_record();

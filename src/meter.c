@@ -656,8 +656,15 @@ SLOW static bool switch_function(enum meter_func f) {
     return true;
 }
 
-SLOW bool meter_select_voltage(enum meter_func f) {
-    if (!background || suspended || (unsigned)f > METER_ACMV) return false;
+SLOW bool meter_confirm_current(enum meter_func f) {
+    if (!background || suspended || meter_busy() || !meter_is_current(f)) return false;
+    return switch_function(f);
+}
+
+SLOW bool meter_select_background(enum meter_func f) {
+    if (!background || suspended || (unsigned)f >= METER_FUNC_COUNT || meter_is_current(f)) return false;
+    if (f == METER_FREQ && !METER_FREQ_ENABLE) return false;
+    if (target == f && !failed) return true;
     return switch_function(f);
 }
 

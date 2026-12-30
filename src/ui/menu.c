@@ -1,7 +1,7 @@
 #include "menu.h"
+#include "menu_scope.h"
 #ifdef FREEHDS_FULL_UI
 #include <string.h>
-#include "menu_scope.h"
 #include "../meterfmt.h"
 #endif
 #include "language.h"
@@ -137,8 +137,10 @@ SLOW static int enter(ui_menu_t *m, const ui_item_t *it) {
 }
 
 static int edit_key(ui_menu_t *m, const ui_item_t *it, int key) {
+    bool trim = it->id >= UI_SYS_CAL_CH1 && it->id <= UI_SYS_CAL_CLEAR;
     switch (ui_numedit_key(&m->edit, key)) {
     case UI_EDIT_CHANGED:
+        if (trim) return UI_MENU_REDRAW;
         if (m->edit.value != m->ops->get(it->id)) {
             m->ops->set(it->id, m->edit.value);  // applied live, so the effect shows while editing
             if (m->edit.decimals == UI_NUM_HEX && m->ops->text) m->edit.unit = m->ops->text(it->id);
@@ -154,7 +156,7 @@ static int edit_key(ui_menu_t *m, const ui_item_t *it, int key) {
         return UI_MENU_CHANGED;
     case UI_EDIT_CANCEL:
         m->editing = false;
-        m->ops->set(it->id, m->edit.start);
+        if (!trim) m->ops->set(it->id, m->edit.start);
         return UI_MENU_CHANGED;
     default:
         return UI_MENU_IGNORED;
@@ -241,6 +243,10 @@ SLOW static int pad_key(ui_menu_t *m, const ui_item_t *it, int key) {
             memcpy(ui_user_unit, text, len);
             m->ops->set(it->id, SENSOR_UNITS - 1);
         } else if (!pad->unit && pad_number(&m->edit, text, &m->edit.value)) {
+            if (it->id >= UI_SYS_CAL_CH1 && it->id <= UI_SYS_CAL_CLEAR) {
+                pad->active = false;  // preview until F1 confirms
+                return UI_MENU_REDRAW;
+            }
             m->ops->set(it->id, m->edit.value);
         } else {
             pad->error = true;
@@ -292,6 +298,10 @@ int ui_menu_key(ui_menu_t *m, int key) {
         return UI_MENU_REDRAW;
     }
 #endif
+    if (m->editing && key == KEY_MEASURE && it->id >= UI_SYS_CAL_CH1 && it->id <= UI_SYS_CAL_D0) {
+        m->edit.value = 0;
+        return UI_MENU_REDRAW;
+    }
     if (m->editing) {
         return edit_key(m, it, key);
     }
@@ -377,7 +387,7 @@ static void draw_row(const ui_menu_t *m, const ui_item_t *it, int x, int y, int 
         }
         // fall through
     case UI_ITEM_CHOICE: {
-        const char *v = it->kind == UI_ITEM_NUMBER && !on ? "--" : ui_tr_value(ui_menu_value(m, it, buf));  // unused: no value
+        const char *v = it->kind == UI_ITEM_NUMBER && !on && it->id != UI_SYS_CAL_TAG ? "--" : ui_tr_value(ui_menu_value(m, it, buf));  // unused: no value
         uint8_t vc = !on ? UI_MUTED : sel ? UI_ACCENT : UI_TEXT;
         int ty = gfx_text_top(y, UI_MENU_ROW, &font_medium);  // values in font_medium, as the names
         if (sel && it->kind == UI_ITEM_CHOICE && on) {

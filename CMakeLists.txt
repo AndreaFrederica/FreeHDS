@@ -74,7 +74,7 @@ set(APP_SOURCES src/startup.c src/lead.c src/boardmap.c src/main.c src/modes.c s
   src/ui/scope_screen.c src/ui/meter_screen.c src/ui/gen_screen.c  # UI toolkit, host-tested
   src/meterfmt.c src/meterloop.c src/meterclamp.c src/meteralarm.c src/meter_scpi.c src/gen_scpi.c src/fault.c src/res.c src/beep.c src/meter_ui.c
   src/deepread.c)
-# Keep LTO local to the decoders and scope UI. Other files have per-object placement
+# Base LTO group for both builds. Other files have per-object placement
 # rules for slow flash, or names consumed by the board and trace tools.
 set(DECODE_SOURCES src/decode_scpi.c src/decode/decode.c src/decode/uart.c src/decode/i2c.c src/decode/spi.c src/decode/lin.c src/decode/can.c src/decode/modbus.c src/decode/onewire.c src/decode/mdio.c src/decode/ir.c src/decode/ws2812.c src/decode/dmx.c)
 list(APPEND APP_SOURCES ${DECODE_SOURCES})
@@ -248,7 +248,7 @@ endfunction()
 # Our own memset (newlib-nano's is a byte loop): not to be turned back into a call to itself
 set_source_files_properties(src/fastmem.c PROPERTIES COMPILE_OPTIONS "-ffreestanding;-fno-tree-loop-distribute-patterns")
 
-option(EXTERNAL_FONTS "Load Chinese and meter artwork from SPI0" OFF)
+option(EXTERNAL_FONTS "Load Chinese and meter artwork from SPI0" ON)
 add_app(app COMPOSITE)
 if(EXTERNAL_FONTS)
   add_custom_command(OUTPUT font_layout.h ui-font.bin
@@ -257,6 +257,30 @@ if(EXTERNAL_FONTS)
   target_sources(app PRIVATE src/fontstore.c ${CMAKE_BINARY_DIR}/font_layout.h)
   target_include_directories(app PRIVATE ${CMAKE_BINARY_DIR})
   target_compile_definitions(app PRIVATE EXTERNAL_FONTS)
+  # Only objects without cold placement or entry point constraints.
+  set_property(SOURCE
+    src/modes.c src/board.c src/fpga.c src/frame.c src/scheme.c src/ui_time.c src/keys.c src/led.c
+    src/scope.c src/scope_hw.c src/genuser.c src/power_ui.c src/handoff.c src/clock.c src/flash.c
+    src/flash_policy.c src/crc32.c src/log.c src/line_rx.c src/uart_scpi.c src/reply_rd.c
+    src/uart_baud.c src/uart_rx.c src/uart_dma.c src/uart_flow.c src/dataflash.c src/zoyi_scpi.c
+    src/wav_calc.c src/scrpng.c src/png_enc.c src/mlog.c src/waves.c src/logcsv.c src/logs_app.c
+    src/spi_hw.c src/pinmap.c src/gwfault_hw.c src/uart_link.c src/textwin.c src/hw.c src/scpi.c
+    src/oscfmt.c src/osc_scpi.c src/wake.c src/cal.c src/timebase.c src/vdiv.c src/screenfreq.c
+    src/topbase.c src/ilv.c src/ctrfilter.c src/res.c src/beep.c src/deepread.c src/usb_comp.c
+    src/usb_desc.c src/msc.c src/vfat.c src/usb_files.c src/scpi_chan.c src/fontstore.c
+    APPEND PROPERTY COMPILE_OPTIONS "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,app>:-flto>")
+  file(GLOB log_inputs CONFIGURE_DEPENDS src/*.c)
+  foreach(input IN LISTS log_inputs)
+    get_filename_component(module ${input} NAME_WE)
+    if(NOT module MATCHES "^(log|gateware)$")
+      set_property(SOURCE ${input} APPEND PROPERTY COMPILE_DEFINITIONS
+        "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,app>:LOG_MODULE=${module}>")
+    endif()
+  endforeach()
+  add_custom_command(OUTPUT log_ids.h log_ids.json
+    COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tools/log_ids.py ${CMAKE_BINARY_DIR}
+    DEPENDS tools/log_ids.py ${log_inputs} VERBATIM)
+  target_sources(app PRIVATE ${CMAKE_BINARY_DIR}/log_ids.h)
 endif()
 
 # The first install's image for each board; mkinstall.py checks app.bin's lead page and tags on the way

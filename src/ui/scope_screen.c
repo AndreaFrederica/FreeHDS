@@ -213,6 +213,15 @@ static void decode_table(const ui_scope_view_t *v) {
     ui_tag(x + 2, y + 2, fh, v->decode, &font_small, v->dec_colour, UI_BLACK);
     gfx_text_box(x, y + 2, w - 4, fh, v->dec_count, &font_small, UI_MUTED, GFX_RIGHT);
     int ty = y + fh + 4;
+    if (v->dec_stats) {
+        for (unsigned i = 0; i < v->dec_nrows; i++) {
+            const ui_dec_row_t *r = &v->dec_rows[i];
+            int yrow = ty + 2 + (int)i * pitch;
+            gfx_text(x + 8, yrow, r->data, &font_small, UI_MUTED);
+            gfx_text_box(x + 120, yrow, 160, fh, r->time, &font_small, r->error ? UI_RED : UI_TEXT, GFX_RIGHT);
+        }
+        return;
+    }
     char tt[12] = {0};
     const char *prefix = ui_tr("Time ");
     size_t len = strlen(prefix);
@@ -488,7 +497,11 @@ static void meter_overlay(const struct ui_scope_meter *m, int y) {
         x = gfx_text(UI_GRID_X + 4, y + 15, "MIN", &font_small, UI_MUTED);
         x = gfx_text(x + 4, y + 15, m->min, &font_small, UI_TEXT);
         x = gfx_text(x + 12, y + 15, "MAX", &font_small, UI_MUTED);
-        gfx_text(x + 4, y + 15, m->max, &font_small, UI_TEXT);
+        x = gfx_text(x + 4, y + 15, m->max, &font_small, UI_TEXT);
+        if (m->avg[0]) {
+            x = gfx_text(x + 8, y + 15, "AVG", &font_small, UI_MUTED);
+            gfx_text(x + 4, y + 15, m->avg, &font_small, UI_TEXT);
+        }
         y += 15;
     }
     if (m->trend.n) ui_trend_overlay(UI_GRID_X + 3, y + 16, UI_GRID_W - 6, 46, &m->trend);

@@ -9,6 +9,7 @@
 #include "board.h"
 #include "boardmap.h"
 #include "decode_scpi.h"
+#include "decode_stats.h"
 #include "res.h"
 #include "deepread.h"
 #include "frame.h"
@@ -96,6 +97,10 @@ bool scope_ui_menu_first(void) { return menu_first; }
 void scope_ui_set_menu_first(bool on) { menu_first = on; }
 
 static unsigned meter_display;
+static enum meter_func requested_current;
+static const ui_key_t current_keys[4] = {{0}, {0}, {"CURRENT", "Apply", UI_RED, true}, {"Back", "Cancel", 0, true}};
+
+bool scope_ui_current_prompt(void) { return view.msg_title && view.msg_keys == current_keys; }
 
 unsigned scope_ui_meter_display(void) { return meter_display; }
 void scope_ui_set_meter_display(unsigned display) {
@@ -106,6 +111,8 @@ void scope_ui_set_meter_display(unsigned display) {
 #define SINGLE_SAVE_MS 700U
 static bool single_save, save_due;
 static bool dec_table;    // Decode > View: the table instead of the strip
+enum table_view { TABLE_FIELDS, TABLE_HEX, TABLE_PACKET, TABLE_STATS, TABLE_DETAIL, TABLE_LOG, TABLE_TOTALS, TABLE_VIEWS };
+static enum table_view table_view;
 static unsigned dec_top;  // the table's first row shown (frame index), kept within the last capture's frames
 static uint32_t singles_seen, save_at;
 static struct {
@@ -451,7 +458,7 @@ static int32_t op_get(uint16_t id) {
     if (meter_row(id)) return meter_ui_setting(id);
     if (id == UI_DMM_MODE) {
         enum meter_func f = meter_target();
-        return f <= METER_ACMV ? (int32_t)f : METER_DCV;
+        return (unsigned)f < METER_FUNC_COUNT ? (int32_t)f : METER_DCV;
     }
     if (i2c_row(id)) return i2c_get(id);
     struct scope_channel c;
@@ -597,7 +604,10 @@ SLOW static void op_set(uint16_t id, int32_t v) {
         return;
     }
     if (id == UI_DMM_MODE) {
-        if (!meter_select_voltage((enum meter_func)v)) toast("Busy, try again", "", board_millis());
+        // Additional modes are labels only here. The dedicated actions select them.
+        if (v == 4) v = METER_DCV;
+        else if (v == METER_FREQ) v = METER_ACMV;
+        if ((unsigned)v > METER_ACMV || !meter_select_background((enum meter_func)v)) toast("Busy, try again", "", board_millis());
         return;
     }
     int row = meas_row(id);
@@ -788,6 +798,20 @@ SLOW static void op_action(uint16_t id) {
         force = true;
         return;
     }
+    if (id >= UI_BG_DCA && id <= UI_BG_ACMA) {
+        if (!meter_display || meter_busy() || box_open()) return;
+        requested_current = (enum meter_func)(METER_DCA + id - UI_BG_DCA);
+        menu.depth = 0;
+        scope_ui_msg(requested_current >= METER_DCMA ? "mA jack" : "A jack",
+                     "Check red lead and fuse.\nConnect in series only.\nF3: enable current", current_keys);
+        return;
+    }
+    if (id >= UI_BG_RES && id <= UI_BG_DCV) {
+        static const enum meter_func tests[] = {METER_OHM, METER_CONT, METER_DIODE, METER_CAP, METER_FREQ, METER_DCV};
+        if (meter_display && meter_select_background(tests[id - UI_BG_RES])) menu.depth = 0;
+        else toast("Busy, try again", "", board_millis());
+        return;
+    }
     if (id == UI_METER_LOOP_RESET || id == UI_DMM_RESET) {
         meter_ui_set_setting(id, 0);
     } else if (id == UI_DMM_AUTO || id == UI_DMM_STEP) {
@@ -849,9 +873,13 @@ static bool op_enabled(uint16_t id) {
     if (id >= UI_PLOT_BASE && id < UI_PLOT_BASE + ANALYSIS_COUNT) return true;
     if (id >= UI_DMM_HOLD && id <= UI_DMM_RESET) return meter_display && !meter_busy();
     if (meter_row(id)) return id != UI_METER_LOG;  // logging requires the foreground meter
-    if (id == UI_DMM_MODE) return meter_display != SCOPE_DMM_OFF;
+    if (id >= UI_BG_DCA && id <= UI_BG_ACMA) return meter_display && !meter_busy();
+    if (id >= UI_BG_RES && id <= UI_BG_DCV)
+        return meter_display && (id != UI_BG_HZ || METER_FREQ_ENABLE);
+    if (id == UI_DMM_MODE) return meter_display && meter_target() <= METER_ACMV;
     if (id == UI_DMM_AUTO || id == UI_DMM_STEP)
-        return meter_display != SCOPE_DMM_OFF && meter_target() <= METER_ACV && !meter_busy();
+        return meter_display && !meter_busy() && (meter_target() <= METER_ACV || meter_target() == METER_OHM ||
+                                                 meter_target() == METER_CAP || meter_target() == METER_DCA || meter_target() == METER_ACA);
     if (meas_row(id) >= 0) return true;
     if (id == UI_CH1_FINE || id == UI_CH2_FINE) return scope_can_fine();
     if (ser_row(id)) return ser_enabled(id);
@@ -884,6 +912,8 @@ static bool op_enabled(uint16_t id) {
     case UI_MEAS_SOURCE: return both_visible();
     case UI_CH1_PROBE: case UI_CH2_PROBE: case UI_DISP_CURSORS: case UI_AN_HOME: case UI_AN_LEVEL50: case UI_AN_AUTOSET:
     case UI_SYS_SELFCAL: case UI_SYS_TRIMS: case UI_SYS_TRIMRESET: case UI_SYS_FPGA: return true;
+    case UI_SYS_CAL_RANGE: case UI_SYS_CAL_CH1: case UI_SYS_CAL_CH2: case UI_SYS_CAL_D5A: case UI_SYS_CAL_DB3:
+    case UI_SYS_CAL_D0: case UI_SYS_CAL_CLEAR: case UI_SYS_CAL_TAG: return true;
     case UI_DISP_MENU_FIRST:
     case UI_CH1_COUPLING: case UI_CH2_COUPLING: case UI_CH1_BWLIMIT: case UI_CH2_BWLIMIT: case UI_DISP_GRID:
     case UI_SYS_BEEP: case UI_TB_MODE: case UI_TB_TREF: case UI_ACQ_MODE: case UI_MEAS_SPAN: case UI_MEAS_LANGUAGE: return true;
@@ -1080,14 +1110,84 @@ static void cat3(char *dst, size_t n, const char *a, const char *b, const char *
     copy(dst, n, t);
 }
 
+enum { LOG_PACKETS = 32 };
+static struct {
+    enum decode_proto proto;
+    int source;
+    unsigned serial, stop, written, offset, samples, errors, checks, nack, gaps, replies, refused, discovery;
+    bool stopped, partial;
+    float rate;
+    struct packet_entry { unsigned capture, value; uint16_t count; bool alert, partial; } ring[LOG_PACKETS];
+} packets;
+
+static void log_packets(const struct decode_status *s, bool running) {
+    if (s->state != DECODE_OK || s->proto != decode_proto()) return;
+    if (packets.proto != s->proto || packets.source != decode_source()) {
+        memset(&packets, 0, sizeof packets);
+        packets.proto = s->proto;
+        packets.source = decode_source();
+    }
+    struct scope_info si;
+    scope_info(&si);
+    if (packets.serial == s->captures || (!running && packets.stopped && packets.stop == si.stops)) return;
+    packets.serial = s->captures;
+    packets.stopped = !running;
+    packets.stop = si.stops;
+    const struct dec_item *it;
+    unsigned n = decode_items(&it), previous = 0;
+    bool seen = false;
+    packets.partial |= s->overflow;
+    for (unsigned i = 0; i < n;) {
+        unsigned end = i + 1;
+        while (end < n && !packet_begin(s->proto, it, end)) end++;
+        const struct dec_item *p = it + i;
+        unsigned count = end - i;
+        struct decode_stats stats = decode_summarize(s->proto, p, count);
+        packets.errors += stats.value[DM_FRAME];
+        packets.checks += stats.value[DM_CHECK];
+        packets.nack += stats.value[DM_NACK];
+        packets.gaps += stats.value[DM_GAPS];
+        // No common sample clock between acquisitions. DMX intervals are BREAK to BREAK.
+        if (s->proto != DECODE_DMX || (p->flags & DEC_F_START)) {
+            if (seen && p->start > previous) {
+                packets.samples = p->start - previous;
+                packets.rate = (float)s->rate_hz / packets.samples;
+            }
+            previous = p->start;
+            seen = true;
+        }
+        unsigned value = p->value;
+        if (s->proto == DECODE_DMX) {
+            if ((p->flags & DEC_F_START) && count > 1) { p++; count--; }
+            value = p->value;
+            if (p->flags & DEC_F_READ) packets.discovery++;
+            else if (value == 0xcc && count >= 24) {
+                unsigned cc = p[20].value;
+                bool reply = cc == 0x11 || cc == 0x21 || cc == 0x31;
+                packets.replies += reply;
+                packets.refused += reply && p[16].value == 2;
+                packets.discovery += cc == 0x10 || cc == 0x11;
+                value = (cc << 16) | (p[21].value << 8) | p[22].value;
+            }
+        }
+        packets.ring[packets.written++ % LOG_PACKETS] = (struct packet_entry){s->captures, value,
+            (uint16_t)(end - i), stats.value[DM_ALERTS] != 0, s->overflow};
+        i = end;
+    }
+}
+
 static void fill_table(ui_scope_view_t *v, const struct decode_status *s);
 
 // The decode strip from the last capture: a tag (protocol and baud, or why nothing decoded) and the frames
 static void fill_decode(ui_scope_view_t *v, bool live) {
     enum decode_proto p = decode_proto();
-    if (p == DECODE_OFF) return;
+    if (p == DECODE_OFF) {
+        packets.proto = DECODE_OFF;
+        return;
+    }
     struct decode_status s;
     decode_status(&s);
+    log_packets(&s, live);
     static const char *const protos[] = {"", "UART", "I2C", "SPI", "RS-232", "RS-485", "LIN", "CAN", "Modbus", "1-Wire", "MDIO", "IR", "WS2812", "DMX"};
     static const char *const why[] = {"", "", " no signal", " timeout", " too slow", " busy"};
     char *o = v->decode;
@@ -1169,17 +1269,160 @@ SLOW static const char *dmx_field(const struct dec_item *it, unsigned at) {
     return slot >= it[start + 2].value ? "Sum " : "Data ";
 }
 
+static void hex_field(char *out, uint32_t value, unsigned digits) {
+    out[digits] = 0;
+    for (unsigned j = 0; j < digits; j++) out[digits - j - 1] = "0123456789ABCDEF"[(value >> (4 * j)) & 15];
+}
+
+static ui_dec_row_t *detail_row(ui_scope_view_t *v, const char *name, unsigned value) {
+    ui_dec_row_t *r = &v->dec_rows[v->dec_nrows++];
+    copy(r->data, sizeof r->data, name);
+    if (value > 999999999U) copy(r->time, sizeof r->time, ">999M");
+    else ui_fmt_fixed(r->time, (int32_t)value, 0);
+    return r;
+}
+
+static void uid_row(ui_scope_view_t *v, const char *name, const struct dec_item *p) {
+    ui_dec_row_t *r = detail_row(v, name, 0);
+    for (unsigned i = 0; i < 6; i++) hex_field(r->data + 2 * i, p[i].value, 2);
+    copy(r->time, sizeof r->time, name);
+}
+
+// Bound all field reads by this packet, including truncated RDM headers.
+static void packet_detail(ui_scope_view_t *v, const struct decode_status *s, const struct dec_item *it, unsigned n) {
+    unsigned first = dec_top < n ? dec_top : 0, end = first + 1;
+    while (first && !packet_begin(s->proto, it, first)) first--;
+    while (end < n && !packet_begin(s->proto, it, end)) end++;
+    dec_top = first;
+    const struct dec_item *p = it + first;
+    unsigned count = end - first;
+    struct decode_stats stats = decode_summarize(s->proto, p, count);
+    v->dec_stats = true;
+    copy(v->dec_count, sizeof v->dec_count, s->overflow ? "Info PARTIAL" : "Packet info");
+    detail_row(v, "First row", first + 1);
+    detail_row(v, "Events", count);
+    detail_row(v, "Start Sa", p->start);
+    detail_row(v, "Span Sa", stats.value[DM_SPAN]);
+    detail_row(v, "Alerts", stats.value[DM_ALERTS])->error = stats.value[DM_ALERTS] != 0;
+    if (s->proto == DECODE_DMX) {
+        if (p->flags & DEC_F_START) {
+            detail_row(v, "Break Sa", p->value);
+            detail_row(v, "MAB Sa", p->end - p->start + 1U - p->value);
+            if (!--count) return;
+            p++;
+        }
+        if (!(p->flags & DEC_F_ADDR)) return;
+        if (p->flags & DEC_F_READ) {
+            if (count >= 7) uid_row(v, "DUB UID", p + 1);
+            return;
+        }
+        hex_field(detail_row(v, "Start code", 0)->time, p->value, 2);
+        if (p->value != 0xCC) {
+            detail_row(v, "Slots", count - 1);
+            return;
+        }
+        if (count < 24) return;
+        uid_row(v, "To UID", p + 3);
+        uid_row(v, "From UID", p + 9);
+        detail_row(v, "Transaction", p[15].value);
+        hex_field(detail_row(v, "Class", 0)->time, p[20].value, 2);
+        hex_field(detail_row(v, "PID", 0)->time, (p[21].value << 8) | p[22].value, 4);
+        detail_row(v, "PDL", p[23].value);
+    } else {
+        detail_row(v, "Min Sa", stats.value[DM_SHORTEST]);
+        detail_row(v, "Max Sa", stats.value[DM_LONGEST]);
+        detail_row(v, "Idle max Sa", stats.value[DM_MAX_IDLE]);
+        if (p->flags & DEC_F_ADDR) {
+            unsigned address = s->proto == DECODE_I2C ? p->value >> 1 : p->value;
+            hex_field(detail_row(v, "ID / Addr", 0)->time, address, address > 255 ? 8 : 2);
+        }
+        if (s->proto == DECODE_CAN) {
+            detail_row(v, "DLC", p->flags >> DEC_F_DLC_SHIFT);
+            detail_row(v, "BRS", !!(p->flags & DEC_F_BRS));
+        }
+        detail_row(v, "ACK", stats.value[DM_ACK]);
+        detail_row(v, "No ACK", stats.value[DM_NACK]);
+    }
+}
+
+static void fill_stats(ui_scope_view_t *v, const struct decode_status *s, const struct dec_item *it, unsigned n) {
+    static const char *const names[] = {"Events", "Packets", "Alerts", "Framing", "Check/parity", "ACK", "No ACK",
+        "Gap flags", "Min samples", "Max samples", "Idle max Sa", "Span samples"};
+    _Static_assert(DM_COUNT <= UI_DEC_ROWS, "summary rows");
+    struct decode_stats stats = decode_summarize(s->proto, it, n);
+    v->dec_stats = true;
+    v->dec_nrows = DM_COUNT;
+    copy(v->dec_count, sizeof v->dec_count, s->overflow ? "Stats PARTIAL" : "Stats");
+    for (unsigned i = 0; i < DM_COUNT; i++) {
+        ui_dec_row_t *r = &v->dec_rows[i];
+        bool first = i == DM_SPECIAL;
+        const char *name;
+        if (i < DM_SPECIAL) name = names[i];
+        else if (s->proto == DECODE_DMX) name = first ? "RDM" : "Discovery";
+        else if (s->proto == DECODE_WS2812) name = first ? "White" : "Off";
+        else if (s->proto == DECODE_CAN) name = first ? "CAN FD" : "Extended";
+        else if (s->proto == DECODE_I2C || s->proto == DECODE_MDIO) name = first ? "Reads" : "Writes";
+        else name = first ? "Printable" : "Zero";
+        copy(r->data, sizeof r->data, name);
+        ui_fmt_fixed(r->time, (int32_t)stats.value[i], 0);
+        r->error = stats.value[i] && ((i >= DM_ALERTS && i <= DM_CHECK) || i == DM_NACK || i == DM_GAPS);
+    }
+}
+
 static void fill_table(ui_scope_view_t *v, const struct decode_status *s) {
     const struct dec_item *it;
     unsigned n = decode_items(&it);
     v->dec_table = true;
+    if (table_view >= TABLE_LOG && packets.proto == decode_proto()) {
+        v->dec_stats = true;
+        copy(v->dec_count, sizeof v->dec_count, packets.partial ? "Log PARTIAL" : packets.written > LOG_PACKETS ? "Log ROLL" : "Log");
+        if (table_view == TABLE_TOTALS) {
+            detail_row(v, "Packets", packets.written);
+            detail_row(v, "Overwritten", packets.written > LOG_PACKETS ? packets.written - LOG_PACKETS : 0);
+            detail_row(v, "Framing", packets.errors);
+            detail_row(v, "Check/parity", packets.checks);
+            detail_row(v, "No ACK", packets.nack);
+            detail_row(v, "Gap flags", packets.gaps);
+            detail_row(v, "Responses", packets.replies);
+            detail_row(v, "Refusals", packets.refused);
+            detail_row(v, "Discovery", packets.discovery);
+            if (packets.samples) {
+                detail_row(v, "Interval Sa", packets.samples);
+                ui_dec_row_t *r = detail_row(v, "Refresh Hz", 0);
+                meterfmt_fixed(r->time, sizeof r->time, (double)packets.rate, 2);
+            }
+        } else {
+            for (unsigned i = packets.offset; i < packets.written && i < LOG_PACKETS && v->dec_nrows < UI_DEC_ROWS; i++) {
+                const struct packet_entry *e = &packets.ring[(packets.written - 1 - i) % LOG_PACKETS];
+                ui_dec_row_t *r = detail_row(v, "", e->capture % 1000000000U);
+                hex_field(r->data, e->value, 8);
+                r->data[8] = e->partial ? '*' : ' ';
+                ui_fmt_fixed(r->data + 9, e->count, 0);
+                r->error = e->alert;
+            }
+        }
+        return;
+    }
     if (s->state != DECODE_OK) return;
     if (!n) {
         copy(v->dec_count, sizeof v->dec_count, "no frames");
         return;
     }
+    if (table_view == TABLE_DETAIL) {
+        packet_detail(v, s, it, n);
+        return;
+    }
+    if (table_view == TABLE_STATS) {
+        fill_stats(v, s, it, n);
+        return;
+    }
     unsigned last = n > UI_DEC_ROWS ? n - UI_DEC_ROWS : 0;
-    if (dec_top > last) dec_top = last;
+    if (table_view == TABLE_PACKET) {
+        if (dec_top >= n) dec_top = n - 1;
+        unsigned end = dec_top + 1;
+        while (end < n && !packet_begin(s->proto, it, end)) end++;
+        n = end;
+    } else if (dec_top >= n) dec_top = last;
     float rate = (float)s->rate_hz, span = rate > 0 ? (float)s->len / rate : 0, scale = 1e6f;
     v->dec_unit = "us";
     if (span >= 10.0f) {
@@ -1203,8 +1446,12 @@ static void fill_table(ui_scope_view_t *v, const struct decode_status *s) {
         size_t prefix = strlen(field);
         memcpy(r->data, field, prefix);
         decode_item_text(r->data + prefix, sizeof r->data - prefix, d, s->proto);
-        if (decode_is_uart(s->proto)) r->ascii = d->value >= 0x20 && d->value < 0x7F ? (char)d->value : '.';
-        r->error = (d->flags & (DEC_F_FRAMING | DEC_F_PARITY)) != 0 || (s->proto == DECODE_I2C && !(d->flags & DEC_F_ACK));
+        if (table_view == TABLE_HEX) {
+            unsigned digits = d->value > 65535 ? 8 : d->value > 255 ? 4 : 2;
+            hex_field(r->data, d->value, digits);
+        }
+        if (table_view == TABLE_HEX || decode_is_uart(s->proto)) r->ascii = d->value >= 0x20 && d->value < 0x7F ? (char)d->value : '.';
+        r->error = event_alert(s->proto, d->flags);
         v->dec_nrows = (uint8_t)(i + 1);
     }
     char *o = v->dec_count;  // "21-34 of 120": at most 15 bytes
@@ -1221,7 +1468,39 @@ static void fill_table(ui_scope_view_t *v, const struct decode_status *s) {
 static bool table_key(int key, unsigned rep) {
     if (!dec_table || decode_proto() == DECODE_OFF) return false;
 #ifdef FREEHDS_FULL_UI
-    if (decode_proto() == DECODE_DMX && key >= KEY_F1 && key <= KEY_F3) {
+    if (key == KEY_F4) {
+        table_view = (table_view + 1) % TABLE_VIEWS;
+        if (table_view == TABLE_PACKET) dec_top = 0;
+        return true;
+    }
+    if (table_view == TABLE_LOG) {
+        if (key == KEY_UP || key == KEY_F1) {
+            if (packets.offset) packets.offset--;
+            return true;
+        }
+        if (key == KEY_DOWN || key == KEY_F2) {
+            if (packets.offset + UI_DEC_ROWS < packets.written && packets.offset + UI_DEC_ROWS < LOG_PACKETS)
+                packets.offset++;
+            return true;
+        }
+    }
+    if (table_view >= TABLE_LOG && key == KEY_F3) {
+        // Clear retained summaries but keep the current capture identity. Otherwise a
+        // stopped frame is treated as new on the next paint and immediately returns.
+        struct decode_status ds;
+        struct scope_info si;
+        decode_status(&ds);
+        scope_info(&si);
+        memset(&packets, 0, sizeof packets);
+        packets.proto = decode_proto();
+        packets.source = decode_source();
+        packets.serial = ds.captures;
+        packets.stop = si.stops;
+        packets.stopped = !si.running;
+        return true;
+    }
+    if (key >= KEY_F1 && key <= KEY_F3) {
+        if (table_view == TABLE_STATS || (key == KEY_F3 && table_view == TABLE_DETAIL)) table_view = TABLE_PACKET;
         const struct dec_item *items;
         unsigned n = decode_items(&items);
         if (!n) return true;
@@ -1229,8 +1508,7 @@ static bool table_key(int key, unsigned rep) {
         for (unsigned i = 0; i < n; i++) {
             at = (at + (key == KEY_F1 ? n - 1 : 1)) % n;
             unsigned f = items[at].flags;
-            bool begin = (f & DEC_F_START) || (f & (DEC_F_ADDR | DEC_F_READ)) == (DEC_F_ADDR | DEC_F_READ);
-            if (key == KEY_F3 ? (f & (DEC_F_PARITY | DEC_F_FRAMING)) != 0 : begin) {
+            if (key == KEY_F3 ? event_alert(decode_proto(), f) : packet_begin(decode_proto(), items, at)) {
                 dec_top = at;
                 break;
             }
@@ -1238,9 +1516,14 @@ static bool table_key(int key, unsigned rep) {
         return true;
     }
 #endif
+    if ((table_view == TABLE_STATS || table_view == TABLE_DETAIL) && key >= KEY_UP && key <= KEY_RIGHT) return true;
     unsigned step = key == KEY_UP || key == KEY_DOWN ? sk_step(rep) : UI_DEC_ROWS;
     if (key == KEY_UP || key == KEY_LEFT) dec_top = dec_top > step ? dec_top - step : 0;
-    else if (key == KEY_DOWN || key == KEY_RIGHT) dec_top += step;
+    else if (key == KEY_DOWN || key == KEY_RIGHT) {
+        const struct dec_item *items;
+        unsigned n = decode_items(&items);
+        if (n && dec_top < n) dec_top += step < n - dec_top ? step : n - dec_top - 1;
+    }
     else return false;
     return true;
 }
@@ -1248,6 +1531,7 @@ static bool table_key(int key, unsigned rep) {
 bool scope_ui_dec_table(void) { return dec_table; }
 void scope_ui_set_dec_table(bool on) {
     dec_table = on;
+    table_view = TABLE_FIELDS;
     dec_top = 0;
     force = true;
 }
@@ -1438,6 +1722,18 @@ static void fill(ui_scope_view_t *v) {
     v->key_colour[0] = v->key_colour[1] = sk_channel() == 2 ? UI_CH2 : UI_CH1;
     v->key_colour[2] = t.gen ? UI_ACCENT : t.source == 2 ? UI_CH2 : UI_CH1;
     v->key_colour[3] = cu->on ? UI_PINK : 0;
+    if (dec_table && decode_proto() != DECODE_OFF) {
+        static const char *const names[] = {"Fields", "HEX", "Packet", "Stats", "Info", "Log", "Totals"};
+        v->key_title[0] = "Prev";
+        v->key_title[1] = "Next";
+        v->key_title[2] = table_view >= TABLE_LOG ? "Reset" : "Error";
+        v->key_title[3] = "View";
+        for (int i = 0; i < 3; i++) {
+            if (v->cards) v->key_value[i][0] = 0;
+            else copy(v->key_value[i], sizeof v->key_value[i], v->key_title[i]);
+        }
+        copy(v->key_value[3], sizeof v->key_value[3], names[table_view]);
+    }
     v->key_sel = dec_table && decode_proto() != DECODE_OFF ? 0 : (uint8_t)(sk_focus() + 1);  // the arrows' owner
     if (!sc->on) {
         v->key_colour[0] = v->key_colour[1] = UI_MUTED;
@@ -1470,6 +1766,10 @@ static void fill(ui_scope_view_t *v) {
 static void paint(void) {
     if (analysis_active()) analysis_draw();
     else ui_scope_draw(&view, &menu);
+    // The overlay itself can be covered by a table, menu or plot.
+    enum meter_func target = meter_target();
+    if (meter_display && target >= METER_DCA && target <= METER_ACMA)
+        ui_tag(125, 1, 17, target >= METER_DCMA ? "mA jack" : "A jack", &font_small, UI_RED, UI_WHITE);
 }
 
 static void redraw(uint32_t now) {
@@ -1512,6 +1812,7 @@ void scope_ui_set_grid(bool on) {
 }
 
 SLOW void scope_ui_init(const char *version) {
+    if (scope_ui_current_prompt()) scope_ui_msg_close();
     scope_ui_cancel_analysis();
     static bool keys_ready;  // the mode and the cursors stay as they were over a trip to the meter
     if (!keys_ready) sk_init();
@@ -1729,6 +2030,12 @@ void scope_ui_key(int key, uint32_t now) {
         return;
     }
     if (gateware_ui_writing()) return;  // the progress box: nothing to cancel, a cut leaves stock's image
+    if (scope_ui_current_prompt()) {
+        scope_ui_msg_close();
+        if (key == KEY_F3 && meter_display && !meter_confirm_current(requested_current))
+            toast("Busy, try again", "", now);
+        return;
+    }
     if (view.msg_title) {  // any key closes the message box; F1 confirms Restore defaults
         view.msg_title = 0;
         force = true;
@@ -1788,7 +2095,7 @@ SLOW void scope_ui_hold(int key, uint32_t now) {
     if (analysis_active() || search.proto) return;
     char buf[40];
     if (ui_menu_is_open(&menu) || box_open()) return;
-    if (quick && key >= KEY_F1 && key <= KEY_F4) return;
+    if ((quick || (dec_table && decode_proto() != DECODE_OFF)) && key >= KEY_F1 && key <= KEY_F4) return;
     if (key == KEY_CH12) {
         int ch = sk_channel();
         bool enable = !channel_on(ch);

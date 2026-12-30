@@ -327,6 +327,17 @@ static void decode_unit(const uint8_t *raw, struct meter_decoded *d) {
     }
 }
 
+static int32_t cap_trim;
+static bool cap_272s;
+
+void meterfmt_cap_trim(const char *model, int32_t trim) {
+    // Reject erased flash and offsets beyond the 1 nF factory reference.
+    cap_272s = !strcmp(model, "HDS272S");
+    cap_trim = cap_272s && trim != -1 && trim > -10000 && trim < 10000 ? trim : 0;
+}
+
+int32_t meterfmt_cap_tenths_pf(void) { return cap_trim; }
+
 void meterfmt_decode(const uint8_t raw[METER_FRAME_LEN], struct meter_decoded *d) {
     d->fn = raw[0] >> 4;
     d->range = raw[0] & 0x0F;
@@ -339,6 +350,7 @@ void meterfmt_decode(const uint8_t raw[METER_FRAME_LEN], struct meter_decoded *d
     d->autorange = (raw[5] & 0x20) || d->fn == 0xE;  // stock's AUTO flag (080199B0)
     d->chip_flag = raw[6] & 0x40;
     d->func = meterfmt_frame_func(raw);
+    if (cap_272s && d->func == METER_CAP && d->range == 7) d->ol = true;
     decode_unit(raw, d);
     d->valid = d->func != METER_FUNC_COUNT && d->unit[0] != '?' && !d->chip_flag;
     const char *label = meterfmt_range_label(d->func, d->range);
@@ -349,6 +361,11 @@ void meterfmt_decode(const uint8_t raw[METER_FRAME_LEN], struct meter_decoded *d
         return;
     }
     double v = d->count / pow10i(d->decimals);
+    // 8.6.4 at 080146A2. Keep the wire count intact for diagnostics.
+    if (cap_trim && d->valid && d->func == METER_CAP && !d->range && !d->negative &&
+        d->scale == 1e-9 && v > 0.020) {
+        v = __builtin_fabs(v - cap_trim / 10000.0);
+    }
     d->value = (d->negative ? -v : v) * d->scale;
     meterfmt_fixed(d->text, sizeof d->text, d->negative ? -v : v, d->decimals);
 }

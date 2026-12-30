@@ -46,6 +46,7 @@ void scope_ui_set_meas_both(bool on);
 enum scope_meter_display { SCOPE_DMM_OFF, SCOPE_DMM_VALUE, SCOPE_DMM_TREND };
 bool scope_ui_menu_first(void);
 void scope_ui_set_menu_first(bool on);
+bool scope_ui_current_prompt(void);
 unsigned scope_ui_meter_display(void);
 void scope_ui_set_meter_display(unsigned display);
 bool scope_ui_span_record(void);    // Measure > Span: Record (the stopped record), else Screen

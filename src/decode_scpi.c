@@ -7,6 +7,7 @@
 #include "hot.h"
 #include "scope.h"
 #include "scope_workspace.h"
+#include "decode_stats.h"
 #include "scpi.h"
 #include "uart_scpi.h"
 #include "usb.h"
@@ -385,6 +386,7 @@ int decode_capture(void) {
     st.state = cfg.proto == DECODE_OFF ? DECODE_NONE : decode_has_baud(cfg.proto) ? run_serial()
                : decode_single(cfg.proto) ? run_single()
                                           : run_pair();
+    st.overflow = res.overflow;
     done_state = st.state;
     fresh = cfg.proto != DECODE_OFF && st.state != DECODE_TIMEOUT;
     return st.state == DECODE_OK ? res.n : -1;
@@ -599,6 +601,21 @@ static int q_data(const scpi_req_t *req, scpi_out_t *out) {
     }
     if (t.overflow) return SCPI_ERR_TOO_MUCH_DATA;
     scpi_out_block(out, t.buf, t.len);  // copies the header; the data streams from the record buffer
+    return SCPI_OK;
+}
+
+static int q_stats(const scpi_req_t *req, scpi_out_t *out) {
+    if (*req->params) return SCPI_ERR_PARAM_NOT_ALLOWED;
+    if (st.state != DECODE_OK || st.proto != cfg.proto) return -230;
+    struct decode_stats stats = decode_summarize(st.proto, res.item, res.n);
+    scpi_out_str(out, proto_names[st.proto]);
+    scpi_out_str(out, ",");
+    scpi_out_int(out, (long)st.captures);
+    scpi_out_str(out, res.overflow ? ",1" : ",0");
+    for (unsigned i = 0; i < DM_COUNT; i++) {
+        scpi_out_str(out, ",");
+        scpi_out_int(out, (long)stats.value[i]);
+    }
     return SCPI_OK;
 }
 
@@ -926,6 +943,7 @@ SET(s_candsp)
 static const scpi_cmd_t cmds[] = {
     {":DECode:STATe", s_state_stale, q_state, NULL},
     {":DECode:PROTocol", s_proto_stale, q_proto, NULL},
+    {":DECode:SUMMary", NULL, q_stats, NULL},
     {":DECode:STAMp", NULL, q_stamp, NULL},
     {":DECode:RESult", NULL, q_result, NULL},
     {":DECode:DATA", NULL, q_data, NULL},

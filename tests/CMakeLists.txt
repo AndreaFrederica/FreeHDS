@@ -179,7 +179,7 @@ foreach(t deepread scope_hw)
 endforeach()
 
 # WAV:VIEW?'s window from the drawn columns: zoyi_scpi.c over scope.c and stock's backend, a fake FPGA drawing a picture
-add_executable(test_view test_view.c ../src/deepread.c fake_link.c ../src/zoyi_scpi.c ../src/wav_calc.c ../src/scpi.c ../src/oscfmt.c
+add_executable(test_view test_view.c ../src/deepread.c fake_link.c ../src/zoyi_scpi.c ../src/spectrum.c ../src/genwave.c ../src/wav_calc.c ../src/scpi.c ../src/oscfmt.c
   ${SCOPE_SOURCES})
 target_include_directories(test_view PRIVATE ../src)
 target_compile_definitions(test_view PRIVATE FLASH_FOR_APP)  # scpi.c's set hook, as the main image builds it
@@ -229,14 +229,14 @@ set(gw_sources_gw_fpga_bench ../src/fpga_bench.c ../src/fpga_bench_scpi.c ../src
 set(gw_sources_gw_display ../src/frame.c ../src/gen.c ../src/genuser.c ../src/model.c ${UI_SOURCES})
 set(gw_sources_gw_zoom ../src/oscfmt.c ../src/scpi.c)
 set(gw_sources_gw_meas ../src/autoset.c ../src/scope_keys.c ../src/oscfmt.c ../src/scpi.c ${UI_SOURCES})
-set(gw_sources_gw_scpi ../src/zoyi_scpi.c ../src/osc_scpi.c ../src/scpi.c ../src/oscfmt.c)
+set(gw_sources_gw_scpi ../src/zoyi_scpi.c ../src/spectrum.c ../src/genwave.c ../src/osc_scpi.c ../src/scpi.c ../src/oscfmt.c)
 set(gw_sources_gw_fault ../src/gwfault.c ../src/gwfault_hw.c ../src/fpga_bench.c ../src/trigout.c ../src/gen.c ../src/genuser.c
   ../src/genwave.c ../src/model.c ../src/scpi.c)
 set(gw_sources_gw_selfcal ../src/selfcal.c ../src/selfcal_hw.c ../src/trigout.c ../src/gen.c ../src/genuser.c
   ../src/genwave.c ../src/model.c)
 set(gw_sources_gw_trgout ../src/trigout.c ../src/gen.c ../src/genuser.c ../src/genwave.c ../src/model.c ../src/gen_scpi.c
-  ../src/zoyi_scpi.c ../src/osc_scpi.c ../src/scpi.c ../src/oscfmt.c)
-set(gw_sources_gw_serial ../src/sertrig.c ../src/decode_scpi.c ../src/zoyi_scpi.c ../src/osc_scpi.c ../src/scpi.c ../src/oscfmt.c ${DECODE_SOURCES})
+  ../src/zoyi_scpi.c ../src/spectrum.c ../src/genwave.c ../src/osc_scpi.c ../src/scpi.c ../src/oscfmt.c)
+set(gw_sources_gw_serial ../src/sertrig.c ../src/decode_scpi.c ../src/zoyi_scpi.c ../src/spectrum.c ../src/genwave.c ../src/osc_scpi.c ../src/scpi.c ../src/oscfmt.c ${DECODE_SOURCES})
 set(gw_sources_gw_i2c ${gw_sources_gw_serial} ../src/autoset.c ../src/scope_keys.c ${UI_SOURCES})
 set(gw_sources_gw_gen ../src/gen.c ../src/genuser.c ../src/genwave.c ../src/model.c)
 set(gw_sources_gw_refs ../src/refs_app.c ../src/frame.c ../src/scope_keys.c ../src/oscfmt.c ../src/scpi.c ${UI_SOURCES})
@@ -978,7 +978,7 @@ add_executable(test_usb_files test_usb_files.c ../src/usb_files.c ../src/vfat.c 
   ../src/png_enc.c ../src/dataflash.c ../src/dataflash_policy.c ../src/settings_log.c ../src/crc32.c ../src/mlog.c ../src/waves.c
   ../src/logcsv.c ../src/clock.c)
 add_executable(test_scpi_chan test_scpi_chan.c ../src/scpi_chan.c ../src/scpi.c)
-add_executable(test_zoyi_scpi test_zoyi_scpi.c ../src/zoyi_scpi.c ../src/vdiv.c ../src/wav_calc.c ../src/topbase.c ../src/scpi.c ../src/oscfmt.c)
+add_executable(test_zoyi_scpi test_zoyi_scpi.c ../src/zoyi_scpi.c ../src/spectrum.c ../src/genwave.c ../src/vdiv.c ../src/wav_calc.c ../src/topbase.c ../src/scpi.c ../src/oscfmt.c)
 target_include_directories(test_zoyi_scpi PRIVATE ../bridge/main)  # the bridge's RSSI tag, rssitag.h
 target_compile_definitions(test_zoyi_scpi PRIVATE FLASH_FOR_APP)  # scpi.c's set hook, as the main image builds it
 add_executable(test_menu_scpi test_menu_scpi.c ../src/menu_scpi.c ../src/trigout.c ../src/scpi.c ../src/oscfmt.c

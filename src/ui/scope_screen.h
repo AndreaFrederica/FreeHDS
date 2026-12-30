@@ -54,7 +54,7 @@ typedef struct {
 
 struct ui_scope_meter {
     const char *mode, *range, *state;
-    char reading[22], min[16], max[16];
+    char reading[22], min[16], max[16], avg[16];
     bool warning;
     ui_trend_t trend;
     uint32_t seq;
@@ -105,6 +105,7 @@ typedef struct {
     uint8_t nlabels;
     ui_dec_label_t labels[UI_SCOPE_LABELS];
     bool dec_table;       // the decode table over the grid instead of the strip (the traces hidden)
+    bool dec_stats;
     char dec_count[16];   // the table's header right: "21-35 of 120", "no frames"
     const char *dec_unit; // time column's unit: "us", "ms" or "s"
     bool dec_from_start;  // times from the record's first sample (roll mode: no trigger), not the trigger

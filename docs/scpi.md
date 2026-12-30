@@ -22,6 +22,22 @@ changes nothing, where stock silently ignores what it cannot do.
 
 ## Scope
 
+- WAV:SPEC? uses the first 1024 points from the selected source and STAR..STOP window of the waveform lease.
+  It returns 512 float32 little-endian Hann power bins in an IEEE block. The DC bin is zero. A peak of 100 counts
+  is full scale. Peak and rolling records are unavailable. A short window gives NAN and error -222.
+- WAV:SPEC:DIST? returns THD (%), THD+N (%), SINAD (dB), ENOB (bits), fundamental (dBFS) and fractional bin.
+  Unavailable metrics read NAN. Use WAV:SNAP to release the record after both queries.
+- BODE:STAT? gives IDLE, RUN, DONE, STOP or ERROR followed by completed points and total. An adaptive total
+  is zero until completion. BODE:DATA? returns little-endian float32 triples (Hz, gain dB, phase degrees).
+- DEC:SUMM? summarizes the retained decode events. Fields are protocol, capture number, overflow, events,
+  packets, events with alerts, framing, parity/check, ACK, missing ACK, gap flags, shortest width, longest width,
+  longest idle, span (last four in samples), and two protocol counters. Those two count RDM and discovery for DMX,
+  FD and extended identifiers for CAN, reads and writes for I2C/MDIO, white and off for WS2812, printable and zero
+  values otherwise. UART and SPI group bursts separated by a gap of at least one previous word duration.
+- SYST:DMM:CAP:TRIM? reads the signed offset in tenths of a pF. HDS272S uses the unit record at +0x66C.
+  For valid positive range-zero nF readings above 0.020 nF the display uses the absolute corrected value.
+  Range code 7 reports OL. SYST:DMM:PACK? retains the original chip bytes.
+
 The scope's settings, trigger, record and measurements are OpenOSC's ([below](#openoscs-desktop-commands): `TIM:*`, `CHAN<n>:*`,
 `TRIG:*`, `ACQ:*`, `WAV:*`, `RUN`, `STOP`, `SING`, `AUT`). Ours, where OpenOSC has none (`src/osc_scpi.c`):
 
@@ -212,7 +228,7 @@ all serial ports**.
 | `WAV:FRAM?`, `WAV:ENV? [n]` | one `#9` block: `seq,channels`, a `CHANn,0,type,points,1,xinc,xorig,0,yinc,yorg,128` line each, then the bytes (type 1: min, max pairs; type 2: min, max, mean, see `POIN:MODE`; `ENV?` always type 1). Each takes a newer record (running) and holds it; the second channel is read behind the first (one record buffer), from the same record or, if that is gone, sent as 128s with `-230` queued ([One record](#one-record)). `ENV?` 100-4000 buckets |
 | `WAV:VIEW? [n]` | A live view that lets the held record go and leaves the acquisition running: the screen readout's 300 columns in `WAV:FRAM?`'s block, for each displayed channel (type 1, (min, max) pairs, in volts by `yinc`, at the V/div and position on screen, for a stopped record of ours at those it was taken at; `seq` one more than the last while running). As OpenOSC's: `WAV:STAR..STOP` in at most `n` buckets (100-1024, else `-222`; 320 without), on the samples' own axis (`xinc` the sample interval x the bucket's samples), each bucket the extremes of the columns its samples fall in, so no finer than a column. The columns are the trace as drawn: at a sample a column or less that is the sin(x)/x curve (`DISP:CONT INTERPOLATION`, our gateware's), while `WAV:DATA?`, `FRAM?`, `ENV?` and `WAV:MEAS?` stay the samples. A window that reaches past the screen's 12 divisions, or a rolling trace, gets the 300 columns themselves, whatever `n`: that reply's time axis is the record's from 100 ns/div (the window's column map), faster the trigger at column 150 - h; under our gateware the trigger's own column, 148 - h, at every timebase. On the HDS25S's loopback the edge sits within 0.6 columns of t = 0 (an HDS242S: 1.2-1.3 early at 50 ns/div, open: [internals.md](internals.md#horizontal-position)) and the levels within 7 mV of the record's (`tools/viewcheck.py`, 2026-12-03). About 2-3 ms; it waits for the FPGA's next drawn trace. `NAN` and `-230` when the readout isn't ready |
 | `WAV:MEAS? [SCR\|REC]` | 17 fields (15 readouts, clip, `EDGE\|NONE`) from the held record's window, however long, by a plain algorithm of ours (mid-level crossings with hysteresis, top and bottom the most common values of the upper and lower half, an extreme where none stands out); counter and reserved fields `NAN` |
-| `SYST:STAL?`, `BOOT?`, `PERF?`, `MEM?`, `CLOC:MODE?`, `WAV:SPEC?`, `WAV:SPEC:DIST?` (OpenOSC 0.24.3's THD+N and SINAD), `BODE:STAT?` | unsupported on purpose: `NAN` and `-113`, so the app hides what depends on them |
+| `SYST:STAL?`, `BOOT?`, `PERF?`, `MEM?`, `CLOC:MODE?` | unsupported on purpose: `NAN` and `-113`, so the app hides what depends on them |
 | `DISP:DATA?` (Ctrl+P), `DISP:DATA? PNG` | the composed screen (grid and traces in, read back from the FPGA): bare, a 4-bit BMP of 38,518 bytes in a `#538518` block, top-down rows (negative height), as the app decodes it with `QImage::fromData(data, "BMP")`; with `PNG`, our PNG of 2-10 KB, raw (no block header, no newline: it ends at its IEND chunk), which our tools and BLE use. `-200` while a save or another read-back runs |
 | `CONF:*`, `FUNC?`, `FUNC2`, `AUTO`, `RANG`, `MEAS?`, `READ?`, `SYST:DMM:*`, `SOUR:*`, `OUTP*` | the meter and generator: [Meter](#meter), [Generator](#generator) (the meter's table is registered first, as OpenOSC's DMM profile: `AUTO` is the meter's, `AUT` the autoscale) |
 
@@ -638,13 +654,3 @@ Checked on the scope on battery: `*IDN?`, `:SYSTem:LOADer:SLOTs?`, scope queries
 the deep record, and (at 115200 baud, as RGB565) five `DISP:DATA? PNG` in a row (18.0-18.1 s each, no loss) with the fixed bridge image (the
 scope-off check needs the line low for 1 ms: `docs/bridge-ota.md`). How the link is built (rings,
 RAM, pacing): [internals.md](internals.md#scpi-over-usart0).
-### Spectrum and distortion queries
-
-WAVeform:SPECtrum? and WAVeform:SPECtrum:DISTortion?
-
-The spectrum query pauses the current acquisition long enough to read 1024 samples from the selected
-waveform source and returns an IEEE block containing 512 little-endian IEEE-754 single-precision power
-values. The distortion query returns six comma-separated values in this order: THD percent, THD+N percent,
-SINAD dB, ENOB bits, fundamental level dB and fundamental bin. Both queries use the same FFT implementation
-as the on-device analysis page and return -221 when a stable record cannot be read.
-

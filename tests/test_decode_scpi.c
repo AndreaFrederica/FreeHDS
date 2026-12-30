@@ -794,6 +794,9 @@ int main(void) {
         CHECK(strchr(t, '-') && !strchr(strchr(t, '-') + 1, '-'));  // only the last frame went unacknowledged
     }
     CHECK_Q(":DECode:RESult?", "OK,CAN,14,500000,50000,-33,33,0,0,0,0");
+    unsigned events, packets, alerts, missing;
+    CHECK(sscanf(q("DEC:SUMM?"), "CAN,%*u,0,%u,%u,%u,%*u,%*u,%*u,%u", &events, &packets, &alerts, &missing) == 4 &&
+          events == 14 && packets > 1 && alerts == 1 && missing == 1);
     set(":DECode:CAN:BITRate 50000");
     set(":DECode:CAN:SAMP 60");
     CHECK_Q(":DECode:CAN:SAMP?", "60.0");

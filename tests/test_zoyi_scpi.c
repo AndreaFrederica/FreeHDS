@@ -20,6 +20,7 @@
 #include "vdiv.h"
 #include "wav_calc.h"
 #include "zoyi_scpi.h"
+#include "analysis.h"
 #include "replywait.h"  // the BLE bridge's (bridge/main)
 #include "rssitag.h"
 
@@ -41,7 +42,7 @@ static double next_rate;  // a setting's new record: its rate and length, shown 
 static uint32_t next_len;
 static uint32_t win_len = 8000, depth_max = 8000, depth_set = 8000;  // stock's; test_long sets ours
 static unsigned reads_at;  // deep_read_at calls
-static int8_t buf[DEEP_BUF_LEN];
+static _Alignas(float) int8_t buf[DEEP_BUF_LEN];
 static struct scope_channel ch[2] = {{true, 5, 0, 10, SCOPE_IN_DC, false, 5, 0, 0, 0}, {true, 5, 0, 10, SCOPE_IN_DC, false, 5, 0, 0, 0}};  // range 5 = 500 mV? the table below
 static struct scope_trigger trig = {.source = 1, .sweep = SCOPE_SWEEP_AUTO, .nth = SCOPE_TRIG_NTH_DEFAULT,
                                     .low_ns = SCOPE_TRIG_LOW_NS, .up_ns = SCOPE_TRIG_UP_NS};
@@ -1373,8 +1374,8 @@ int main(void) {
     q("SYST:PAR OFF");
     CHECK(err() == 0);
     CHECK(strcmp(q("SYST:STAL?"), "NAN") == 0 && err() == -113);  // probes: NAN and -113, so the app hides what needs them
-    CHECK(strcmp(q("SYST:BOOT?"), "NAN") == 0 && strcmp(q("WAV:SPEC?"), "NAN") == 0 && strcmp(q("MEAS:FCNT?"), "NAN") == 0);
-    CHECK(strcmp(q("WAV:SPEC:DIST?"), "NAN") == 0 && err() == -113);  // OpenOSC's THD+N and SINAD line: no FFT here, as WAV:SPEC?
+    CHECK(strcmp(q("SYST:BOOT?"), "NAN") == 0 && strcmp(q("MEAS:FCNT?"), "NAN") == 0);
+    CHECK(err() == -113);
     clear_errors();
     CHECK(strcmp(q("*ESR?"), "48") == 0 && strcmp(q("*ESR?"), "0") == 0);  // -113s (32) and -221 (16) above, read once
     q("*ESE 171");  // the client's resync token
@@ -1802,6 +1803,17 @@ int main(void) {
     q("WAV:ENV? 5000");
     CHECK(err() == -222);
 
+    q("WAV:SNAP;:WAV:SOUR CHAN1;:WAV:STAR 1;:WAV:STOP 8000");
+    for (int i = 0; i < ANALYSIS_N; i++) rec[0][i] = (int8_t)lround(80 * sin(6.283185307179586 * 32 * i / ANALYSIS_N));
+    CHECK(run("WAV:SPEC?", 0) && reply_len == 2055 && !memcmp(reply, "#42048", 6));
+    float peak;
+    memcpy(&peak, reply + 6 + 32 * sizeof(float), sizeof peak);
+    CHECK(fabs((double)peak - 0.64) < 0.015);
+    const char *dist = q("WAV:SPEC:DIST?");
+    CHECK(strrchr(dist, ',') && fabs(atof(strrchr(dist, ',') + 1) - 32) < 0.1);
+    q("WAV:STOP 512");
+    CHECK(!strcmp(q("WAV:SPEC?"), "NAN") && err() == -222);
+    q("WAV:STOP 8000;:WAV:SNAP");
     // WAV:MEAS?: 15 numbers, the clip flag and the source; a square wave of known frequency and duty
     for (unsigned i = 0; i < DEEP_LEN; i++) rec[0][i] = (i % 100) < 30 ? 60 : -40;  // 5 kHz at 500 kS/s, 30 % duty
     {

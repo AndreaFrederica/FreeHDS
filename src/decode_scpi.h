@@ -41,6 +41,7 @@ struct decode_status {
     int32_t trig;            // the trigger's record sample, when TRIG_KNOWN (not in roll mode)
     bool trig_known;
     uint32_t baud;           // UART baud used (detected or set)
+    bool overflow;          // event list filled before record end
     bool inverted;           // CAN: read with the input the other way round (run_can)
     struct dig_level lv[2];  // per decoded channel, in the order the protocol takes them
     uint32_t captures;

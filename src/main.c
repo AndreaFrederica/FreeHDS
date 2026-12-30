@@ -1,6 +1,7 @@
 // Image 1's boot, then the scope (scope.c, scope_ui.c), the meter (meter.c, meter_ui.c) and the generator
 // screen (gen_ui.c) in one image; modes.c switches between them with the Mode key or :MODe.
 #include <stddef.h>
+#include <string.h>
 #include <stdint.h>
 
 #include "analysis.h"
@@ -233,6 +234,26 @@ static int s_loader(const scpi_req_t *req) {
     return SCPI_OK;
 }
 
+static int q_bode_state(const scpi_req_t *req, scpi_out_t *out) {
+    if (*req->params) return SCPI_ERR_PARAM_NOT_ALLOWED;
+    unsigned points, total;
+    scpi_out_str(out, analysis_bode_status(&points, &total));
+    scpi_out_str(out, ",");
+    scpi_out_int(out, (long)points);
+    scpi_out_str(out, ",");
+    scpi_out_int(out, (long)total);
+    return SCPI_OK;
+}
+
+static int q_bode_data(const scpi_req_t *req, scpi_out_t *out) {
+    if (*req->params) return SCPI_ERR_PARAM_NOT_ALLOWED;
+
+    unsigned n = analysis_export();
+    if (n < 4 || memcmp(deep_buffer(), "BODE", 4) != 0) return -230;
+    scpi_out_block(out, deep_buffer() + 4, n - 4);
+    return SCPI_OK;
+}
+
 static int q_analysis(const scpi_req_t *req, scpi_out_t *out) {
     (void)req;
     unsigned bytes = analysis_export();
@@ -271,6 +292,8 @@ SLOW static int q_theme(const scpi_req_t *req, scpi_out_t *out) {
 static const scpi_cmd_t app_cmds[] = {
     {":DISPlay:THEMe", s_theme, q_theme, NULL},
     {":SYSTem:LOADer", s_loader, NULL, NULL},
+    {":BODE:STATe", NULL, q_bode_state, NULL},
+    {":BODE:DATA", NULL, q_bode_data, NULL},
     {":ANALysis:DATA", NULL, q_analysis, NULL},
 };
 
@@ -282,6 +305,9 @@ static bool power_on;  // this start was the scope being switched on, not a jump
 SLOW static void usb_start(void) {
     scpi_init(usb_serial(), VERSION);
     model_parse(CAL_REC, &model);
+    int32_t trim;
+    memcpy(&trim, CAL_REC + 0x66C, sizeof trim);
+    meterfmt_cap_trim(model.name, trim);
     scpi_set_model(model.name);
     log_printf("model %s%s", model.name, model.known ? "" : " (assumed: the record names no model of ours)");
     meter_scpi_register();  // first, as OpenOSC's DMM profile: AUTO is the meter's (AUToscale matches it as a prefix)
@@ -338,6 +364,10 @@ FAST static void key_event(keyev_t *kev, const keyev_event_t *ev, uint16_t code,
                 keyev_cancel(kev);
                 return;
             }
+        }
+        if (ev->injected && modes_current() == MODE_SCOPE && scope_ui_current_prompt()) {
+            scope_ui_msg_close();
+            return;
         }
         modes_key(ev->key, now);
         break;

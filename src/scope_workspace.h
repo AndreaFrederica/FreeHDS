@@ -13,6 +13,8 @@ struct waveform {
         struct { int16_t low, high; } mean[ANALYSIS_COLS];
     };
     int low, high, shortest, longest;
+    struct pulse_event { uint16_t start, width, kind; } events[ANALYSIS_N / 2];
+    unsigned counts[4];
 };
 enum { SWEEP_CAP = 513 };
 union scope_workspace {
@@ -26,11 +28,16 @@ union scope_workspace {
         struct wav_meas channel[2];
         bool on[2];
         float edge[2], delay, phase;
+        struct metric_history { float min, max, mean, last, previous; unsigned n; } history[2][5];
     } record;
     struct {
         struct analysis_transfer sweep[SWEEP_CAP];
         float hz[SWEEP_CAP];
         int16_t ticks[SWEEP_CAP];
+        // A zoom writes only slots 0..50. Save just the overwritten global prefix.
+        struct analysis_transfer prefix[51];
+        float prefix_hz[51];
+        int16_t prefix_ticks[51];
     } bode;
 };
 _Static_assert(sizeof(union scope_workspace) == 8192, "scope workspace exceeds decoder budget");

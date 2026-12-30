@@ -54,6 +54,8 @@ struct meter_decoded {
     char text[12];            // the number as U15 sends it, e.g. "-2.948", or "OL"
 };
 
+void meterfmt_cap_trim(const char *model, int32_t trim);
+int32_t meterfmt_cap_tenths_pf(void);
 void meterfmt_decode(const uint8_t raw[METER_FRAME_LEN], struct meter_decoded *d);
 uint8_t meterfmt_frame_sub(const uint8_t *raw);  // 0 DC/Ω, 1 AC/continuity, 2 diode; frequency frames count as AC
 bool meterfmt_frame_is_freq(const uint8_t *raw);  // function 3 (volts) with byte 5 bit 2

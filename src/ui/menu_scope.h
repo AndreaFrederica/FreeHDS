@@ -19,7 +19,8 @@ enum {
     UI_DISP_GRID = 0x71, UI_DISP_READOUTS, UI_DISP_CURSORS, UI_DISP_PERSIST, UI_DISP_CLEAR, UI_DISP_INTERP, UI_DISP_THIN, UI_DISP_MENU_FIRST,
     UI_SYS_BRIGHTNESS = 0x80, UI_SYS_DIM, UI_SYS_AUTOOFF, UI_SYS_BEEP, UI_SYS_DEFAULTS,
     UI_SYS_ABOUT, UI_SYS_SELFCAL, UI_SYS_TRIMS, UI_SYS_TRIMRESET, UI_SYS_WAKE, UI_SYS_SCHEME,
-    UI_SYS_FPGA, UI_SYS_LANGUAGE,
+    UI_SYS_FPGA, UI_SYS_LANGUAGE, UI_SYS_CAL_RANGE = 0x150, UI_SYS_CAL_CH1, UI_SYS_CAL_CH2, UI_SYS_CAL_D5A, UI_SYS_CAL_DB3,
+    UI_SYS_CAL_D0, UI_SYS_CAL_CLEAR, UI_SYS_CAL_TAG,
     UI_GEN_OUTPUT = 0x90, UI_GEN_SHAPE, UI_GEN_FREQ, UI_GEN_AMP, UI_GEN_OFFSET, UI_GEN_LOAD, UI_GEN_WAVE,
     UI_DEC_PROTO = 0xA0, UI_DEC_SOURCE, UI_DEC_BAUD, UI_DEC_VIEW, UI_DEC_INPUT, UI_DEC_BITRATE, UI_DEC_FORMAT,
     UI_AN_AUTOSET = 0xB0, UI_AN_HOME, UI_AN_LEVEL50,
@@ -37,6 +38,8 @@ enum {
     UI_PLOT_BASE = 0x100,  // plus enum analysis_mode
     UI_SEARCH_MODE = 0x110, UI_SEARCH_BYTE, UI_SEARCH_START,
     UI_SEARCH_PID, UI_SEARCH_UID_HI, UI_SEARCH_UID_LO,
+    UI_BG_RES = 0x130, UI_BG_CONT, UI_BG_DIODE, UI_BG_CAP, UI_BG_HZ, UI_BG_DCV,
+    UI_BG_DCA, UI_BG_ACA, UI_BG_DCMA, UI_BG_ACMA,
     UI_SENSOR_KIND = 0x120, UI_SENSOR_GAIN, UI_SENSOR_OFFSET, UI_SENSOR_UNIT, UI_SENSOR_COLD, UI_SENSOR_TEMP,
 };
 
@@ -91,6 +94,6 @@ extern ui_page_t ui_trigger_menu;  // its rows follow ui_trig_rows
 // F4's Analyze menu: cursors, measurements, decode, Auto Setup, Home view, trigger level 50 %, readouts
 extern const ui_page_t ui_analyze_menu;
 // The other screens' Settings: the meter's (Meter, System) and the shared System page (the generator opens it directly)
-extern const ui_page_t ui_meter_settings, ui_system_menu;
+extern const ui_page_t ui_meter_settings, ui_system_menu, ui_calibration_menu;
 
 #endif

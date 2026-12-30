@@ -14,7 +14,6 @@
 #include "oscfmt.h"
 #include "res.h"
 #include "scope.h"
-#include "scope_workspace.h"
 #include "scpi.h"
 #include "sertrig.h"
 #include "timebase.h"
@@ -56,67 +55,6 @@ static int reply_nan(scpi_out_t *out, int err) {
 static int q_nan(const scpi_req_t *req, scpi_out_t *out) {
     (void)req;
     return reply_nan(out, NO_HEADER);
-}
-
-// OpenHDS asks for the spectrum and distortion even when the local UI is not
-// on the FFT page. Use the same 1024-point analysis path as the scope UI.
-static bool spectrum_snapshot(struct analysis_tone *tone) {
-    int8_t *samples = deep_buffer();
-    if (deep_read(Z.source == 2 ? 2 : 1, samples, ANALYSIS_N) != ANALYSIS_N) return false;
-    float *scratch = (float *)(void *)(samples + ANALYSIS_N);
-    bool clipped = analysis_power(samples, 0, scratch, scope_work.fft.power, 0);
-    analysis_peaks(scope_work.fft.power, 0, clipped, tone);
-    return true;
-}
-
-static int q_spectrum(const scpi_req_t *req, scpi_out_t *out) {
-    (void)req;
-    struct analysis_tone tone;
-    if (!spectrum_snapshot(&tone)) return reply_nan(out, ERR_STATE);
-    scpi_out_block(out, scope_work.fft.power, sizeof scope_work.fft.power);
-    return SCPI_OK;
-}
-
-static int q_distortion(const scpi_req_t *req, scpi_out_t *out) {
-    (void)req;
-    struct analysis_tone tone;
-    if (!spectrum_snapshot(&tone)) return reply_nan(out, ERR_STATE);
-    scpi_out_sci(out, tone.thd, 6);
-    scpi_out_str(out, ",");
-    scpi_out_sci(out, tone.thdn, 6);
-    scpi_out_str(out, ",");
-    scpi_out_sci(out, tone.sinad, 6);
-    scpi_out_str(out, ",");
-    scpi_out_sci(out, tone.enob, 6);
-    scpi_out_str(out, ",");
-    scpi_out_sci(out, tone.db, 6);
-    scpi_out_str(out, ",");
-    scpi_out_sci(out, tone.bin, 6);
-    return SCPI_OK;
-}
-
-static int q_bode_state(const scpi_req_t *req, scpi_out_t *out) {
-    (void)req;
-    unsigned points, total;
-    if (!analysis_bode_status(&points, &total)) {
-        scpi_out_str(out, "IDLE,0,0");
-        return SCPI_OK;
-    }
-    scpi_out_str(out, points >= total ? "DONE," : "RUN,");
-    scpi_out_int(out, (long)points);
-    scpi_out_str(out, ",");
-    scpi_out_int(out, (long)total);
-    return SCPI_OK;
-}
-
-static int q_bode_data(const scpi_req_t *req, scpi_out_t *out) {
-    (void)req;
-    unsigned points, total;
-    if (!analysis_bode_status(&points, &total) || !points) return reply_nan(out, ERR_NO_DATA);
-    unsigned n = analysis_export();
-    if (n < 4 || memcmp(deep_buffer(), "BODE", 4) != 0) return reply_nan(out, ERR_NO_DATA);
-    scpi_out_block(out, deep_buffer() + 4, n - 4);
-    return SCPI_OK;
 }
 
 static int q_text(const scpi_req_t *req, scpi_out_t *out) {
@@ -1408,6 +1346,42 @@ static int q_env(const scpi_req_t *req, scpi_out_t *out) {
     return frame_reply(out, n, true);
 }
 
+// Keep the chart/decoder workspace intact. Pack the samples, FFT scratch and
+// result into the leased record buffer, moving the reply below the meter trend.
+static int q_spectrum(const scpi_req_t *req, scpi_out_t *out) {
+    if (*req->params) return SCPI_ERR_PARAM_NOT_ALLOWED;
+    if (!ready()) return reply_nan(out, ERR_NO_DATA);
+    int e = lease_take();
+    if (e) return reply_nan(out, e);
+    struct scope_window w;
+    struct scope_channel c;
+    scope_window(&w);
+    scope_channel(Z.source, &c);
+    if (!c.on || w.peak || w.roll || !scope_has_record()) return reply_nan(out, ERR_NO_DATA);
+    struct wav_span span = wav_span(Z.star, stop_in(w.len), 0, w.len);
+    if (!span.range || span.end - span.first < ANALYSIS_N) return reply_nan(out, ERR_RANGE);
+    int8_t *samples = deep_buffer();
+    if (deep_read_at(Z.source, samples, span.first, ANALYSIS_N) != ANALYSIS_N) return reply_nan(out, ERR_NO_DATA);
+    _Static_assert(ANALYSIS_N + (ANALYSIS_N + ANALYSIS_BINS) * sizeof(float) <= DEEP_BUF_LEN, "FFT buffers");
+    float *scratch = (float *)(void *)(samples + ANALYSIS_N);
+    float *power = scratch + ANALYSIS_N;
+    bool clipped = analysis_power(samples, 0, scratch, power, 0);
+    if (!req->ctx) {
+        memcpy(samples, power, ANALYSIS_BINS * sizeof(float));
+        scpi_out_block(out, samples, ANALYSIS_BINS * sizeof(float));
+        return SCPI_OK;
+    }
+    struct analysis_tone t;
+    analysis_peaks(power, 0, clipped, &t);
+    float values[] = {t.thd, t.thdn, t.sinad, t.enob, t.db, t.bin};
+    for (int i = 0; i < 6; i++) {
+        if (i) scpi_out_str(out, ",");
+        if (!t.bin || (!i && t.thd < 0) || (i >= 1 && i <= 3 && t.thdn < 0)) scpi_out_str(out, "NAN");
+        else scpi_out_sci(out, (double)values[i], 6);
+    }
+    return SCPI_OK;
+}
+
 static int q_meas(const scpi_req_t *req, scpi_out_t *out) {
     static const char *const choices[] = {"SCReen", "RECord", NULL};
     struct rec r;
@@ -1498,9 +1472,7 @@ static const scpi_cmd_t cmds[] = {
     {":SYSTem:MEMory", NULL, q_nan, NULL},
     {":SYSTem:CLOCk:MODE", NULL, q_nan, NULL},
     {":WAVeform:SPECtrum", NULL, q_spectrum, NULL},
-    {":WAVeform:SPECtrum:DISTortion", NULL, q_distortion, NULL},
-    {":BODE:STATe", NULL, q_bode_state, NULL},
-    {":BODE:DATA", NULL, q_bode_data, NULL},
+    {":WAVeform:SPECtrum:DISTortion", NULL, q_spectrum, (void *)1},
     {":MEASure:FCNT", NULL, q_fcnt, NULL},
     {":MEASure:FCNT:QUALity", NULL, q_fcnt, (void *)1},
     {":CHANnel#:FCNT", NULL, q_fcnt, NULL},

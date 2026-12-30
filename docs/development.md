@@ -65,10 +65,10 @@ lists the top symbols and the size per object file (`--diff` between two maps); 
 the deepest direct call chain (2,636 B on 2026-12-20, Span Record's histogram; 376 B more if every IRQ nests: the
 reservation is 4 KB since then, and the stack has all RAM above the statics, about 20 KB).
 
-### Optional SPI0 fonts
+### SPI0 fonts
 
 Configure a separate build directory with `-DEXTERNAL_FONTS=ON` and build target `app`. Keep its
-`app.bin` and `ui-font.bin` together. The default build embeds both fonts. After installing the external
+`app.bin` and `ui-font.bin` together. New builds default to SPI0 fonts. Existing caches need the explicit ON setting. After installing the external
 build on the scope, use USB from the repository root with the matching pack, for example
 
 ```sh

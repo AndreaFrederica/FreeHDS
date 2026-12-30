@@ -618,6 +618,12 @@ WS2812 decodes addressable LEDs (WS2812, WS2812B, "NeoPixel") on DIN at Source: 
 and blue bytes, counted from the reset before them. It needs a fast timebase (20 MSa/s or more), so the record
 holds about 13 LEDs; move the trigger to see later ones. Four-byte (RGBW) LEDs are not decoded.
 
+In the SPI0 build **F4** cycles Fields, HEX, Packet, Stats and Info in the decode table. F1 and F2 jump
+between packets and F3 advances to an alert. HEX shows event values and printable characters. Packet stops
+at the next boundary. Stats summarizes the retained list and marks overflow as PARTIAL. Info shows timing in
+samples for one packet, including DMX BREAK and mark after break, RDM source and destination UID, transaction,
+class, PID and PDL when available. A missing ACK includes intentional I2C end-of-read NACKs.
+
 Decode > **View** Table shows the frames as a table over the whole grid instead of the strip (the traces are hidden; kept
 over power-off; `SYST:SET "scope.decoder.view","table"|"annotations"`): the tag and which rows show (`21-34 of 120`),
 then a row a frame with its number, its time from the trigger (from the record's start in roll mode; µs, ms or s by the
@@ -699,7 +705,10 @@ Back resets statistics and charge. Auto hold suspends integration.
 On the scope screen, press **Measure → Meter** and select **Value** or **Trend graph** to monitor the voltage inputs
 while acquiring waveforms. **OFF** stops background readings. The generator can continue to output in all three settings.
 System > Meter also provides DC V, AC V, DC mV, AC mV, auto and manual voltage range, HOLD, REL and
-statistics reset. The trend adds MIN/MAX. Red indicates a voltage warning or active limit alarm. Other functions fall back to DC V in the overlay.
+statistics reset. The trend adds MIN/MAX. Red indicates a voltage warning or active limit alarm. The overlay starts on a voltage input.
+Use **System → Meter → More tests** to select AC Hz, RES, CONT, DIODE or CAP explicitly. Disconnect power from
+components and discharge capacitors before passive tests. Choose **DC V** there to return to the voltage choices.
+RES and CAP also expose range control. Closing the overlay returns the input switches to voltage.
 Returning to the meter restores its foreground function, including a previously selected current function.
 
 The green trace has its own vertical scale and time axis. **Measure → Trend span** sets the shared window to 10 s,
