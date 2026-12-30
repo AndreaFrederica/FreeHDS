@@ -6,6 +6,7 @@ History was squashed on 2026-11-30 and again on 2026-12-01 (the old commits: tag
 
 ## Unreleased
 
+- **For hosts: `DEC:PROT MIDI`**, OpenOSC's new decoder, is named among those not built: `-224`. Its bytes read as UART at 31250 baud, 8N1 ([scpi.md](docs/scpi.md)).
 - **The meter's HOLD, AUTO HOLD and REL show in the current functions too**, after `CURRENT` and the jack: a held or relative current looked live before.
 - **What the leads read while a reading is held:** beside HOLD and AUTO HOLD, `LIVE` with the live reading (`LIVE 12.351`), in the big view
   ([user guide](docs/user-guide.md#live-beside-hold)).
