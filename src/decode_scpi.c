@@ -646,8 +646,9 @@ static int q_result(const scpi_req_t *req, scpi_out_t *out) {
 }
 
 static int s_proto(const scpi_req_t *req) {
-    static const char *const canfd[] = {"CANFD", NULL};  // one decoder for CAN and CAN FD, as OpenOSC
-    int c = scpi_param_choice(req->params, canfd) == 0 ? DECODE_CAN : scpi_param_choice(req->params, proto_names);
+    static const char *const aliases[] = {"CANFD", "DMX512", NULL};
+    int alias = scpi_param_choice(req->params, aliases);
+    int c = alias == 0 ? DECODE_CAN : alias == 1 ? DECODE_DMX : scpi_param_choice(req->params, proto_names);
     if (c < 0) return req->params[0] ? SCPI_ERR_ILLEGAL_VALUE : SCPI_ERR_MISSING_PARAM;
     cfg.proto = (enum decode_proto)c;
     if (c) last_on = cfg.proto;

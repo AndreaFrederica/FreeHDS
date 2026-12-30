@@ -905,7 +905,7 @@ static bool op_enabled(uint16_t id) {
     if (id == UI_DMM_MODE) return meter_display && meter_target() <= METER_ACMV;
     if (id == UI_DMM_AUTO || id == UI_DMM_STEP)
         return meter_display && !meter_busy() && (meter_target() <= METER_ACV || meter_target() == METER_OHM ||
-                                                 meter_target() == METER_CAP || meter_target() == METER_DCA || meter_target() == METER_ACA);
+                                                 meter_target() == METER_DCA || meter_target() == METER_ACA);
     if (meas_row(id) >= 0) return true;
     if (id == UI_CH1_FINE || id == UI_CH2_FINE) return scope_can_fine();
     if (ser_row(id)) return ser_enabled(id);

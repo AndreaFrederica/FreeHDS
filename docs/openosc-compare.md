@@ -31,7 +31,7 @@ The study was written before the key work; the tables below describe "Ours" as i
 2026-11-30** (current behaviour: [user-guide.md](user-guide.md)): the arrow modes with cards (F1 Scale, F2 Position,
 F3 Trigger, F4 Analyze/Cursor), the key event layer (hold, repeat, release) and `:SYSTem:KEY`, long-press actions,
 Auto Setup on AUTO, System = Settings, the horizontal position, the shared progress bar. These are top-10 items 1, 2
-and 5 and most of 6; item 3 (per-channel readouts) is not built, 9 in part (the table view, Decode > View, 2026-12-03; no split view or decoder cards), 4 (meter panel) is done as Settings with a Meter page (System on the meter), 8 in part (auto hold, the jack hint, trend span on Up/Down), 10 in part (battery percent in the header), 7 in part ("Run first" and similar toasts).
+and 5 and most of 6; item 3 (per-channel readouts) is not built, 9 in part (the table view, Decode > View, 2026-12-03; no split view or decoder cards), 4 (meter panel) is done as Settings with a Meter page (System on the meter), 8 in part (auto hold, the jack hint, trend span on Left/Right), 10 in part (battery percent in the header), 7 in part ("Run first" and similar toasts).
 
 ### Decided already (not up for change here)
 
@@ -40,8 +40,8 @@ and 5 and most of 6; item 3 (per-channel readouts) is not built, 9 in part (the 
   with it: press the same F-key again to switch channel (F1, F2) or cycle Auto/Normal/Single (F3), cards that show
   what the arrows do, F4 Analyze/Cursor, long-press actions.
 - **Meter**: big reading is the default view; F1-F4 are OpenOSC's groups (owner, 2026-12-05): V, Res/Cap, A, mV or mA.
-  OpenOSC's CH1/2 for the trend was replaced (owner, 2026-12-03): Down/Up show and hide the trend, Left/Right set its
-  span, HOR does nothing; the key hint line is gone.
+  OpenOSC's CH1/2 for the trend was replaced: HOR changes between the big and the trend view, Up/Down step the range,
+  Left/Right set the trend's span in its view (owner, 2026-12-29; Down/Up were the trend's from 2026-12-03); the key hint line is gone.
 
 ### Top 10 changes to make first
 
@@ -91,7 +91,7 @@ plus power, so five of ours have no OpenOSC counterpart.
 | HOLD/SAVE (scope Run/Stop, meter Hold, generator output; hold: screenshot) | Play/Pause (and Save) | Ours: Play/Pause = Run/Stop, meter Hold, generator output. Save takes a screenshot into the scope's data flash (20 PNGs, 2026-11-30), on any screen |
 | AUTO/RANGE (scope Auto Setup or Zoom&Pan hold; meter range step, hold: autorange) | Auto (scope/generator), Measure (meter range step), Auto (meter autorange) | Our Auto is the generator toggle on the scope today |
 | REL (scope footer pages, meter REL; hold: power) | Trig on the meter (REL); Power | No footer pages needed if readouts fit (item 3) |
-| none | CH1/2 | Scope: CH2 on/off today; meter: none (the trend moved to Down/Up, 2026-12-03; HOR too has none) |
+| none | CH1/2 | Scope: CH2 on/off today; meter: none (the trend is on HOR, 2026-12-29) |
 | none | HOR | Scope: next timebase today (duplicates F1 Left/Right once Scale mode exists); meter: current guard (decided) |
 | none | Trig | Scope: edge toggle today; meter: REL |
 | none | Back | Scope: cursor select today; menus: leave. With F4 cycling the cursor line, Back is free again |

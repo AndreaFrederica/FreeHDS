@@ -19,6 +19,7 @@
 #include "powermgr.h"
 #include "sysmenu.h"
 #include "uart_scpi.h"
+#include "ui/language.h"
 #include "ui/menu.h"
 #include "ui/menu_scope.h"
 #include "ui/meter_screen.h"
@@ -43,7 +44,7 @@ static uint32_t toast_until;
 static char toast[sizeof((ui_meter_view_t *)0)->toast];
 static ui_meter_view_t view;
 static uint64_t shown;  // gfx_view_hash of the view last drawn
-static bool inited, force = true, debug, big = true;  // big: the view without the trend (default; CH1/2)
+static bool inited, force = true, debug, big = true;  // big: the view without the trend (default; HOR)
 static uint32_t last_draw, last_check, checked_seq;
 static uint32_t count, count_at;  // the N in the view, and since when
 static ui_menu_t menu;  // Settings (System key)
@@ -112,14 +113,14 @@ static void trend_reset(void) {
 }
 
 // The reading shown joins the trend every SAMPLE_MS (+inf for OL, NaN without a live reading), nothing while held; a
-// column of the span's slice of time keeps its lowest and highest. A new function, clamp or factor, relative or
-// cleared statistics start the trend again.
+// column of the span's slice of time keeps its lowest and highest. A new function, clamp or factor, relative or cleared
+// statistics start the trend again, but not a range chosen by hand: its values are in base units (owner, 2026-12-29).
 void meter_ui_trend_tick(uint32_t now) {
     if (!trend || now - trend_at < SAMPLE_MS) return;
     trend_at = now;
     struct meter_session s;
     int32_t clamp = meter_ui_session(&s);
-    if (s.func != trend_func || s.rel != trend_rel || s.n < trend_n || clamp != trend_clamp) trend_reset();
+    if (s.func != trend_func || s.rel != trend_rel || (s.n < trend_n && !s.by_range) || clamp != trend_clamp) trend_reset();
     trend_clamp = clamp;
     trend_func = s.func;
     trend_rel = s.rel;
@@ -443,7 +444,7 @@ static void fill(ui_meter_view_t *v, uint32_t now) {
     if (v->have_frame) {
         const struct meter_decoded *d = frozen ? &s.last : &r.d;
         v->autorange = d->autorange;
-        v->ranged = meterfmt_has_ranges(d->func);
+        v->ranged = meterfmt_has_ranges(d->func) || d->func == METER_CAP;
         if (d->range_label && d->range_label[0] != ' ') {
             ui_meter_text(v->range, sizeof v->range, d->range_label);
         }
@@ -665,23 +666,34 @@ void meter_ui_hold(int key, uint32_t now) {
     force = true;
 }
 
-// Down shows the trend, Up hides it; Left and Right make its span shorter or longer (10 s, 1 min, 10 min, 1 h), which
-// restarts it, in either view.
-static void trend_key(int key, uint32_t now) {
-    if (key == KEY_DOWN || key == KEY_UP) {
-        big = key == KEY_UP;
-        return;
+// Up and Down: the next higher or lower range, manual from then on (owner, 2026-12-29)
+static void range_key(bool up, uint32_t now) {
+    char msg[32], value[16];
+    const char *label;
+    switch (meter_range_nudge(up, &label)) {
+        case METER_NUDGE_SENT:
+            ui_meter_text(value, sizeof value, label);
+            ui_scope_join(msg, sizeof msg, ui_tr("Range"), " ", value);
+            break;
+        case METER_NUDGE_END: copy(msg, sizeof msg, up ? "Highest range" : "Lowest range"); break;
+        case METER_NUDGE_NONE: copy(msg, sizeof msg, "No ranges here"); break;
+        default: return;  // the function is still switching
     }
-    char msg[32] = "Trend span ";
-    if ((key == KEY_RIGHT && span + 1 >= METER_SPANS) || (key == KEY_LEFT && span == 0)) {
-        copy(msg + 11, sizeof msg - 11, meterfmt_span_name(span));
-        copy(msg + strlen(msg), sizeof msg - strlen(msg), ", limit");
-    } else {
+    meter_ui_toast(msg, now);
+}
+
+// Left and Right make the trend's span shorter or longer (10 s, 1 min, 10 min, 1 h), which restarts it; nothing in the
+// big view.
+static void span_key(int key, uint32_t now) {
+    if (big) return;
+    char msg[32];
+    bool limit = (key == KEY_RIGHT && span + 1 >= METER_SPANS) || (key == KEY_LEFT && span == 0);
+    if (!limit) {
         span = (uint8_t)(span + (key == KEY_RIGHT ? 1 : -1));
         trend_reset();
-        copy(msg + 11, sizeof msg - 11, meterfmt_span_name(span));
-        if (!big) return;  // the trend's label shows it; the big view has none
     }
+    ui_scope_join(msg, sizeof msg, ui_tr("Trend span"), " ", meterfmt_span_name(span));
+    if (limit) copy(msg + strlen(msg), sizeof msg - strlen(msg), ui_tr(", limit"));
     meter_ui_toast(msg, now);
 }
 
@@ -910,7 +922,9 @@ static void on_key(int key, uint32_t now) {
         case KEY_AUTO:
             meter_autorange();
             break;
-        case KEY_UP: case KEY_DOWN: case KEY_LEFT: case KEY_RIGHT: trend_key(key, now); break;
+        case KEY_HOR: big = !big; break;
+        case KEY_UP: case KEY_DOWN: range_key(key == KEY_UP, now); break;
+        case KEY_LEFT: case KEY_RIGHT: span_key(key, now); break;
         case KEY_PLAY:  // stock's hold key (080350A8, key 18); in auto hold it lets go of the held reading
             if (!s.autohold) meter_hold(!s.hold);
             else if (s.held) meter_autohold_release();
