@@ -69,7 +69,7 @@ enum meter_func meterfmt_f_key(int key, enum meter_func t, bool freq) {
     }
 }
 bool meterfmt_has_ranges(enum meter_func f) {
-    return f == METER_DCV || f == METER_ACV || f == METER_DCMV || f == METER_ACMV || f == METER_OHM || f == METER_CAP;
+    return f == METER_DCV || f == METER_ACV || f == METER_DCMV || f == METER_ACMV || f == METER_OHM;
 }
 
 const char *meterfmt_jack(enum meter_func f) {
@@ -122,15 +122,9 @@ const char *meterfmt_range_label(enum meter_func f, uint8_t range) {
 
 int meterfmt_range_next(enum meter_func f, uint8_t range, bool up) {
     bool volts = f == METER_DCV || f == METER_ACV;
-    if (!volts && f != METER_OHM && f != METER_CAP) return METER_RANGE_NONE;
-    const char *from = meterfmt_range_label(f, range);
-    if (!from) return METER_RANGE_END;
-    for (int r = range + (up ? 1 : -1); r >= (volts ? 1 : 0) && r < 8; r += up ? 1 : -1) {
-        const char *to = meterfmt_range_label(f, (uint8_t)r);
-        if (!to) break;
-        if (strcmp(to, from)) return r;
-    }
-    return METER_RANGE_END;
+    if (!volts && f != METER_OHM) return METER_RANGE_NONE;
+    int r = range + (up ? 1 : -1);
+    return r >= (volts ? 1 : 0) && meterfmt_range_label(f, (uint8_t)r) ? r : METER_RANGE_END;
 }
 
 void meterfmt_lcd_label(const char *label, char *out, int cap) {

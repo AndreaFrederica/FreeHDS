@@ -693,8 +693,8 @@ Back and a range chosen by hand (a key, `:DMM:RANGE`) restart the statistics, an
 | F3 (A) | Current, DC 10 A; again: AC 10 A (and back). The A jack |
 | F4 (mV, mA) | DC mV; again: AC mV. From a current function: DC mA, then AC mA, then the 4-20 mA loop (the mA jack) |
 | HOR | The trend view, or back to the big view |
-| Up, Down | The next higher or lower range, manual from then on; a toast names it, or says it is the highest or lowest. The meter chip can only step up, so Down goes round all ranges: about 1.5 s in volts, 3 s in ohms. Presses add up. In capacitance the chip stayed on autorange whatever was pressed (HDS242S, leads open). In mV, mA, A, Hz, diode and continuity there is none to choose. Volts end at 2 V: mV is F4 |
-| Measure | Range step (manual, then the next range, after the highest the lowest, as Owon's key does) |
+| Up, Down | The next higher or lower range, manual from then on; a toast names it, or says it is the highest or lowest. The meter chip can only step up, so Down goes round all ranges: about 1.5 s in volts, 3 s in ohms. Presses add up. In mV, mA, A, Hz, diode, continuity and capacitance (the chip picks its range itself) there is none to choose: `No ranges here`. Volts end at 2 V: mV is F4 |
+| Measure | Range step (manual, then the next range, after the highest the lowest, as Owon's key does); in volts and ohms |
 | Auto | Autorange |
 | Left, Right | In the trend view its span, shorter or longer: 10 s, 1 min, 10 min, 1 h (a toast and the graph's label show it, `limit` at the ends; it restarts the trend). Nothing in the big view |
 | Play/Pause | Hold on/off (the trend freezes too). In auto hold it lets go of the held reading |

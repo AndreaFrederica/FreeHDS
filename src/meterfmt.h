@@ -71,15 +71,15 @@ bool meterfmt_hv_update(struct meterfmt_hv *h, const struct meter_decoded *d, un
 // continuity, diode, capacitance, F3 amps (DC, AC), F4 mV, or mA from a current function. Only F3 and F4 from current
 // reach a current function: each a deliberate key (AGENTS.md).
 enum meter_func meterfmt_f_key(int key, enum meter_func target, bool freq);
-bool meterfmt_has_ranges(enum meter_func f);  // a range to choose: AUTO/MANUAL and RANG mean something (not diode, beep, A)
+bool meterfmt_has_ranges(enum meter_func f);  // a range to choose: RANG means something (not diode, beep, A;
+                                               // nor capacitance: U15 ignores 0x03 there, HDS242S 2026-12-30)
 // The jack a current function reads through, for the screen: "A jack" (A) or "mA jack" (mA); NULL for the others,
 // which use the V and COM jacks (OpenOSC's jack hint, #41). The words are not checked against the case's marking.
 const char *meterfmt_jack(enum meter_func f);
 
 // Range labels: the function's table as stock's :DMM:RANGE? has it (index = range nibble), NULL past the end
 const char *meterfmt_range_label(enum meter_func f, uint8_t range);
-// The range above or below RANGE in F's table (capacitance has labels twice: the next other one). mV isn't volts' lowest:
-// it is a function of its own
+// The range above or below RANGE in F's table; mV isn't volts' lowest: it is a function of its own
 #define METER_RANGE_END (-1)   // none that way
 #define METER_RANGE_NONE (-2)  // no ranges to choose in F
 int meterfmt_range_next(enum meter_func f, uint8_t range, bool up);

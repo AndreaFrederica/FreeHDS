@@ -336,7 +336,7 @@ static void fill(ui_meter_view_t *v, uint32_t now) {
     v->hv_colour = ui_warn_colour_ids[hv_colour < METER_HV_COLOURS ? hv_colour : 0];  // 0: red
     if (have) {
         v->autorange = r.d.autorange;
-        v->ranged = meterfmt_has_ranges(r.d.func);
+        v->ranged = meterfmt_has_ranges(r.d.func) || r.d.func == METER_CAP;  // capacitance: always AUTO, its range shown
         if (r.d.range_label && r.d.range_label[0] != ' ') {
             ui_meter_text(v->range, sizeof v->range, r.d.range_label);
         }

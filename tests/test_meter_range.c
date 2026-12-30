@@ -221,21 +221,21 @@ int main(void) {
     CHECK(!session.by_range && !session.n);
 
     // Functions with one range or none: nothing sent.
-    static const enum meter_func none[] = {METER_DCMV, METER_ACMV, METER_CONT, METER_DIODE, METER_FREQ,
+    static const enum meter_func none[] = {METER_DCMV, METER_ACMV, METER_CONT, METER_DIODE, METER_FREQ, METER_CAP,
                                            METER_DCA, METER_ACA, METER_DCMA, METER_ACMA};
     for (unsigned i = 0; i < sizeof none / sizeof *none; i++) {
         target = none[i];
+        session.n = 5;
+        if (target != METER_DCA && target != METER_ACA) CHECK(!meter_range_step());  // in A it goes out, as stock's key
         CHECK(meter_range_nudge(true, &label) == METER_NUDGE_NONE && meter_range_nudge(false, &label) == METER_NUDGE_NONE);
+        CHECK(session.n == 5);  // the statistics go on
     }
     CHECK(request == REQ_NONE);
 
-    // The steps themselves: volts end at 2 V, capacitance passes over the labels it has twice
+    // The steps themselves: volts end at 2 V, ohms at 200 and 100 M
     CHECK(meterfmt_range_next(METER_ACV, 1, false) == METER_RANGE_END && meterfmt_range_next(METER_OHM, 0, false) == METER_RANGE_END);
     CHECK(meterfmt_range_next(METER_OHM, 6, true) == METER_RANGE_END && meterfmt_range_next(METER_OHM, 9, true) == METER_RANGE_END);
-    CHECK(meterfmt_range_next(METER_CAP, 0, true) == 2 && meterfmt_range_next(METER_CAP, 1, true) == 2);
-    CHECK(meterfmt_range_next(METER_CAP, 2, false) == 1 && meterfmt_range_next(METER_CAP, 1, false) == METER_RANGE_END);
-    CHECK(meterfmt_range_next(METER_CAP, 5, true) == 6 && meterfmt_range_next(METER_CAP, 6, true) == METER_RANGE_END);
-    CHECK(meterfmt_range_next(METER_CAP, 7, false) == 5);
+    CHECK(meterfmt_range_next(METER_CAP, 0, true) == METER_RANGE_NONE);
 
     printf("meter_range: %d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;

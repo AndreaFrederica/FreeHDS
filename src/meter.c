@@ -582,7 +582,7 @@ static bool queue(int req) {
         return false;
     }
     if (req == REQ_STEP && (target == METER_DCMV || target == METER_ACMV || target == METER_DCMA ||
-                            target == METER_ACMA || target == METER_DIODE || target == METER_CONT)) {
+                            target == METER_ACMA || target == METER_DIODE || target == METER_CONT || target == METER_CAP)) {
         log_printf("meter: no range step in %s", meter_func_name(target));
         return false;
     }
