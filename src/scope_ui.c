@@ -449,13 +449,15 @@ static uint8_t measured_channel(void) {
 
 static bool meter_row(uint16_t id) {
     if (id == UI_DMM_HOLD || id == UI_DMM_REL) return true;
-    if (id >= UI_SENSOR_KIND && id <= UI_SENSOR_TEMP) return true;
+    if (id >= UI_SENSOR_KIND && id <= UI_METER_SEGMENTS) return true;
     return (id >= UI_METER_LOOP_PRESET && id <= UI_METER_CLAMP_FACTOR) ||
            (id >= UI_METER_SPAN && id <= UI_METER_ALARM_LOW);
 }
 
 static int32_t op_get(uint16_t id) {
+#ifndef FREEHDS_NO_ANALYSIS
     if (id >= UI_MATH_MODE && id <= UI_MATH_WINDOW) return analysis_math_get(id);
+#endif
     if (meter_row(id)) return meter_ui_setting(id);
     if (id == UI_DMM_MODE) {
         enum meter_func f = meter_target();
@@ -600,6 +602,7 @@ SLOW static void vdiv_row(uint16_t id, int32_t v) {
 }
 
 CODE_PATH(COLD) static void op_set(uint16_t id, int32_t v) {
+#ifndef FREEHDS_NO_ANALYSIS
     if (id >= UI_MATH_MODE && id <= UI_MATH_WINDOW) {
         if (id == UI_MATH_MODE && v && decode_proto()) {
             decode_set_proto(DECODE_OFF);
@@ -608,6 +611,7 @@ CODE_PATH(COLD) static void op_set(uint16_t id, int32_t v) {
         analysis_math_set(id, v);
         return;
     }
+#endif
     if (meter_row(id)) {
         meter_ui_set_setting(id, v);
         return;
@@ -740,7 +744,9 @@ CODE_PATH(COLD) static void op_set(uint16_t id, int32_t v) {
     case UI_GEN_OFFSET: gen_ui_apply(UI_GEN_ROW_OFFSET, v); break;
     case UI_GEN_LOAD: gen_set_load(v ? 50 : 0); break;
     case UI_DEC_PROTO:
+#ifndef FREEHDS_NO_ANALYSIS
         if (v) analysis_math_set(UI_MATH_MODE, 0);
+#endif
         decode_set_proto((enum decode_proto)v);
         last_decode = 0;
         break;
@@ -780,7 +786,9 @@ SLOW static void finish_search(bool hit) {
 }
 
 void scope_ui_cancel_analysis(void) {
+#ifndef FREEHDS_NO_ANALYSIS
     analysis_close();
+#endif
     if (search.proto) finish_search(false);
 }
 
@@ -805,6 +813,7 @@ SLOW static void op_action(uint16_t id) {
         force = true;
         return;
     }
+#ifndef FREEHDS_NO_ANALYSIS
     if (id == UI_MATH_OPEN) {
         menu.depth = 0;
         analysis_math_open();
@@ -817,6 +826,7 @@ SLOW static void op_action(uint16_t id) {
         force = true;
         return;
     }
+#endif
     if (id >= UI_BG_DCA && id <= UI_BG_ACMA) {
         if (!meter_display || meter_busy() || box_open()) return;
         requested_current = (enum meter_func)(METER_DCA + id - UI_BG_DCA);
@@ -881,6 +891,7 @@ SLOW static void op_action(uint16_t id) {
 }
 
 static bool op_enabled(uint16_t id) {
+#ifndef FREEHDS_NO_ANALYSIS
     if (id >= UI_MATH_MODE && id <= UI_MATH_OPEN) {
         int mode = analysis_math_get(UI_MATH_MODE);
         if (id == UI_MATH_MODE) return true;
@@ -888,6 +899,7 @@ static bool op_enabled(uint16_t id) {
         if (id == UI_MATH_SOURCE) return mode == 1 || mode > 3;
         return mode != 0;
     }
+#endif
     if (id == UI_SEARCH_MODE) return !search.proto;
     if (id == UI_SEARCH_BYTE) return search.mode == MATCH_BYTE;
     if (id == UI_SEARCH_PID) return search.mode == MATCH_PID;
@@ -895,8 +907,10 @@ static bool op_enabled(uint16_t id) {
     if (id == UI_SEARCH_START) return search.proto || (modes_current() == MODE_SCOPE && decode_proto() &&
         !analysis_active() && !box_open() && (search.mode != MATCH_NACK || decode_proto() == DECODE_I2C) &&
         (search.mode < MATCH_DMX || decode_proto() == DECODE_DMX));
+#ifndef FREEHDS_NO_ANALYSIS
     if (id == UI_PLOT_BASE + ANALYSIS_BODE) return gen_present();
     if (id >= UI_PLOT_BASE && id < UI_PLOT_BASE + ANALYSIS_COUNT) return true;
+#endif
     if (id >= UI_DMM_HOLD && id <= UI_DMM_RESET) return meter_display && !meter_busy();
     if (meter_row(id)) return id != UI_METER_LOG;  // logging requires the foreground meter
     if (id >= UI_BG_DCA && id <= UI_BG_ACMA) return meter_display && !meter_busy();
@@ -1643,7 +1657,9 @@ static void fill(ui_scope_view_t *v) {
     memset(v, 0, sizeof *v);
     memcpy(v->toast, toast_keep, sizeof toast_keep);
     if (meter_display) meter_ui_overlay(&v->meter, meter_display == SCOPE_DMM_TREND);
+#ifndef FREEHDS_NO_ANALYSIS
     if (analysis_math_get(UI_MATH_MODE) && !decode_proto()) v->math_trace = analysis_math_draw;
+#endif
     v->cards = cards_on || quick;
     v->msg_title = msg;
     v->msg_keys = msg ? msg_keys : 0;
@@ -1779,8 +1795,11 @@ static void fill(ui_scope_view_t *v) {
 }
 
 static void paint(void) {
+#ifndef FREEHDS_NO_ANALYSIS
     if (analysis_active()) analysis_draw();
-    else ui_scope_draw(&view, &menu);
+    else
+#endif
+        ui_scope_draw(&view, &menu);
     // The overlay itself can be covered by a table, menu or plot.
     enum meter_func target = meter_target();
     if (meter_display && target >= METER_DCA && target <= METER_ACMA)
@@ -2030,11 +2049,13 @@ void scope_ui_key(int key, uint32_t now) {
         toast("Search cancelled", "", now);
         return;
     }
+#ifndef FREEHDS_NO_ANALYSIS
     if (analysis_active()) {
         analysis_key(key);
         force = true;
         return;
     }
+#endif
     cards_key(key, now);
     if (view.msg_title && selfcal_ui_shown()) {
         selfcal_ui_key(key, now);
@@ -2056,7 +2077,9 @@ void scope_ui_key(int key, uint32_t now) {
         force = true;
         if (confirm && key == KEY_F1) {
             confirm = false;
+#ifndef FREEHDS_NO_ANALYSIS
             analysis_math_set(UI_MATH_MODE, 0);
+#endif
             settings_defaults();
             menu.depth = 0;  // close the menu: its rows would show the old values for a moment
             toast("Defaults restored", "", now);
@@ -2093,10 +2116,12 @@ void scope_ui_key(int key, uint32_t now) {
 // A held arrow repeating: it steps the mode's value; in a menu only Up/Down and the number editor take it
 void scope_ui_repeat(int key, unsigned n, uint32_t now) {
     if (search.proto) return;
+#ifndef FREEHDS_NO_ANALYSIS
     if (analysis_active()) {
         if (key == KEY_LEFT || key == KEY_RIGHT) scope_ui_key(key, now);
         return;
     }
+#endif
     cards_key(key, now);
     if (box_open()) return;
     if (!ui_menu_is_open(&menu)) {
@@ -2228,6 +2253,7 @@ SLOW static void search_poll(const struct scope_info *si, uint32_t now) {
 }
 
 bool scope_ui_poll(uint32_t now) {
+#ifndef FREEHDS_NO_ANALYSIS
     if (analysis_active() && box_open()) analysis_close();
     if (analysis_active()) {
         if (analysis_update(now)) force = true;
@@ -2236,6 +2262,7 @@ bool scope_ui_poll(uint32_t now) {
         return true;
     }
     if (analysis_math_poll(now, decode_proto() || box_open() || search.proto)) force = true;
+#endif
     if (view.msg_title && sysmenu_about_tick(about_text)) force = true;  // About's clock
     if (!box_open() && !ui_menu_is_open(&menu)) gateware_ui_poll();
     if (autoset_active()) {

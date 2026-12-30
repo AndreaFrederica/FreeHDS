@@ -216,9 +216,11 @@ static void collect(struct settings *s) {
     memset(s, 0, sizeof *s);
     s->boot_mode = (uint8_t)modes_current();
     s->hoff = scope_hoff_setting();
+#ifndef FREEHDS_NO_ANALYSIS
     analysis_saved_window(&si.timebase, &s->hoff);
     c1.uv = analysis_saved_uv(1, c1.uv);
     c2.uv = analysis_saved_uv(2, c2.uv);
+#endif
     c1.range = (uint8_t)vdiv_range(c1.uv);
     c2.range = (uint8_t)vdiv_range(c2.uv);
     s->timebase = (uint8_t)timebase_nearest(si.timebase);
@@ -282,6 +284,7 @@ static void collect(struct settings *s) {
     s->hv_colour = (uint8_t)meter_ui_hv_colour();
     s->meter_dbm = (uint8_t)meter_ui_dbm_ref();
     s->meter_diode = meter_diode_beep();
+    s->meter_segments = meter_ui_setting(UI_METER_SEGMENTS);
     const struct meterloop *lp = meter_ui_loop_settings();
     s->loop_low = lp->low;
     s->loop_high = lp->high - SETTINGS_LOOP_HIGH;
@@ -479,6 +482,7 @@ CODE_PATH(COLD) void settings_text(struct tw *w) {
         {"generator_symmetry_pct", offsetof(struct settings, gen_symmetry)},
         {"meter_function", offsetof(struct settings, meter_func)},
         {"scope_meter_display", offsetof(struct settings, ext.meter_display)},
+        {"meter_segments", offsetof(struct settings, meter_segments)},
         {"meter_trend_span", offsetof(struct settings, trend_span)},
     };
     text_bytes(w, &s, generator_meter, sizeof generator_meter / sizeof generator_meter[0]);
@@ -702,6 +706,7 @@ CODE_PATH(COLD) static void apply(const struct settings *s) {
     meter_ui_set_hv_colour(s->hv_colour);
     if (!meter_ui_set_dbm_ref(s->meter_dbm)) meter_ui_set_dbm_ref(0);
     meter_set_diode_beep(s->meter_diode == 1);
+    meter_ui_set_setting(UI_METER_SEGMENTS, s->meter_segments == 1);
     meter_ui_set_loop_settings(&(struct meterloop){s->loop_low, s->loop_high + SETTINGS_LOOP_HIGH, s->loop_unit, s->loop_flags});
     meter_ui_set_clamp(false);  // volts at power-on: amperes only when asked for
     meter_ui_set_clamp_factor(settings_clamp_factor(s));
@@ -759,6 +764,7 @@ CODE_PATH(COLD) static enum app_mode load_settings(enum app_mode boot) {
     collect(&defaults);  // the modules' boot state
     defaults.boot_mode = (uint8_t)boot;
     defaults.meter_func = METER_DCV;
+    defaults.meter_segments = 0;  // records before the loop block use the smooth digits
     defaults.thin = 1;  // since 0.26.0 (owner); a record without it was made while Off was the default, and stays Off
     struct settings s;
     uint8_t raw[sizeof s];  // a newer build's longer record is cut here: slog_merge reads no further

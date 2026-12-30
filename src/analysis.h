@@ -9,7 +9,7 @@
 enum analysis_mode {
     ANALYSIS_FFT, ANALYSIS_GAIN, ANALYSIS_ADD, ANALYSIS_SUB, ANALYSIS_XY,
     ANALYSIS_AVG, ANALYSIS_ENV, ANALYSIS_MASK, ANALYSIS_PULSE, ANALYSIS_BODE,
-#ifdef FREEHDS_FULL_UI
+#ifdef FREEHDS_HAS_RECORD
     ANALYSIS_RECORD,
 #endif
     ANALYSIS_COUNT
@@ -27,7 +27,11 @@ void analysis_peaks(const float *powers, unsigned window, bool clipped, struct a
 bool analysis_gain(const int8_t *a, const int8_t *b, float ratio, float bin, struct analysis_transfer *result);
 void analysis_open(enum analysis_mode mode, int channel);
 void analysis_close(void);
+#ifdef FREEHDS_NO_ANALYSIS
+static inline bool analysis_active(void) { return false; }
+#else
 bool analysis_active(void);
+#endif
 uint32_t analysis_saved_uv(int ch, uint32_t uv);
 void analysis_saved_window(uint16_t *tb, int32_t *offset);
 void analysis_key(int key);

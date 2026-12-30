@@ -1,7 +1,7 @@
 #include "menu.h"
 #include "hot.h"
 #include "menu_scope.h"
-#ifdef FREEHDS_FULL_UI
+#ifdef FREEHDS_HAS_KEYPAD
 #include <string.h>
 #include "../meterfmt.h"
 #endif
@@ -13,7 +13,7 @@
 #define ROWS ((UI_MENU_H - 18) / UI_MENU_ROW)
 
 void ui_menu_open(ui_menu_t *m, const ui_page_t *root, const ui_menu_ops_t *ops) {
-#ifdef FREEHDS_FULL_UI
+#ifdef FREEHDS_HAS_KEYPAD
     m->pad.active = false;
 #endif
     m->ops = ops;
@@ -173,7 +173,7 @@ static void select(ui_menu_level_t *s, int row) {
     }
 }
 
-#ifdef FREEHDS_FULL_UI
+#ifdef FREEHDS_HAS_KEYPAD
 static const char pad_digits[] = "789456123.0-";
 static const char pad_units[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789%/.-+";
 
@@ -289,7 +289,7 @@ int ui_menu_key(ui_menu_t *m, int key) {
         return UI_MENU_IGNORED;
     }
     const ui_item_t *it = ui_menu_item(m);
-#ifdef FREEHDS_FULL_UI
+#ifdef FREEHDS_HAS_KEYPAD
     if (m->pad.active) return pad_key(m, it, key);
     if (key == KEY_F3 && ((m->editing && m->edit.decimals != UI_NUM_HEX) ||
                           (it->id == UI_SENSOR_UNIT && enabled(m, it)))) {
@@ -411,7 +411,7 @@ void ui_menu_draw(const ui_menu_t *m) {
     if (!m->depth) {
         return;
     }
-#ifdef FREEHDS_FULL_UI
+#ifdef FREEHDS_HAS_KEYPAD
     if (m->pad.active) {
         pad_draw(m);
         return;
@@ -447,13 +447,13 @@ void ui_menu_keys(const ui_menu_t *m, ui_key_t keys[4]) {
     }
     if (m->editing) {
         ui_numedit_keys(&m->edit, keys);
-#ifdef FREEHDS_FULL_UI
+#ifdef FREEHDS_HAS_KEYPAD
         if (m->edit.decimals != UI_NUM_HEX) keys[2] = (ui_key_t){"Input", "123", UI_ACCENT, true};
 #endif
         return;
     }
     bool on = enabled(m, it);
-#ifdef FREEHDS_FULL_UI
+#ifdef FREEHDS_HAS_KEYPAD
     if (it->id == UI_SENSOR_UNIT) keys[2] = (ui_key_t){"Input", "ABC", UI_ACCENT, on};
 #endif
     static const char *const verbs[] = {"Open", "Next", "Switch", "Edit", "Run"};

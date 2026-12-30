@@ -326,7 +326,7 @@ bool usb_configured(void) { return false; }
 bool uart_scpi_host_recent(uint32_t now_ms) { return (void)now_ms, false; }
 static enum meter_func voltage_mode;
 static int range_requests, auto_requests;
-static int32_t meter_values[256];
+static int32_t meter_values[UI_METER_SEGMENTS + 1];
 enum meter_func meter_target(void) { return voltage_mode; }
 bool meter_busy(void) { return false; }
 bool meter_confirm_current(enum meter_func f) { voltage_mode = f; return true; }

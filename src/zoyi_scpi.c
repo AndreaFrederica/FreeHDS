@@ -1348,6 +1348,7 @@ static int q_env(const scpi_req_t *req, scpi_out_t *out) {
 
 // Keep the chart/decoder workspace intact. Pack the samples, FFT scratch and
 // result into the leased record buffer, moving the reply below the meter trend.
+#ifndef FREEHDS_NO_SCPI_FFT
 static int q_spectrum(const scpi_req_t *req, scpi_out_t *out) {
     if (*req->params) return SCPI_ERR_PARAM_NOT_ALLOWED;
     if (!ready()) return reply_nan(out, ERR_NO_DATA);
@@ -1381,6 +1382,7 @@ static int q_spectrum(const scpi_req_t *req, scpi_out_t *out) {
     }
     return SCPI_OK;
 }
+#endif
 
 static int q_meas(const scpi_req_t *req, scpi_out_t *out) {
     static const char *const choices[] = {"SCReen", "RECord", NULL};
@@ -1471,8 +1473,10 @@ static const scpi_cmd_t cmds[] = {
     {":SYSTem:PERFormance", NULL, q_nan, NULL},
     {":SYSTem:MEMory", NULL, q_nan, NULL},
     {":SYSTem:CLOCk:MODE", NULL, q_nan, NULL},
+#ifndef FREEHDS_NO_SCPI_FFT
     {":WAVeform:SPECtrum", NULL, q_spectrum, NULL},
     {":WAVeform:SPECtrum:DISTortion", NULL, q_spectrum, (void *)1},
+#endif
     {":MEASure:FCNT", NULL, q_fcnt, NULL},
     {":MEASure:FCNT:QUALity", NULL, q_fcnt, (void *)1},
     {":CHANnel#:FCNT", NULL, q_fcnt, NULL},

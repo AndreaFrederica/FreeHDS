@@ -250,11 +250,14 @@ endfunction()
 set_source_files_properties(src/fastmem.c PROPERTIES COMPILE_OPTIONS "-ffreestanding;-fno-tree-loop-distribute-patterns")
 
 option(EXTERNAL_FONTS "Load Chinese and meter artwork from SPI0" ON)
+include(cmake/features.cmake)
 add_app(app COMPOSITE)
+target_compile_definitions(app PRIVATE ${app_feature_defs})
 if(EXTERNAL_FONTS)
+  file(CONFIGURE OUTPUT fontpack.options CONTENT "@fontpack_args@" @ONLY)
   add_custom_command(OUTPUT font_layout.h ui-font.bin
-    COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tools/fontpack.py ${CMAKE_BINARY_DIR}
-    DEPENDS tools/fontpack.py src/ui/hanzi.inc src/ui/fonts.c VERBATIM)
+    COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tools/fontpack.py ${CMAKE_BINARY_DIR} ${fontpack_args}
+    DEPENDS fontpack.options tools/fontpack.py src/ui/hanzi.inc src/ui/fonts.c VERBATIM)
   target_sources(app PRIVATE src/fontstore.c ${CMAKE_BINARY_DIR}/font_layout.h)
   target_include_directories(app PRIVATE ${CMAKE_BINARY_DIR})
   target_compile_definitions(app PRIVATE EXTERNAL_FONTS)

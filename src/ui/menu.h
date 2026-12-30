@@ -57,7 +57,7 @@ typedef struct {
 } ui_menu_level_t;
 
 #include "full_ui.h"
-#ifdef FREEHDS_FULL_UI
+#ifdef FREEHDS_HAS_KEYPAD
 struct ui_pad {
     char text[15];
     uint8_t index;
@@ -66,7 +66,7 @@ struct ui_pad {
 #endif
 
 typedef struct {
-#ifdef FREEHDS_FULL_UI
+#ifdef FREEHDS_HAS_KEYPAD
     struct ui_pad pad;
 #endif
     const ui_menu_ops_t *ops;

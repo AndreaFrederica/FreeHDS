@@ -351,12 +351,14 @@ static const struct cont chan_rows[] = {
     {NULL, 0, NULL, 0, 0},
 };
 static const struct cont acq_rows[] = {  // OpenOSC's rows (TIMEBASE, MEMORY, ...) are TIM:SCAL and ACQ:* here
+#ifndef FREEHDS_NO_ANALYSIS
     {"MATH", UI_MATH_MODE, ui_math_modes, 0, 0},
     {"MSOURCE", UI_MATH_SOURCE, ui_sources, 0, 0},
     {"MPOS", UI_MATH_POS, NULL, -3, 3},
     {"MSCALE", UI_MATH_SCALE, ui_math_scales, 0, 0},
     {"MWINDOW", UI_MATH_WINDOW, ui_math_windows, 0, 0},
     {"MOPEN", UI_MATH_OPEN, NULL, 0, 0},
+#endif
     {"MATCH", UI_SEARCH_MODE, ui_search_modes, 0, 0},
     {"BYTE", UI_SEARCH_BYTE, NULL, 0, 255},
     {"PID", UI_SEARCH_PID, NULL, 0, 65535},
@@ -375,6 +377,9 @@ enum { CLAMP_CUSTOM = 4 };  // less a preset's index (meterclamp.h) gives its sc
 
 static const struct cont dmm_rows[] = {
     {"RELATIVE", ROW_METER_REL, off_on, 0, 0},
+#if !defined(FREEHDS_NO_PLEX) && !defined(FREEHDS_NO_SEGMENTS)
+    {"SEGMENTS", UI_METER_SEGMENTS, off_on, 0, 0},
+#endif
     {"SENSOR", UI_SENSOR_KIND, ui_sensors, 0, 0},
     {"COLD", UI_SENSOR_COLD, NULL, 0, 50},
     {"TEMPUNIT", UI_SENSOR_TEMP, temperature_units, 0, 0},
@@ -459,7 +464,7 @@ static int reply_nan(scpi_out_t *out, int e) {
 
 // Rows meter_ui.c sets by their menu ids: the loop, the clamp and the limit alarm
 static bool meter_ui_row(uint16_t id) {
-    if (id >= UI_SENSOR_KIND && id <= UI_SENSOR_TEMP) return true;
+    if (id >= UI_SENSOR_KIND && id <= UI_METER_SEGMENTS) return true;
     return (id >= UI_METER_LOOP_PRESET && id <= UI_METER_CLAMP_FACTOR) || (id >= UI_METER_ALARM && id <= UI_METER_ALARM_LOW);
 }
 

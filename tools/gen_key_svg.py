@@ -93,12 +93,13 @@ SCOPE = dict(
 METER = dict(
     title="Meter screen",
     notes=["Tap acts on press (Mode at its release). F1-F4 are OpenOSC's groups. Current is only selected by F3 (A), "
-           "or F4 (mA) from a current function, never by anything else; F1 and F2 leave it."],
+           "or F4 (mA) from a current function on the normal page. CH1/2 switches to probes on V and COM."],
     keys={
-        "f1": (["DC V, then AC V, then Hz (05 on); again: DC V"], []),
-        "f2": (["Ω, then continuity, diode, capacitance"], []),
-        "f3": (["current: DC A, then AC A"], []),
-        "f4": (["DC mV, then AC mV", "from current: DC mA, AC mA, 4-20 mA loop"], []),
+        "ch12": (["normal / probe keys"], []),
+        "f1": (["DC V, AC V, Hz (05 on)", "probe: clamp V DC/AC"], []),
+        "f2": (["Ω, continuity, diode, capacitance", "probe: clamp mV DC/AC"], []),
+        "f3": (["current: DC A, then AC A", "probe: PT100 / PT1000"], []),
+        "f4": (["DC mV, then AC mV", "from current: mA DC/AC, loop", "probe: TC K/J/T/E/N"], []),
         "mode": (["scope"], ["generator"]),
         "back": (["clear Min, Max, Avg and the trend"], []),
         "system": (["Settings: Meter, System"], []),

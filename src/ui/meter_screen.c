@@ -251,14 +251,91 @@ static void unit(const ui_meter_view_t *v, int y) {  // right-aligned, Y its top
     gfx_text(GFX_W - MARGIN - uw, y + font_plex_unit.ascent - f->ascent, v->unit, f, reading_colour(v));  // on Plex's baseline
 }
 
+#ifndef FREEHDS_NO_SEGMENTS
+// FreeHDS's 36 x 64 seven-segment cells, with the original 5-column spacing.
+// Each bevel is seven parallel strokes. Store the two ends of each stroke once
+// for all digits, so this style needs neither an external font nor a bitmap buffer.
+CODE_PATH(HOT) static void segment_digits(int x, int y, int w, int h, const char *text, uint8_t colour) {
+    static const char chars[] = "0123456789- OLEr";
+    static const uint8_t masks[] = {0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f,
+                                    0x40, 0, 0x3f, 0x38, 0x79, 0x50};
+    // Top, middle, upper side, lower side. End coordinates are exclusive.
+    static const uint8_t ends[][14] = {
+        {8,28, 7,29, 6,30, 5,31, 6,30, 7,29, 8,28},
+        {8,27, 7,28, 6,29, 5,30, 5,30, 6,29, 7,28},
+        {8,28, 7,29, 6,30, 5,30, 6,29, 7,28, 8,27},
+        {36,56, 35,57, 34,58, 34,59, 35,58, 36,57, 37,56},
+    };
+    static const uint8_t shape[] = {0, 2, 3, 0, 3, 2, 1};
+    static const uint8_t origin[] = {0, 29, 29, 57, 0, 0, 28};
+    gfx_rect_t clip = gfx_clip_get();
+    if (y > clip.y1 || y + h <= clip.y0) return;
+    // A leading 1 in a five-digit reading occupies only its right-hand strokes.
+    const char *first = text + (*text == '-');
+    int width = -5, digits = 0;
+    for (const char *p = text; *p; p++) {
+        width += *p == '.' ? 13 : *p == '-' ? 35 : 41;
+        if (*p >= '0' && *p <= '9') digits++;
+    }
+    int cut = digits == 5 && *first == '1' ? 27 : 0;
+    width -= cut;
+    if (width <= 0) return;
+    // Keep the pitch stable across a sign change (221 columns for -18.888).
+    int fit = width < 221 ? 221 : width;
+    int scale = h * 1000 / 80;
+    if (scale * fit > w * 1000) scale = w * 1000 / fit;
+    int pos = w * 1000 - width * scale;
+    for (; *text; text++) {
+        if (*text == '.') {
+            gfx_fill(x + pos / 1000, y + 57 * h / 64, (pos + 7 * scale) / 1000 - pos / 1000, h - 57 * h / 64, colour);
+            pos += 13 * scale;
+            continue;
+        }
+        if (text == first) pos -= cut * scale;
+        const char *glyph = strchr(chars, *text);
+        unsigned mask = glyph ? masks[glyph - chars] : 0;
+        int trim = *text == '-' ? 6 : 0;
+        for (int k = 0; k < 7; k++) {
+            if (!(mask & (1U << k))) continue;
+            const uint8_t *e = ends[shape[k]];
+            bool vertical = shape[k] >= 2;
+            for (int i = 0; i < 7; i++) {
+                int a = origin[k] + i, b = e[2 * i], c = e[2 * i + 1];
+                int y0 = (vertical ? b : a) * h / 64, y1 = (vertical ? c : a + 1) * h / 64;
+                if (y + y1 <= clip.y0 || y + y0 > clip.y1) continue;
+                int x0 = (pos + (vertical ? a : b) * scale) / 1000;
+                int x1 = (pos + (vertical ? a + 1 : c - trim) * scale) / 1000;
+                gfx_fill(x + x0, y + y0, x1 - x0, y1 - y0, colour);
+            }
+        }
+        pos += (41 - trim) * scale;
+    }
+}
+#endif
+
 // The digits centred in the space below the state row (BOTTOM: its end): across the width in the big view (the unit is
 // placed by the caller), beside a unit column on their baseline in the trend view. Returns the digits' bottom.
 static int reading(const ui_meter_view_t *v, int bottom) {
     int w = GFX_W - 2 * MARGIN - (v->big ? 0 : unit_column(v->unit) + 6), h = bottom - DIGITS_Y;
     uint8_t c = v->have ? reading_colour(v) : v->current ? UI_RED : UI_MUTED;
-    // Reserve colour runs for additional readouts and overlays on stock gateware.
-    bool compact = v->debug || v->toast[0] || v->limits[0] || v->live[0] || v->rel || v->loop[0];
-    int dh = ui_meter_digits(MARGIN, DIGITS_Y, w, h, v->have ? v->reading : "----", c, compact);
+    const char *text = v->have ? v->reading : "----";
+    int dh = h;
+#ifndef FREEHDS_NO_SEGMENTS
+#ifndef FREEHDS_NO_PLEX
+    if (v->segments)
+#endif
+        segment_digits(MARGIN, DIGITS_Y, w, h, text, c);
+#endif
+#ifndef FREEHDS_NO_PLEX
+#ifndef FREEHDS_NO_SEGMENTS
+    else
+#endif
+    {
+        // Reserve colour runs for additional readouts and overlays on stock gateware.
+        bool compact = v->debug || v->toast[0] || v->limits[0] || v->live[0] || v->rel || v->loop[0];
+        dh = ui_meter_digits(MARGIN, DIGITS_Y, w, h, text, c, compact);
+    }
+#endif
     if (!v->big) unit(v, DIGITS_Y + (h + dh) / 2 - font_plex_unit.ascent);  // on the digits' baseline
     return DIGITS_Y + (h + dh) / 2;
 }

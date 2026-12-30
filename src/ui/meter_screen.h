@@ -18,6 +18,7 @@ typedef struct {
     const char *jack;      // in current: the jack to use ("A jack") in the state row; NULL for none
     bool have_frame;       // range and autorange below are known
     bool autorange;
+    bool segments;         // classic seven-segment reading
     bool ranged;           // the function has ranges to choose: AUTO or MANUAL is shown
     char range[12];        // "20V", "2k" UI_OHM; "" in diode and continuity
     bool hold, rel, usb;

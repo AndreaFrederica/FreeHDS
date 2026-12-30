@@ -267,7 +267,7 @@ int gfx_char_width(char ch, const gfx_font_t *f) {
 
 // The existing unit and icon codes are single bytes in the 0x80 range.
 // Only consume complete three-byte UTF-8 sequences from the Chinese labels.
-#ifndef FLASH_FOR_LOADER
+#if !defined(FLASH_FOR_LOADER) && !defined(FREEHDS_NO_CHINESE)
 static uint16_t hanzi_code(const char *s) {
     const unsigned char *p = (const unsigned char *)s;
     if ((p[0] & 0xf0) != 0xe0 || (p[1] & 0xc0) != 0x80 || (p[2] & 0xc0) != 0x80) return 0;
@@ -287,7 +287,7 @@ static int hanzi_top(const gfx_font_t *f) {
 int gfx_text_width(const char *s, const gfx_font_t *f) {
     int w = 0;
     for (; *s; s++) {
-#ifndef FLASH_FOR_LOADER
+#if !defined(FLASH_FOR_LOADER) && !defined(FREEHDS_NO_CHINESE)
         if (hanzi_code(s)) {
             w += hanzi.width + f->spacing;
             s += 2;
@@ -348,7 +348,7 @@ static void glyph_1to1(int x, int y, const uint8_t *b, int gw, const gfx_font_t 
     }
 }
 
-#ifndef FLASH_FOR_LOADER
+#if !defined(FLASH_FOR_LOADER) && !defined(FREEHDS_NO_PLEX)
 // Four vertical samples per output pixel. Each span contributes up to four horizontal
 // samples. Only the visible part of the glyph needs a coverage buffer.
 static void outline_glyph(int x, int y, const gfx_font_t *f, int g, uint8_t colour, int xn, int xd, int yn, int yd) {
@@ -477,7 +477,7 @@ int gfx_text_zoom_xy(int x, int y, const char *s, const gfx_font_t *f, uint8_t c
     gfx_font_t own = *f;
 #endif
     for (; *s; s++) {
-#ifndef FLASH_FOR_LOADER
+#if !defined(FLASH_FOR_LOADER) && !defined(FREEHDS_NO_CHINESE)
         uint16_t code = hanzi_code(s);
         if (code) {
             uint8_t rows[22];
@@ -501,9 +501,12 @@ int gfx_text_zoom_xy(int x, int y, const char *s, const gfx_font_t *f, uint8_t c
             else glyph_zoom(x, y, b, gw, f, c, 0, xn, xd, yn, yd);
 #else
             int gw = f->widths ? f->widths[g] : f->width, top = 0;
+#ifndef FREEHDS_NO_PLEX
             if (f->outlines) {
                 outline_glyph(x, y, f, g, c, xn, xd, yn, yd);
-            } else {
+            } else
+#endif
+            {
                 const uint8_t *b = glyph_place(f, g, gw, &own, &top);
                 if (xn == xd && yn == yd) glyph_1to1(x, y + top, b, gw, &own, c);
                 else glyph_zoom(x, y, b, gw, &own, c, top, xn, xd, yn, yd);
@@ -524,7 +527,7 @@ int gfx_text_halo(int x, int y, const char *s, const gfx_font_t *f, uint8_t c, u
     for (; *s; s++) {
         int gw = 0, top = 0, advance = gfx_char_width(*s, f);
         const uint8_t *b = 0;
-#ifndef FLASH_FOR_LOADER
+#if !defined(FLASH_FOR_LOADER) && !defined(FREEHDS_NO_CHINESE)
         uint8_t ink[22];
         uint16_t code = hanzi_code(s);
         if (code) {

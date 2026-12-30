@@ -186,7 +186,7 @@ int ui_edge_icon(int x, int y, unsigned edge, uint8_t c) {
     return x + 9;
 }
 
-#ifndef FLASH_FOR_LOADER  // no font_large there
+#if !defined(FLASH_FOR_LOADER) && !defined(FREEHDS_NO_PLEX)
 // Equal advances keep columns steady. Fit long readings horizontally, keeping the same baseline.
 int ui_meter_digits(int x, int y, int w, int h, const char *value, uint8_t colour, bool compact) {
 #ifdef EXTERNAL_FONTS

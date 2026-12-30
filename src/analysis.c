@@ -19,7 +19,7 @@
 #define BINS ANALYSIS_BINS
 
 static const char *const titles[] = {"FFT", "CH2 / CH1", "CH1 + CH2", "CH1 - CH2", "XY", "Average", "Envelope", "Mask", "Pulse", "Bode",
-#ifdef FREEHDS_FULL_UI
+#ifdef FREEHDS_HAS_RECORD
     "Record",
 #endif
 };
@@ -293,7 +293,7 @@ void analysis_key(int key) {
         if (key == KEY_LEFT && plot.cursor) plot.cursor--;
         if (key == KEY_RIGHT && (unsigned)(plot.cursor + 1) < scope_work.wave.counts[plot.option]) plot.cursor++;
     }
-#ifdef FREEHDS_FULL_UI
+#ifdef FREEHDS_HAS_RECORD
     if (plot.mode == ANALYSIS_RECORD) {
         if (key == KEY_MEASURE) plot.details = !plot.details;
         if (key == KEY_CH12) plot.channel = 3 - plot.channel;
@@ -542,7 +542,7 @@ static bool adjust_range(int ch, const int8_t *samples) {
     return true;
 }
 
-#ifdef FREEHDS_FULL_UI
+#ifdef FREEHDS_HAS_RECORD
 // The edge closest to the trigger at half the histogram swing. Carry the
 // previous sample across reads, including when the edge straddles a block.
 static bool record_edge(int ch, const struct scope_window *w, float mid, float band, float *edge, float times[2]) {
@@ -660,7 +660,7 @@ static const char *capture(void) {
     struct scope_info si;
     scope_info(&si);
     if (!held && si.running) return "Capture busy";
-#ifdef FREEHDS_FULL_UI
+#ifdef FREEHDS_HAS_RECORD
     if (plot.mode == ANALYSIS_RECORD) {
         const char *error = capture_metrics();
         deep_resume(held);
@@ -971,7 +971,7 @@ static int frequency(int x, int y, float hz) {
     return number(x, y, hz, 2, "Hz");
 }
 
-#ifdef FREEHDS_FULL_UI
+#ifdef FREEHDS_HAS_RECORD
 static void metric(int x, int y, float v, const char *unit, uint8_t colour) {
     char text[20];
     label(x, y, __builtin_isfinite(v) ? ui_fmt_si_short(text, v, unit) : "---", colour);
@@ -1332,7 +1332,7 @@ void analysis_draw(void) {
     label(221, 3, plot.continuous ? "RUN" : "SNAP", plot.continuous ? UI_GREEN : UI_MUTED);
     if (plot.mode <= ANALYSIS_BODE) label(268, 3, "1024 pt", UI_TEXT);
     if (plot.error || !plot.captures) label(16, 95, ui_tr(plot.error ? plot.error : "Waiting for record"), UI_ACCENT);
-#ifdef FREEHDS_FULL_UI
+#ifdef FREEHDS_HAS_RECORD
     else if (plot.mode == ANALYSIS_RECORD) draw_record();
 #endif
     else if (plot.details && plot.mode == ANALYSIS_PULSE) draw_pulses();

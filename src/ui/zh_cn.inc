@@ -1,6 +1,7 @@
 LABEL(", limit", ", 限值")
 LABEL("20mA value", "20mA 值")
 LABEL("4-20mA loop", "4-20mA 回路")
+LABEL("7-segment", "7段码")
 LABEL("ALARM", "报警")
 LABEL("ALARM HI", "上限报警")
 LABEL("ALARM LO", "下限报警")

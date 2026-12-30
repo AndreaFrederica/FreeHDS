@@ -1,0 +1,34 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "full",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "EXTERNAL_FONTS": "ON" }
+    },
+    {
+      "name": "classic",
+      "inherits": "full",
+      "cacheVariables": { "FREEHDS_METER_DIGITS": "SEGMENTS" }
+    },
+    {
+      "name": "compact",
+      "inherits": "full",
+      "cacheVariables": {
+        "FREEHDS_KEYPAD": "OFF",
+        "FREEHDS_RECORD": "OFF",
+        "FREEHDS_SCPI_FFT": "OFF"
+      }
+    },
+    {
+      "name": "minimal",
+      "inherits": ["classic", "compact"],
+      "cacheVariables": {
+        "FREEHDS_CHINESE": "OFF",
+        "FREEHDS_ANALYSIS": "OFF",
+        "FREEHDS_PROBE_KEYS": "OFF"
+      }
+    }
+  ]
+}

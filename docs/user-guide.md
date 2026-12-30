@@ -707,6 +707,14 @@ with FreeHDS's design too few bits fit the record; set the baud.
 
 ## Meter
 
+On the meter screen press **CH1/2** for probe keys. Connect the probe to **V and COM**.
+F1 selects a voltage-output clamp on V, F2 on mV. Repeat for AC or DC. Set the clamp factor in
+Settings > Meter > Current clamp. F3 selects PT100 or PT1000 on resistance, F4 cycles thermocouples
+K, J, T, E and N on DC mV. Check the probe type at the top before reading. Temperature replaces the
+main digits and statistics on this page, with the electrical reading in the state row when space permits.
+HOR switches to the trend. CH1/2 returns to the ordinary keys and turns off clamp conversion.
+The selected temperature sensor remains configured as a secondary reading.
+
 **Settings > Meter > Sensor** adds a secondary reading. PT100 and PT1000 use resistance in ohms and IEC 60751.
 K, J, T, E and N thermocouples use DC mV. Set the connector temperature manually in Celsius (0 to 50, default 25).
 Choose Celsius, Fahrenheit or kelvin for display. **Scale** computes gain times voltage in volts plus offset
@@ -749,17 +757,15 @@ frame; nothing while readings arrive, owner), the `B` (BLE host lately) and `U` 
 `REL` with its reference, next to the reading whose meaning they change (with [the live reading](#live-beside-hold) and the [alarm's limits](#limit-alarm) where they fit), and in AC V and AC mV at its right, with
 Settings > Meter > dB on, the reading in dBV or power into 4, 8, 50, 75 or 600 Ω to 0.1 dB, about the meter's AC accuracy (`13.0dBm`
 for 1 V into 50 Ω, the usual reference, `2.2dBm 600Ω` into 600 Ω; not while relative, as OpenOSC); the reading (`OL` over range) in large
-seven-segment digits across the width, at one height for every function (the widest reading's, right-aligned as on an
-LCD; a 5-digit reading's leading 1 is a narrow half digit, as on a 19999-count meter, and the few readings too wide for
-the usual shape, such as `-0.1234`, are drawn a little narrower); under their right end that unit with its prefix in a larger font of its own (IBM Plex Sans Medium, 30 px); and under both a row with Min, Avg and Max
+right-aligned digits. **Settings > Meter > 7-segment** switches between smooth digits (default) and the classic
+seven-segment style in both views, including probe readings. The selection survives power-off. In the big view,
+under their right end that unit with its prefix in a larger font of its own (IBM Plex Sans Medium, 30 px); and under both a row with Min, Avg and Max
 in the reading's unit and decimals, at the same places in the same font in every function. One from a much higher range than the reading's has fewer decimals or its own unit
 (`4.71MΩ` beside a reading in Ω). The trend view's row, in a smaller font, ends with N, the readings counted (brought up to date twice a second; `123k` from 100,000). The notes `SETTLING`, `FAILED` and `MISMATCH` are not shown:
 build with `-DMETER_NOTES=ON` to see them in the state row; the readings they flag stay out of the statistics either way.
 In any current mode the status bar turns red, the state row reads `CURRENT` and the jack to use (`A jack` for A,
 `mA jack` for mA: the case marks the jacks `A` and `mA`, owner 2026-11-30), then `HOLD`, `AUTO HOLD` and `REL` as elsewhere, and the reading turns red. The default
-view is big; HOR shows the trend under smaller digits, with the unit beside them on their baseline. The reading is in seven
-segments (about 110 px tall in the big view; Plex digits, OpenOSC's, reach only about 60 across the width), the unit
-beside it in Plex. The trend view is a graph of 10 s, 1 min,
+view is big; HOR shows the trend under smaller digits, with the unit beside them on their baseline. The trend view is a graph of 10 s, 1 min,
 10 min or 1 h (Left/Right in this view; 1 min at first; 240 columns, each the lowest and highest reading of its slice of time, drawn
 as a bar, so a slow trend keeps its spikes; a very noisy one in wider bars; autoscaled, OL as orange marks along the top, gaps without a reading;
 frozen by hold, restarted by a function change, relative, the current clamp, Back or a change of span, but not by a change of range). The soft keys (cards, as on the scope) show each key's
@@ -860,6 +866,7 @@ Back and a range chosen by hand (a key, `:DMM:RANGE`) restart the statistics, an
 | F2 (Res/Cap) | Resistance, then continuity, then diode, then capacitance |
 | F3 (A) | Current, DC 10 A; again: AC 10 A (and back). The A jack |
 | F4 (mV, mA) | DC mV; again: AC mV. From a current function: DC mA, then AC mA, then the 4-20 mA loop (the mA jack) |
+| CH1/2 | Switch F1–F4 between the ordinary functions above and clamp V, clamp mV, RTD and thermocouple |
 | HOR | The trend view, or back to the big view |
 | Up, Down | The next higher or lower range, manual from then on; a toast names it, or says it is the highest or lowest. The meter chip can only step up, so Down goes round all ranges: about 1.5 s in volts, 3 s in ohms. Presses add up. In mV, mA, A, Hz, diode, continuity and capacitance (the chip picks its range itself) there is none to choose: `No ranges here`. Volts end at 2 V: mV is F4 |
 | Measure | Range step (manual, then the next range, after the highest the lowest, as Owon's key does); in volts and ohms |

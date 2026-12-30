@@ -65,6 +65,38 @@ lists the top symbols and the size per object file (`--diff` between two maps); 
 the deepest direct call chain (2,636 B on 2026-12-20, Span Record's histogram; 376 B more if every IRQ nests: the
 reservation is 4 KB since then, and the stack has all RAM above the statics, about 20 KB).
 
+### Compile-time feature selection
+
+Use a separate Ninja build directory per configuration. For example, keep all analysis tools and
+build an English UI with seven-segment meter digits only.
+
+    cmake --preset classic -B build/english-segments -DFREEHDS_CHINESE=OFF
+    cmake --build build/english-segments
+
+The presets use SPI0 fonts and write to `build/<preset>` by default. CMake caches command-line overrides.
+Use a new directory or `cmake --fresh --preset full` to restore the defaults in the full build.
+
+| Preset | Features |
+| --- | --- |
+| full | All features, both digit styles |
+| classic | Full with seven-segment digits only |
+| compact | Both styles, Chinese and handheld analysis, without keypad, Record page or SCPI spectrum queries |
+| minimal | Classic plus compact cuts, English only, handheld analysis and probe shortcuts disabled |
+
+| CMake option | Default | Effect |
+| --- | --- | --- |
+| FREEHDS_CHINESE | ON | Set OFF to remove translations, Hanzi and both language selectors. |
+| FREEHDS_METER_DIGITS | BOTH | PLEX or SEGMENTS fixes the style and removes the menu and SCPI switch. |
+| FREEHDS_ANALYSIS | ON | Handheld plots, MATH overlay, Bode and analysis export. |
+| FREEHDS_SCPI_FFT | ON | Spectrum and distortion queries. Either this or handheld analysis retains the FFT engine. |
+| FREEHDS_RECORD | ON | Record analysis page. Requires handheld analysis and external fonts. |
+| FREEHDS_KEYPAD | ON | Numeric keypad. Requires external fonts. Arrow editing remains available. |
+| FREEHDS_PROBE_KEYS | ON | Meter CH1/2 shortcuts. Sensor settings remain available. |
+
+Language and digit preferences keep their settings slots across builds. Install the matching font pack
+when changing Chinese or Plex support. A build with neither uses a one-byte pack for the shared theme
+store ownership check. Smaller packs use the same reserved SPI0 partition.
+
 ### SPI0 fonts
 
 Configure a separate build directory with `-DEXTERNAL_FONTS=ON` and build target `app`. Keep its

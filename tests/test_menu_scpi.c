@@ -56,7 +56,7 @@ bool meter_diode_beep(void) { return diode_beep; }
 // meter_ui.c's loop rows, as its op_get/op_set make them
 static struct meterloop loop = METERLOOP_DEFAULT;
 static struct meteralarm alarm_cfg;
-static bool clamp_on;
+static bool clamp_on, segments;
 static int32_t clamp_factor = METERCLAMP_DEFAULT;
 int32_t meter_ui_setting(uint16_t id) {
     if (id == UI_SENSOR_GAIN) return sensor_gain;
@@ -65,6 +65,7 @@ int32_t meter_ui_setting(uint16_t id) {
     case UI_METER_ALARM_UNIT: return alarm_cfg.unit;
     case UI_METER_ALARM_HIGH: return alarm_cfg.high;
     case UI_METER_ALARM_LOW: return alarm_cfg.low;
+    case UI_METER_SEGMENTS: return segments;
     case UI_METER_CLAMP: return clamp_on;
     case UI_METER_CLAMP_PRESET: return meterclamp_preset(clamp_factor);
     case UI_METER_CLAMP_FACTOR: return clamp_factor;
@@ -84,6 +85,7 @@ void meter_ui_set_setting(uint16_t id, int32_t v) {
     case UI_METER_ALARM_UNIT: alarm_cfg.unit = (uint8_t)v; break;
     case UI_METER_ALARM_HIGH: alarm_cfg.high = v; break;
     case UI_METER_ALARM_LOW: alarm_cfg.low = v; break;
+    case UI_METER_SEGMENTS: segments = v; break;
     case UI_METER_CLAMP: clamp_on = v; break;
     case UI_METER_CLAMP_PRESET: clamp_factor = meterclamp_preset_factor((int)v); break;
     case UI_METER_CLAMP_FACTOR: clamp_factor = v; break;
@@ -547,6 +549,10 @@ int main(void) {
     q("SYST:DMM:CONT DBM,7");
     CHECK(err() == -222 && dbm_ref == 2);
     CHECK(!strcmp(q("SYST:DMM:CONT? DIODEBEEP"), "0,\"Off\""));  // off by default
+    q("SYST:DMM:CONT SEGMENTS,ON");
+    CHECK(err() == 0 && segments && !strcmp(q("SYST:DMM:CONT? SEGMENTS"), "1,\"On\""));
+    q("SYST:DMM:CONT SEGMENTS,OFF");
+    CHECK(err() == 0 && !segments);
     q("SYST:DMM:CONT DIODEBEEP,ON");
     CHECK(err() == 0 && diode_beep && !strcmp(q("SYST:DMM:CONT? DIODEBEEP"), "1,\"On\""));
     q("SYST:DMM:CONT DIODEBEEP,0");

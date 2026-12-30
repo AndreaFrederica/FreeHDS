@@ -239,11 +239,15 @@ void ui_acq_offer(bool hires, bool average, bool segments) {
 
 static const char *const meter_spans[] = {"10s", "1min", "10min", "1h", 0};  // meterfmt_span_name's
 static const char *const meter_display[] = {"OFF", "Value", "Trend graph", 0};
+#ifndef FREEHDS_NO_CHINESE
 static const char *const readout_languages[] = {"Follow system", "English", "简体中文", 0};
+#endif
 static const ui_item_t meas_items[] = {
     {"Source", UI_ITEM_CHOICE, UI_MEAS_SOURCE, meas_sources},
     {"Span", UI_ITEM_CHOICE, UI_MEAS_SPAN, ui_span_names},
+#ifndef FREEHDS_NO_CHINESE
     {"Label lang.", UI_ITEM_CHOICE, UI_MEAS_LANGUAGE, readout_languages},
+#endif
     {"Meter", UI_ITEM_CHOICE, UI_MEAS_DMM, meter_display},
     {"Trend span", UI_ITEM_CHOICE, UI_MEAS_DMM_SPAN, meter_spans},
     {"Counter", UI_ITEM_TOGGLE, UI_MEAS_COUNTER, 0},
@@ -308,6 +312,7 @@ static const ui_item_t dec_items[] = {
 };
 static PAGE(dec_page, "Decode", dec_items);
 
+#ifndef FREEHDS_NO_ANALYSIS
 const char *const ui_math_modes[] = {"OFF", "FFT", "CH1 + CH2", "CH1 - CH2", "Average", "Envelope", 0};
 const char *const ui_math_scales[] = {"1x", "2x", "4x", 0};
 const char *const ui_math_windows[] = {"Hann", "Rect", "Blackman", 0};
@@ -333,11 +338,12 @@ static const ui_item_t plot_items[] = {
     {"Mask", UI_ITEM_ACTION, UI_PLOT_BASE + ANALYSIS_MASK, 0},
     {"Pulse test", UI_ITEM_ACTION, UI_PLOT_BASE + ANALYSIS_PULSE, 0},
     {"Bode", UI_ITEM_ACTION, UI_PLOT_BASE + ANALYSIS_BODE, 0},
-#ifdef FREEHDS_FULL_UI
+#ifdef FREEHDS_HAS_RECORD
     {"Record", UI_ITEM_ACTION, UI_PLOT_BASE + ANALYSIS_RECORD, 0},
 #endif
 };
 static PAGE(plot_page, "Signal analysis", plot_items);
+#endif
 
 // Cursors, Measurements and Decode on F1-F3 (F4 closes)
 static const ui_item_t analyze_items[] = {
@@ -349,8 +355,10 @@ static const ui_item_t analyze_items[] = {
     {"Trigger 50%", UI_ITEM_ACTION, UI_AN_LEVEL50, 0},
     {"Force trigger", UI_ITEM_ACTION, UI_TRIG_FORCE, 0},
     {"Readouts", UI_ITEM_TOGGLE, UI_DISP_READOUTS, 0},
+#ifndef FREEHDS_NO_ANALYSIS
     {"Signal analysis", UI_ITEM_MENU, 0, &plot_page},
     {"MATH", UI_ITEM_MENU, 0, &math_page},
+#endif
 };
 static const uint8_t analyze_jump[3] = {0, 1, 2};
 const ui_page_t ui_analyze_menu = {"Analyze", analyze_items, COUNT(analyze_items), analyze_jump};
@@ -396,7 +404,12 @@ const char *const ui_scheme_names[] = {"Standard", "High contrast",
 #endif
     0};
 
+#ifndef FREEHDS_NO_CHINESE
 static const char *const languages[] = {"English", "简体中文", 0};
+#define LANGUAGE_ROW {"Language", UI_ITEM_CHOICE, UI_SYS_LANGUAGE, languages},
+#else
+#define LANGUAGE_ROW
+#endif
 static const char *const cal_ranges[] = {"10mV", "20mV", "50mV", "100mV", "200mV", "500mV", "1V", "2V", "5V", "10V", 0};
 static const ui_num_t cal_zero = {-ILV_ZERO_MAX, ILV_ZERO_MAX, 0, 5, "DAC", false};
 static const ui_num_t cal_d5a = {-ILV_D5A_MAX, ILV_D5A_MAX, 0, 2, "step", false};
@@ -419,7 +432,7 @@ PAGE(ui_calibration_menu, "Calibration editor", calibration_items);
 #define SYSTEM_ROWS                                                  \
     {"Brightness", UI_ITEM_NUMBER, UI_SYS_BRIGHTNESS, &brightness},  \
     {"Colors", UI_ITEM_CHOICE, UI_SYS_SCHEME, ui_scheme_names},     \
-    {"Language", UI_ITEM_CHOICE, UI_SYS_LANGUAGE, languages},        \
+    LANGUAGE_ROW                                                     \
     {"Dim after", UI_ITEM_CHOICE, UI_SYS_DIM, dim},                  \
     {"Auto off", UI_ITEM_CHOICE, UI_SYS_AUTOOFF, autooff},           \
     {"Wake on", UI_ITEM_CHOICE, UI_SYS_WAKE, wakes},                 \
@@ -512,6 +525,9 @@ static const ui_item_t meter_items[] = {
     {"Log interval", UI_ITEM_CHOICE, UI_METER_LOGINT, ui_log_intervals},
     {"Trend span", UI_ITEM_CHOICE, UI_METER_SPAN, meter_spans},
     {"Trend graph", UI_ITEM_TOGGLE, UI_METER_TREND, 0},
+#if !defined(FREEHDS_NO_PLEX) && !defined(FREEHDS_NO_SEGMENTS)
+    {"7-segment", UI_ITEM_TOGGLE, UI_METER_SEGMENTS, 0},
+#endif
     {"Auto hold", UI_ITEM_TOGGLE, UI_METER_AUTOHOLD, 0},
     {"Diode beep", UI_ITEM_TOGGLE, UI_METER_DIODE, 0},
     {"dB", UI_ITEM_CHOICE, UI_METER_DBM, ui_dbm_refs},

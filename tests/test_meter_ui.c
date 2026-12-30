@@ -9,6 +9,7 @@
 #include "../src/meter_ui.c"
 #include "beep.h"
 #include "fpga.h"
+#include "lcd_runs.h"
 
 static int fails, checks;
 #define CHECK(c)                                                \
@@ -123,7 +124,7 @@ static void feed_as(enum meter_func f, const char *unit, double scale, int count
     newest.decimals = (uint8_t)decimals;
     newest.ol = ol;
     newest.value = ol ? 0 : count * scale / pow(10, decimals);
-    newest.range_label = f == METER_DCMV ? "200mV" : "20V";
+    newest.range_label = f == METER_DCMV ? "200mV" : f == METER_OHM ? "2kOHM" : "20V";
     if (ol) strcpy(newest.text, "OL");
     else meterfmt_fixed(newest.text, sizeof newest.text, newest.value / scale, decimals);
     seq++;
@@ -727,6 +728,99 @@ static void view_keys(void) {
     meter_ui_show_trend(false);
 }
 
+static void probe_shortcuts(void) {
+    int end, before = current_selects;
+    meter_ui_show_trend(false);
+    meter_ui_set_setting(UI_SENSOR_TEMP, 0);
+    meter_ui_set_setting(UI_SENSOR_KIND, SENSOR_OFF);
+    meter_ui_set_clamp_factor(METERCLAMP_DEFAULT);
+    volts(100);
+    ui_language = UI_ZH_CN;
+    meter_ui_key(KEY_CH12, now);
+    pass(100);
+    CHECK(target == METER_DCV && view.key_sel == -1);
+    for (int i = 0; i < 4; i++)
+        CHECK(gfx_text_width(view.key_value[i], ui_card_value_font(view.key_value[i])) <= UI_KEY_W - 6);
+    meter_ui_key(KEY_F1, now);
+    CHECK(target == METER_DCV && clamp_on);
+    volts(100);
+    CHECK(view.key_sel == 0 && !strcmp(view.func, "CLAMP DC"));
+    meter_ui_key(KEY_F1, now);
+    CHECK(target == METER_ACV);
+    meter_ui_key(KEY_F2, now);
+    CHECK(target == METER_DCMV);
+    mv(12345);
+    CHECK(view.key_sel == 1 && !strcmp(view.reading, "12.345") && !strcmp(view.unit, "A"));
+    CHECK(lcd_runs(frame, &end) <= LCD_RUNS_MAX);
+    shot("probe-clamp");
+    CHECK(!view.segments);
+    uint8_t smooth[GFX_FRAME_BYTES];
+    memcpy(smooth, frame, sizeof smooth);
+    meter_ui_set_setting(UI_METER_SEGMENTS, 1);
+    pass(100);
+    CHECK(view.segments && !strcmp(view.reading, "12.345") && memcmp(smooth, frame, sizeof smooth));
+    CHECK(lcd_runs(frame, &end) <= LCD_RUNS_MAX);
+    shot("probe-segments");
+    meter_ui_set_setting(UI_METER_SEGMENTS, 0);
+    pass(100);
+    CHECK(!view.segments && !memcmp(smooth, frame, sizeof smooth));
+    meter_ui_key(KEY_F2, now);
+    CHECK(target == METER_ACMV);
+    meter_ui_key(KEY_F3, now);
+    CHECK(target == METER_OHM && !clamp_on && sensor.kind == SENSOR_PT100);
+    feed_as(METER_OHM, "OHM", 1, 1000, 1, false);
+    CHECK(view.key_sel == 2 && !strcmp(view.reading, "0.0"));
+    meter_ui_key(KEY_F3, now);
+    CHECK(sensor.kind == SENSOR_PT1000);
+    feed_as(METER_OHM, "OHM", 1, 10973, 1, false);
+    CHECK(!strcmp(view.reading, "25.0") && !strcmp(view.unit, UI_DEGREE "C"));
+    CHECK(!strcmp(view.min, "25.0") && !strcmp(view.aux, "1097.3 " UI_OHM));
+    CHECK(lcd_runs(frame, &end) <= LCD_RUNS_MAX);
+    shot("probe-rtd");
+    meter_ui_key(KEY_PLAY, now);
+    feed_as(METER_OHM, "OHM", 1, 10000, 1, false);
+    CHECK(view.hold && !strcmp(view.reading, "25.0") && !view.live[0]);
+    meter_ui_key(KEY_PLAY, now);
+    feed_as(METER_OHM, "OHM", 1, 5, 1, false);
+    CHECK(view.ol && !strcmp(view.reading, "OL"));
+    meter_ui_key(KEY_F4, now);
+    CHECK(target == METER_DCMV && sensor.kind == SENSOR_K);
+    mv(0);
+    CHECK(view.key_sel == 3 && !strcmp(view.reading, "25.0"));
+    meter_ui_key(KEY_HOR, now);
+    mv(0);
+    CHECK(!strcmp(view.trend.unit, UI_DEGREE "C") && !strcmp(view.avg, "25.0"));
+    CHECK(lcd_runs(frame, &end) <= LCD_RUNS_MAX);
+    for (int i = 0; i < 96; i++) mv(i * 2);
+    CHECK(lcd_runs(frame, &end) <= LCD_RUNS_MAX);
+    shot("probe-tc");
+    meter_ui_set_setting(UI_METER_SEGMENTS, 1);
+    pass(100);
+    CHECK(view.segments && !strcmp(view.unit, UI_DEGREE "C") && lcd_runs(frame, &end) <= LCD_RUNS_MAX);
+    shot("probe-segment-trend");
+    feed_as(METER_DCMV, "mV", 1e-3, 0, 2, true);
+    CHECK(view.ol && !strcmp(view.reading, "OL") && lcd_runs(frame, &end) <= LCD_RUNS_MAX);
+    shot("probe-segment-ol");
+    meter_ui_set_setting(UI_METER_SEGMENTS, 0);
+    ui_language = UI_EN;
+    for (int k = SENSOR_J; k <= SENSOR_N; k++) {
+        meter_ui_key(KEY_F4, now);
+        CHECK((int)sensor.kind == k);
+    }
+    meter_ui_key(KEY_F4, now);
+    CHECK(sensor.kind == SENSOR_K);
+    meter_ui_key(KEY_F2, now);
+    meter_ui_key(KEY_CH12, now);
+    mv(12345);
+    CHECK(!clamp_on && !strcmp(view.reading, "123.45") && !strcmp(view.key_title[2], "A"));
+    meter_ui_key(KEY_HOR, now);
+    meter_ui_set_setting(UI_METER_SEGMENTS, 1);
+    volts(-18888);
+    CHECK(view.big && !strcmp(view.reading, "-18.888") && lcd_runs(frame, &end) <= LCD_RUNS_MAX);
+    shot("probe-segment-negative");
+    CHECK(current_selects == before);
+}
+
 int main(int argc, char **argv) {
     folder = argc > 1 ? argv[1] : NULL;
     gfx_init(frame);
@@ -784,6 +878,7 @@ int main(int argc, char **argv) {
     stat_texts();
     redraws();
     view_keys();
+    probe_shortcuts();
     printf("meter_ui: %d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
 }

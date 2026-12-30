@@ -57,7 +57,12 @@ static bool trend_rel;
 static int32_t trend_clamp;  // the clamp factor its values are by, 0 none
 static uint8_t span = METER_SPAN_DEFAULT;  // the trend's time span (meterfmt.h), kept over power-off
 
-static bool clamp_on;
+static bool clamp_on, segments;
+#ifdef FREEHDS_NO_PROBE_KEYS
+static const bool probe_keys = false;
+#else
+static bool probe_keys;
+#endif
 static int32_t clamp_factor = METERCLAMP_DEFAULT;
 static struct sensor_config sensor = SENSOR_DEFAULT;
 static struct {
@@ -433,7 +438,10 @@ static void fill(ui_meter_view_t *v, uint32_t now) {
         copy(v->func, sizeof v->func, t == METER_ACV || t == METER_ACMV ? "CLAMP AC" : "CLAMP DC");
         meterclamp_text(v->clamp, sizeof v->clamp, clamp_factor);
     }
+    bool temperature = probe_keys && sensor.kind != SENSOR_LINEAR && sensor_active(&s) && s.func == t;
+    if (temperature) copy(v->func, sizeof v->func, ui_sensors[sensor.kind]);
     v->big = big;
+    v->segments = segments;
     v->current = meter_is_current(t) || (have && meterfmt_is_current(r.d.func));  // either says current: band
     v->jack = meterfmt_jack(meter_is_current(t) ? t : have ? r.d.func : METER_FUNC_COUNT);
     bool frozen = s.have && (s.hold || s.held);
@@ -490,7 +498,15 @@ static void fill(ui_meter_view_t *v, uint32_t now) {
             }
             ui_meter_text(v->dbm, sizeof v->dbm, b);
         }
-        sensor_text(&s, v->aux, sizeof v->aux);
+        if (temperature) {
+            ui_scope_join(v->aux, sizeof v->aux, s.text, " ", v->unit);
+            float value;
+            v->ol = !sensor_value(&s, &value);
+            if (v->ol) copy(v->reading, sizeof v->reading, "OL");
+            else meterfmt_fixed(v->reading, sizeof v->reading, value, 1);
+            copy(v->unit, sizeof v->unit, sensor_unit());
+            v->bar = -1;
+        } else sensor_text(&s, v->aux, sizeof v->aux);
         if ((s.func == METER_DCA || s.func == METER_DCMA) && !meter_ui_loop() && !s.autohold && !s.rel) {
             double mah = s.charge_coulombs / 3.6;
             bool ah = mah >= 1000 || mah <= -1000;
@@ -515,31 +531,32 @@ static void fill(ui_meter_view_t *v, uint32_t now) {
         v->note = "MISMATCH";
     }
 #endif
-    if (!debug && big && have && held) live_fill(v, &s);
+    if (!temperature && !debug && big && have && held) live_fill(v, &s);
     if (!ui_meter_shows_live(v)) memset(v->live, 0, sizeof v->live);  // not drawn: all of it out of the view's hash
     stat(v->min, sizeof v->min, s.min, &s, base);
     stat(v->max, sizeof v->max, s.max, &s, base);
     stat(v->avg, sizeof v->avg, meterfmt_session_avg(&s), &s, base);
-    bool scaled_stats = !big && sensor_active(&s) && s.func == t;
+    bool scaled_stats = temperature || (!big && sensor_active(&s) && s.func == t);
     v->n = shown_count(scaled_stats ? converted.count : s.n, now);
+    if (scaled_stats) {
+        char *fields[] = {v->min, v->avg, v->max};
+        double values[] = {(double)converted.low, converted.count ? converted.sum / converted.count : 0, (double)converted.high};
+        for (int i = 0; i < 3; i++) {
+            if (!converted.count) copy(fields[i], sizeof v->min, "----");
+            else if (temperature) meterfmt_fixed(fields[i], sizeof v->min, values[i], 1);
+            else {
+                ui_fmt_si_short(fields[i], (float)values[i], sensor_unit());
+                if (gfx_text_width(fields[i], &font_small) > 53) ui_fmt_si3(fields[i], (float)values[i], "");
+            }
+        }
+    }
     v->bad = st.bad;
     v->debug = debug;
     if (debug) v->frames = st.frames;  // only then: it would redraw the screen on every frame
     if (!big) {  // else not drawn: a trend change mustn't cause a redraw
         v->trend = (ui_trend_t){NULL, NULL, METER_TREND_N, 0, 0, METER_TREND_N,
                                 trend_min_span(&s), base_units[base], meterfmt_span_name(span), UI_CH2};
-        if (scaled_stats) {
-            v->trend.unit = sensor_unit();
-            char *fields[] = {v->min, v->avg, v->max};
-            double values[] = {(double)converted.low, converted.count ? converted.sum / converted.count : 0, (double)converted.high};
-            for (int i = 0; i < 3; i++) {
-                if (!converted.count) copy(fields[i], sizeof v->min, "----");
-                else {
-                    ui_fmt_si_short(fields[i], (float)values[i], sensor_unit());
-                    if (gfx_text_width(fields[i], &font_small) > 53) ui_fmt_si3(fields[i], (float)values[i], "");
-                }
-            }
-        }
+        if (scaled_stats) v->trend.unit = sensor_unit();
         if (trend) {
             v->trend.lo = trend->lo, v->trend.hi = trend->hi;
             v->trend.first = trend->first, v->trend.n = trend->n;
@@ -547,6 +564,17 @@ static void fill(ui_meter_view_t *v, uint32_t now) {
         }
     }
 
+    if (probe_keys) {
+        v->key_title[0] = v->key_title[1] = "Clamp";
+        v->key_value[0] = "V DC/AC";
+        v->key_value[1] = "mV DC/AC";
+        v->key_title[2] = "RTD";
+        v->key_value[2] = "100/1000";
+        v->key_title[3] = "TC";
+        v->key_value[3] = "K/J/T/E/N";
+        v->key_sel = meter_ui_clamp_in(t) ? (t >= METER_DCMV) : temperature ? (t == METER_OHM ? 2 : 3) : -1;
+        return;
+    }
     // OpenOSC's groups (meterfmt_f_key): the unit over the group; the top bar names the function (owner, 2026-12-05)
     bool cur = meter_is_current(t), fq = meter_freq_enabled();
     v->key_title[0] = "V", v->key_title[1] = "Res/Cap", v->key_title[2] = "A", v->key_title[3] = cur ? "mA" : "mV";
@@ -763,6 +791,7 @@ static int32_t op_get(uint16_t id) {
     case UI_DMM_HOLD: return s.hold || s.held;
     case UI_DMM_REL: return s.rel;
     case UI_METER_SPAN: return span;
+    case UI_METER_SEGMENTS: return segments;
     case UI_METER_TREND: return !big;
     case UI_METER_AUTOHOLD: return s.autohold;
     case UI_METER_DEBUG: return debug;
@@ -832,6 +861,7 @@ static void op_set(uint16_t id, int32_t v) {
         trend_reset();
         break;
     case UI_METER_SPAN: meter_ui_set_trend_span((uint8_t)v); break;
+    case UI_METER_SEGMENTS: segments = v != 0; break;
     case UI_METER_TREND: big = v == 0; break;
     case UI_METER_AUTOHOLD:
         if (v) meter_hold(false);  // as the Trig hold: auto hold replaces a manual hold
@@ -904,12 +934,48 @@ void meter_ui_set_setting(uint16_t id, int32_t v) {
 
 static const ui_menu_ops_t menu_ops = {op_get, op_set, op_action, NULL, NULL, NULL};
 
+#ifndef FREEHDS_NO_PROBE_KEYS
+// Probe keys only select voltage or resistance inputs. Repeated taps cycle the chosen family.
+static void probe_key(int key, enum meter_func t) {
+    bool clamp = key == KEY_F1 || key == KEY_F2;
+    enum meter_func f;
+    enum meter_sensor kind = sensor.kind;
+    if (clamp) {
+        f = key == KEY_F1 ? METER_DCV : METER_DCMV;
+        if (clamp_on && t == f) f = key == KEY_F1 ? METER_ACV : METER_ACMV;
+    } else {
+        f = key == KEY_F3 ? METER_OHM : METER_DCMV;
+        enum meter_sensor first = key == KEY_F3 ? SENSOR_PT100 : SENSOR_K;
+        enum meter_sensor last = key == KEY_F3 ? SENSOR_PT1000 : SENSOR_N;
+        if (kind < first || kind > last) kind = first;
+        else if (!clamp_on && t == f) kind = kind == last ? first : kind + 1;
+    }
+    if (!meter_select(f, false)) return;
+    loop_on = false;
+    clamp_on = clamp;
+    if (!clamp) op_set(UI_SENSOR_KIND, kind);
+}
+#endif
+
 static void on_key(int key, uint32_t now) {
     enum meter_func t = meter_target();
     struct meter_session s;
     meter_session(&s);
     switch (key) {
-        case KEY_F1: case KEY_F2: case KEY_F3: case KEY_F4: {  // F3 (A) and F4 from current: the current keys
+#ifndef FREEHDS_NO_PROBE_KEYS
+        case KEY_CH12:
+            probe_keys = !probe_keys;
+            if (!probe_keys) clamp_on = false;
+            break;
+#endif
+        case KEY_F1: case KEY_F2: case KEY_F3: case KEY_F4: {
+#ifndef FREEHDS_NO_PROBE_KEYS
+            if (probe_keys) {
+                probe_key(key, t);
+                break;
+            }
+#endif
+            // F3 (A) and F4 from current: the current keys
             enum meter_func f = meterfmt_f_key(key - KEY_F1, t, meter_freq_enabled());
             bool loop = key == KEY_F4 && t == METER_ACMA;  // F4 in mA: DC, AC, the loop (mA DC), then DC
             if (!(key == KEY_F4 && loop_on)) meter_select(f, meter_is_current(f));  // loop to mA DC: no switch

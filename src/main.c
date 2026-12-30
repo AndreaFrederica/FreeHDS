@@ -234,6 +234,7 @@ static int s_loader(const scpi_req_t *req) {
     return SCPI_OK;
 }
 
+#ifndef FREEHDS_NO_ANALYSIS
 static int q_bode_state(const scpi_req_t *req, scpi_out_t *out) {
     if (*req->params) return SCPI_ERR_PARAM_NOT_ALLOWED;
     unsigned points, total;
@@ -261,6 +262,7 @@ static int q_analysis(const scpi_req_t *req, scpi_out_t *out) {
     scpi_out_block(out, deep_buffer(), bytes);
     return SCPI_OK;
 }
+#endif
 
 // A volatile UI palette. Keep the FPGA trace and grid entries fixed.
 static const uint8_t theme_slots[] = {0, 1, 4, 5, 6, 8, 9, 10, 11, 12};
@@ -292,9 +294,11 @@ SLOW static int q_theme(const scpi_req_t *req, scpi_out_t *out) {
 static const scpi_cmd_t app_cmds[] = {
     {":DISPlay:THEMe", s_theme, q_theme, NULL},
     {":SYSTem:LOADer", s_loader, NULL, NULL},
+#ifndef FREEHDS_NO_ANALYSIS
     {":BODE:STATe", NULL, q_bode_state, NULL},
     {":BODE:DATA", NULL, q_bode_data, NULL},
     {":ANALysis:DATA", NULL, q_analysis, NULL},
+#endif
 };
 
 static struct model model;  // kept: *IDN? and INFO.TXT point at its name

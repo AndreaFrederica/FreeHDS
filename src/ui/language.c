@@ -2,7 +2,6 @@
 #include "fontstore.h"
 #endif
 #include "language.h"
-#include "translation_pool.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <string.h>
@@ -13,6 +12,9 @@ enum readout_language ui_readout_language;
 void ui_set_readout_language(int value) {
     ui_readout_language = value == READOUT_EN || value == READOUT_ZH_CN ? value : READOUT_SYSTEM;
 }
+
+#ifndef FREEHDS_NO_CHINESE
+#include "translation_pool.h"
 
 static const char *const labels[] = {
 #define LABEL(en, zh) en,
@@ -101,3 +103,4 @@ const uint8_t *ui_hanzi(uint16_t code, uint8_t rows[22]) {
     }
     return NULL;
 }
+#endif

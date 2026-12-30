@@ -34,6 +34,7 @@
 #include "settings_level.h"
 #include "settings_record.h"
 #include "ui/language.h"
+#include "ui/menu_scope.h"
 #include "spi_hw.h"
 #include "sysmenu.h"
 #include "textwin.h"
@@ -151,6 +152,9 @@ unsigned meter_ui_dbm_ref(void) { return 0; }
 unsigned meter_ui_hv_colour(void) { return 0; }
 bool meter_ui_hv_on(void) { return true; }
 unsigned meter_ui_hv_volts(bool ac) { return ac ? METER_HV_AC : METER_HV_DC; }
+static bool segments;
+int32_t meter_ui_setting(uint16_t id) { return id == UI_METER_SEGMENTS && segments; }
+void meter_ui_set_setting(uint16_t id, int32_t v) { if (id == UI_METER_SEGMENTS) segments = v != 0; }
 static struct meterloop loop_cfg = METERLOOP_DEFAULT;
 const struct meterloop *meter_ui_loop_settings(void) { return &loop_cfg; }
 void meter_ui_set_loop_settings(const struct meterloop *c) { loop_cfg = *c; }
@@ -312,10 +316,13 @@ static void trims_kept_apart(const struct settings *was) {
 static void later_blocks(struct settings s) {
     static const struct settings zero = {.thin = 1};  // but Thin trace, on since 0.26.0
     const size_t at = offsetof(struct settings, loop_low), n = sizeof s - at;
+    segments = true;
     loop_cfg = (struct meterloop){-400, 1250, 3, METERLOOP_F_NAMUR};
     shape_now = GEN_TRI, decode_set_ascii(true);  // stored as the ramp for older builds, with the switch
     settle();
     struct settings got = stored_rec();
+    CHECK(got.meter_segments == 1);
+    segments = false;
     CHECK(got.loop_low == -400 && got.loop_high == 250 && got.loop_unit == 3 && got.loop_flags == METERLOOP_F_NAMUR);
     CHECK(strcmp(text_value("meter_loop_high_tenths="), "1250") == 0);
     CHECK(got.gen_shape == GEN_RAMP && got.gen_tri == 1 && got.dec_ascii == 1);
@@ -323,16 +330,20 @@ static void later_blocks(struct settings s) {
     shape_now = GEN_SINE, decode_set_ascii(false);
     loop_cfg = (struct meterloop)METERLOOP_DEFAULT;  // a power-on: the module's boot state, then the record
     settings_init(MODE_SCOPE);
+    CHECK(segments);
     CHECK(loop_cfg.low == -400 && loop_cfg.high == 1250 && loop_cfg.unit == 3 && loop_cfg.flags == METERLOOP_F_NAMUR);
     CHECK(shape_now == GEN_TRI && decode_ascii());
     settings_defaults();
     got = stored_rec();
+    CHECK(!segments);
     CHECK(loop_cfg.low == 0 && loop_cfg.high == 1000 && memcmp((char *)&got + at, (const char *)&zero + at, n) == 0);
     CHECK(shape_now == GEN_SINE && !decode_ascii());
     s.gen_shape = GEN_RAMP, s.gen_tri = 1, s.dec_ascii = 1;  // past the 232 bytes written: the ramp, hex
     CHECK(slog_write(&ring_fl, SETTINGS_VERSION, &s, 232));
+    segments = true;
     loop_cfg = (struct meterloop)METERLOOP_DEFAULT;
     settings_init(MODE_SCOPE);
+    CHECK(!segments);
     CHECK(loop_cfg.low == 0 && loop_cfg.high == 1000 && shape_now == GEN_RAMP && !decode_ascii());
     scope_set_range_ch(1, 4);  // a change stores this build's length
     settle();
