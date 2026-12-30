@@ -1,4 +1,5 @@
 #include "menu.h"
+#include "hot.h"
 #include "menu_scope.h"
 #ifdef FREEHDS_FULL_UI
 #include <string.h>
@@ -105,7 +106,7 @@ static int leave(ui_menu_t *m) {
     return m->depth ? UI_MENU_REDRAW : UI_MENU_CLOSED;
 }
 
-SLOW static int enter(ui_menu_t *m, const ui_item_t *it) {
+CODE_PATH(COLD) static int enter(ui_menu_t *m, const ui_item_t *it) {
     switch (it->kind) {
     case UI_ITEM_MENU:
         if (m->depth < UI_MENU_DEPTH) {
@@ -205,7 +206,7 @@ SLOW static bool pad_number(const ui_numedit_t *edit, const char *p, int32_t *va
     return true;
 }
 
-SLOW static int pad_key(ui_menu_t *m, const ui_item_t *it, int key) {
+CODE_PATH(COLD) static int pad_key(ui_menu_t *m, const ui_item_t *it, int key) {
     struct ui_pad *pad = &m->pad;
     int count = pad->unit ? (int)sizeof pad_units - 1 : (int)sizeof pad_digits - 1;
     int columns = pad->unit ? 12 : 3;

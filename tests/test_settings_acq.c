@@ -73,8 +73,16 @@ uint16_t fpga_read(uint8_t r) { return r == 0x0F ? gw_read(r) & features : gw_re
 #else
 // The board and stock's gateware as test_scope_hw's fake answers: ready flags set, no IDs
 uint32_t board_millis(void) { return now++; }  // a millisecond a call: stock's waits end
-void fpga_write(uint8_t r, uint16_t v) { (void)r, (void)v; }
-uint16_t fpga_read(uint8_t r) { return r == 0x3B || r == 0x4E ? 1 : 0; }
+// TRACE_PERSIST and TRACE_INTERP belong to the FreeHDS register map.
+static unsigned display_accesses;
+void fpga_write(uint8_t r, uint16_t v) {
+    (void)v;
+    if (r == 0xDC || r == 0xDD) display_accesses++;
+}
+uint16_t fpga_read(uint8_t r) {
+    if (r == 0xDC || r == 0xDD) display_accesses++;
+    return r == 0x3B || r == 0x4E ? 1 : 0;
+}
 #endif
 uint32_t rcu_ck_sys(void) { return 120000000U; }
 
@@ -1058,6 +1066,7 @@ int main(void) {
     trig_place(s);
     positions(false);
     fine_vdiv(s, false);
+    CHECK(display_accesses == 0);
     printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

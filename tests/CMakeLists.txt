@@ -451,11 +451,11 @@ add_test(NAME settings_log COMMAND test_settings_log)
 add_executable(test_dataflash test_dataflash.c ../src/dataflash.c ../src/dataflash_policy.c ../src/settings_log.c ../src/crc32.c)
 add_executable(test_dataflash_store test_dataflash_store.c ../src/dataflash.c ../src/dataflash_policy.c ../src/settings_log.c
   ../src/crc32.c)
-add_executable(test_dflash_etest test_dflash_etest.c ../src/dflash_etest.c ../src/dataflash.c ../src/dataflash_policy.c
+add_executable(test_dflash_etest test_dflash_etest.c ../src/textwin.c ../src/dflash_etest.c ../src/dataflash.c ../src/dataflash_policy.c
   ../src/settings_log.c ../src/crc32.c)
-add_executable(test_dflash_report test_dflash_report.c ../src/dflash_report.c ../src/dataflash.c ../src/dataflash_policy.c
+add_executable(test_dflash_report test_dflash_report.c ../src/textwin.c ../src/dflash_report.c ../src/dataflash.c ../src/dataflash_policy.c
   ../src/settings_log.c ../src/crc32.c)
-add_executable(test_shots test_shots.c ../src/clock.c ../src/shots.c ../src/shots_scpi.c ../src/scrpng.c ../src/png_enc.c ../src/scpi.c ../src/dataflash.c ../src/dataflash_policy.c
+add_executable(test_shots test_shots.c ../src/textwin.c ../src/clock.c ../src/shots.c ../src/shots_scpi.c ../src/scrpng.c ../src/png_enc.c ../src/scpi.c ../src/dataflash.c ../src/dataflash_policy.c
   ../src/settings_log.c ../src/crc32.c)
 add_executable(test_refs test_refs.c ../src/refs.c ../src/dataflash.c ../src/dataflash_policy.c ../src/settings_log.c ../src/crc32.c)
 add_executable(test_mlog test_mlog.c ../src/mlog.c ../src/dataflash.c ../src/dataflash_policy.c ../src/settings_log.c ../src/crc32.c ../src/clock.c)
@@ -495,6 +495,7 @@ endforeach()
 add_test(NAME logcsv COMMAND test_logcsv)
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
+include(../cmake/translations.cmake)
 
 # The PNG encoder (src/png_enc.c): test_png_enc writes images, test_png_enc.py reads them back with zlib (CRCs, Adler-32, pixels)
 add_executable(test_png_enc test_png_enc.c ../src/png_enc.c ../src/crc32.c)

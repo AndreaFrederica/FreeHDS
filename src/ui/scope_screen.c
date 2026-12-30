@@ -420,7 +420,8 @@ static void scopy(char *o, size_t n, const char *s) {
     o[i] = 0;
 }
 
-static void sjoin(char *o, size_t n, const char *a, const char *b, const char *c) {  // O may not be A, B or C
+void ui_scope_join(char *o, size_t n, const char *a, const char *b, const char *c) {
+    if (!n) return;
     size_t i = 0;
     for (const char *const *p = (const char *const[]){a, b, c, 0}; *p; p++) {
         for (const char *s = *p; *s && i + 1 < n; s++) o[i++] = *s;
@@ -444,8 +445,8 @@ void ui_scope_time_value(char *out, size_t n, const char *time) {
 
 void ui_scope_input_value(char *out, size_t n, int ch, const char *coupling, const char *probe) {
     char c[4] = {'C', 'H', (char)('0' + ch), 0}, t[24];
-    sjoin(t, sizeof t, coupling, " ", probe);
-    sjoin(out, n, c, " ", t);
+    ui_scope_join(t, sizeof t, coupling, " ", probe);
+    ui_scope_join(out, n, c, " ", t);
     if (!fits_card(out)) scopy(out, n, t);  // the card's colour names the channel
 }
 
@@ -481,7 +482,7 @@ void ui_scope_scale_value(char *out, size_t n, const char *vdiv, const char *tim
     for (int step = 0; step < 4; step++) {  // shortened only when too wide: the V/div first, then the timebase
         if (step == 1) two_digits(v);
         if (step == 2) two_digits(t);
-        sjoin(out, n, v + (step == 3 && v[0] == '0'), " ", t);  // ".89V 890ns"
+        ui_scope_join(out, n, v + (step == 3 && v[0] == '0'), " ", t);  // ".89V 890ns"
         if (gfx_text_width(out, &font_small) <= UI_KEY_W - 6) return;
     }
 }

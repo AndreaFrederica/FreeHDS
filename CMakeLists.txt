@@ -120,6 +120,7 @@ if(UART_BAUD)
   add_compile_definitions(UART_LINK_BAUD=${UART_BAUD}U)
 endif()
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
+include(cmake/translations.cmake)
 
 # Keep offline builds independent of the full BDF while checking every label.
 add_custom_command(OUTPUT hanzi.checked

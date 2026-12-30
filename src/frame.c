@@ -1,4 +1,5 @@
 #include "frame.h"
+#include "hot.h"
 
 #include "lcd.h"
 #include "ui/gfx.h"
@@ -21,7 +22,7 @@ void frame_init(const struct frame_hw *h) {
 
 bool frame_ready(void) { return ready; }
 
-void frame_send(frame_paint_t paint) {
+CODE_PATH(HOT) void frame_send(frame_paint_t paint) {
     last = paint;
     uint32_t t0 = hw && hw->cycles ? hw->cycles() : 0;
     lcd_frame_begin();

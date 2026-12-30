@@ -12,6 +12,8 @@ struct tw {
 };
 
 void tw_init(struct tw *w, uint8_t *dst, uint32_t base, uint32_t n);
+// For a window starting at zero with one extra byte reserved for a terminator.
+uint32_t tw_finish_string(struct tw *w);
 void tw_chr(struct tw *w, char c);
 void tw_str(struct tw *w, const char *s);
 void tw_u(struct tw *w, uint32_t v);                 // decimal

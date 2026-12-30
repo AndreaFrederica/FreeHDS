@@ -856,7 +856,7 @@ static void lease_drop(void) {
 }
 
 // Whether channel ch of the leased record can still be read: not after a restart, another Stop or segment, CH2 off
-SLOW static bool lease_same(int ch) {
+CODE_PATH(HOT) static bool lease_same(int ch) {
     struct scope_info si;
     struct scope_channel c;
     scope_info(&si);
@@ -1048,7 +1048,7 @@ static struct stream {
 
 // chs[i]'s next points into b (room bytes, at most a record buffer's values); active ends with the last. A read that fails,
 // or a record gone meanwhile, sends mid-scale for them, so the block keeps the length its header gave: *ok false.
-static size_t piece(uint8_t *b, size_t room, bool *ok) {
+CODE_PATH(HOT) static size_t piece(uint8_t *b, size_t room, bool *ok) {
     *ok = true;
     if (S.k >= S.s.sent) {
         S.i++;
@@ -1073,7 +1073,7 @@ static size_t buf_room(size_t rest_n) {
     return (modes_current() == MODE_SCOPE ? DEEP_BUF_LEN : DEEP_REPLY_CAP) - rest_n;
 }
 
-static size_t stream_more(const uint8_t *rest, size_t rest_n, const uint8_t **next) {
+CODE_PATH(HOT) static size_t stream_more(const uint8_t *rest, size_t rest_n, const uint8_t **next) {
     uint8_t *b = (uint8_t *)deep_buffer();
     if (!next || !S.active) {  // dropped, or already done
         S.active = false;
@@ -1123,7 +1123,7 @@ static int stream_reply(scpi_out_t *out, size_t n) {
 }
 
 // The lease first, as PRE?'s: the record it takes (after a setting, a newer one) is the one described and sent
-static int q_data(const scpi_req_t *req, scpi_out_t *out) {
+CODE_PATH(HOT) static int q_data(const scpi_req_t *req, scpi_out_t *out) {
     (void)req;
     struct rec r;
     if (!ready()) return reply_nan(out, ERR_NO_DATA);
@@ -1159,7 +1159,7 @@ static struct {
 
 _Static_assert(DEEP_BUF_LEN - DEEP_LEN >= UART_REFILL_AT, "USART0's unsent rest and a whole record fit the record buffer");
 
-static size_t frame_more(const uint8_t *rest, size_t rest_n, const uint8_t **next) {
+CODE_PATH(HOT) static size_t frame_more(const uint8_t *rest, size_t rest_n, const uint8_t **next) {
     uint8_t *b = (uint8_t *)deep_buffer();
     if (!next || !F.active) {  // dropped, or already done
         F.active = false;

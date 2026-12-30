@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <string.h>
+#include "hot.h"
 
 enum { SUB_DC = 0, SUB_AC = 1, SUB_OHM = 0, SUB_CONT = 1, SUB_DIODE = 2 };
 
@@ -143,7 +144,7 @@ static double pow10i(int n) {
     return p;
 }
 
-void meterfmt_fixed(char *out, int cap, double v, int decimals) {
+CODE_PATH(HOT) void meterfmt_fixed(char *out, int cap, double v, int decimals) {
     char d[24];
     int n = 0, k = 0;
     bool neg = v < 0;
@@ -163,7 +164,7 @@ void meterfmt_fixed(char *out, int cap, double v, int decimals) {
 
 static const char *const base_names[] = {"V", "A", "OHM", "F", "Hz"};
 
-void meterfmt_eng(char *out, int cap, double v, enum meter_base base) {
+CODE_PATH(HOT) void meterfmt_eng(char *out, int cap, double v, enum meter_base base) {
     static const char prefixes[] = "pnum kM";  // 1e-12 ... 1e6; ' ' = none
     if (v != v) {  // NaN: no readings
         if (cap > 4) memcpy(out, "----", 5);
@@ -338,7 +339,7 @@ void meterfmt_cap_trim(const char *model, int32_t trim) {
 
 int32_t meterfmt_cap_tenths_pf(void) { return cap_trim; }
 
-void meterfmt_decode(const uint8_t raw[METER_FRAME_LEN], struct meter_decoded *d) {
+CODE_PATH(HOT) void meterfmt_decode(const uint8_t raw[METER_FRAME_LEN], struct meter_decoded *d) {
     d->fn = raw[0] >> 4;
     d->range = raw[0] & 0x0F;
     d->count = (uint16_t)((raw[1] << 8) | raw[2]);

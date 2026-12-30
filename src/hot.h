@@ -15,4 +15,11 @@
 #define FAST
 #endif
 
+// Select placement at the definition. Use on standalone functions, as both policies prevent inlining.
+enum code_policy { HOT, COLD };
+#define CODE_PATH_HOT FAST
+#define CODE_PATH_COLD SLOW
+#define CODE_PATH_(x) CODE_PATH_##x
+#define CODE_PATH(x) CODE_PATH_(x)
+
 #endif

@@ -94,15 +94,6 @@ SLOW void sk_cursors_set(bool on) {
     }
 }
 
-static void cat(char *t, size_t n, const char *a, const char *b, const char *c) {
-    size_t o = 0;
-    const char *p[3] = {a, b, c};
-    for (int i = 0; i < 3; i++) {
-        for (const char *s = p[i]; s && *s && o + 1 < n; s++) t[o++] = *s;
-    }
-    t[o] = 0;
-}
-
 // Steps for a press (REP 0) or the nth auto-repeat: 1, doubling every DOUBLE_EVERY repeats, up to a division
 unsigned sk_step(unsigned rep) {
     unsigned s = 1U << (rep / DOUBLE_EVERY > 5U ? 5U : rep / DOUBLE_EVERY);
@@ -119,10 +110,10 @@ static void say_div(char *t, size_t n, const char *label, int32_t hundredths, co
     char buf[16];
     ui_fmt_fixed(buf, hundredths, 2);
     char head[24];
-    cat(head, sizeof head, label, " ", 0);
+    ui_scope_join(head, sizeof head, label, " ", 0);
     char mid[24];
-    cat(mid, sizeof mid, buf, "div", tail);  // as the menus' 2.00div
-    cat(t, n, head, mid, 0);
+    ui_scope_join(mid, sizeof mid, buf, "div", tail);  // as the menus' 2.00div
+    ui_scope_join(t, n, head, mid, 0);
 }
 
 static int32_t tref_columns(void) {
@@ -140,7 +131,7 @@ static const char *home_text(void) {
 static void hpos_key(int key, unsigned rep, char *t, size_t n) {
     const char *label = "Trig point";  // the same name in F2's and F3's modes
     if (scope_hoff_rolling()) {
-        cat(t, n, "Roll: position fixed", 0, 0);
+        ui_scope_join(t, n, "Roll: position fixed", 0, 0);
         return;
     }
     int step = (int)sk_step(rep);
@@ -148,10 +139,10 @@ static void hpos_key(int key, unsigned rep, char *t, size_t n) {
     int32_t d = to_zero((int)(h - tref_columns()), key == KEY_LEFT ? step : -step);  // stops at its set place
     bool moved = scope_hoff_step(d);
     char tail[12];
-    cat(tail, sizeof tail, moved ? "" : ", limit", 0, 0);
+    ui_scope_join(tail, sizeof tail, moved ? "" : ", limit", 0, 0);
     if (scope_hoff_pending()) {
         char lab[20];
-        cat(lab, sizeof lab, label, " at Run", 0);
+        ui_scope_join(lab, sizeof lab, label, " at Run", 0);
         say_div(t, n, lab, scope_hoff() * 4, tail);
     } else {
         say_div(t, n, label, scope_hoff() * 4, tail);
@@ -168,7 +159,7 @@ static void vpos_key(int key, unsigned rep, char *t, size_t n) {
     if (np == c.pos) {
         say_div(t, n, lab, np * 4, ", limit");
     } else if (!scope_set_pos(sel, np)) {
-        cat(t, n, "Position: Run first", 0, 0);  // stopped, stock's record would not follow
+        ui_scope_join(t, n, "Position: Run first", 0, 0);  // stopped, stock's record would not follow
     } else {
         say_div(t, n, lab, np * 4, "");
     }
@@ -179,7 +170,7 @@ static void level_key(int key, unsigned rep, char *t, size_t n) {
     struct scope_channel src;
     scope_trigger(&tr);
     if (tr.gen) {
-        cat(t, n, "Trigger source Gen: no level", 0, 0);
+        ui_scope_join(t, n, "Trigger source Gen: no level", 0, 0);
         return;
     }
     scope_channel(tr.source, &src);
@@ -224,7 +215,7 @@ static void scale_key(int key, char *t, size_t n) {
     if (key == KEY_UP || key == KEY_DOWN) {
         bool ok = sk_vdiv_step(sel, key == KEY_UP);
         scope_channel(sel, &c);
-        if (!ok) cat(t, n, ch, sk_vdiv_name(&c), ", limit");  // F1 shows the V/div; only the limit is news
+        if (!ok) ui_scope_join(t, n, ch, sk_vdiv_name(&c), ", limit");  // F1 shows the V/div; only the limit is news
         return;
     }
     struct scope_info si;
@@ -232,8 +223,8 @@ static void scale_key(int key, char *t, size_t n) {
     unsigned want = scope_timebase_next(key == KEY_RIGHT);
     bool ok = want != si.timebase && scope_set_timebase(want);
     scope_info(&si);
-    if (!ok) cat(t, n, "Timebase ", sk_timebase_name(si.timebase), ", limit");  // F1 shows it
-    else if (scope_timebase_waits()) cat(t, n, "Timebase ", sk_timebase_name(si.timebase), " at Run");
+    if (!ok) ui_scope_join(t, n, "Timebase ", sk_timebase_name(si.timebase), ", limit");  // F1 shows it
+    else if (scope_timebase_waits()) ui_scope_join(t, n, "Timebase ", sk_timebase_name(si.timebase), " at Run");
 }
 
 const char *sk_timebase_name(unsigned tb) {
@@ -249,7 +240,7 @@ const char *sk_timebase_name(unsigned tb) {
 static void cursor_key(int key, unsigned rep, char *t, size_t n) {
     bool h = key == KEY_LEFT || key == KEY_RIGHT, time = cur.line < 3;
     if (h != time) {
-        cat(t, n, sk_cursor_name(), time ? ": L/R" : ": Up/Dn", 0);
+        ui_scope_join(t, n, sk_cursor_name(), time ? ": L/R" : ": Up/Dn", 0);
         return;
     }
     int which = cur.line % 3, d = (int)sk_step(rep);
@@ -269,10 +260,10 @@ static void cursor_key(int key, unsigned rep, char *t, size_t n) {
 
 SLOW static void announce(char *t, size_t n) {
     char ch[5] = {'C', 'H', (char)('0' + sel), ' ', 0};
-    if (focus == SK_SCALE) cat(t, n, ch, "scale: Up/Dn V, L/R time", 0);
-    else if (focus == SK_POS) cat(t, n, ch, "pos: Up/Dn V, L/R trig pt", 0);
-    else if (focus == SK_TRIG) cat(t, n, "Trig: Up/Dn level, L/R trig pt", 0, 0);
-    else cat(t, n, "Cursor ", sk_cursor_name(), cur.line < 3 ? ": L/R" : ": Up/Dn");
+    if (focus == SK_SCALE) ui_scope_join(t, n, ch, "scale: Up/Dn V, L/R time", 0);
+    else if (focus == SK_POS) ui_scope_join(t, n, ch, "pos: Up/Dn V, L/R trig pt", 0);
+    else if (focus == SK_TRIG) ui_scope_join(t, n, "Trig: Up/Dn level, L/R trig pt", 0, 0);
+    else ui_scope_join(t, n, "Cursor ", sk_cursor_name(), cur.line < 3 ? ": L/R" : ": Up/Dn");
 }
 
 // F1-F3: the first tap selects the mode; the next one cycles the channel (Scale, Position) or the sweep (Trigger)
@@ -292,14 +283,14 @@ SLOW static void soft(enum sk_focus f, int key, char *t, size_t n) {
         scope_info(&si);
         undo.run = si.running;
         scope_choose_sweep(next);  // F3's card shows the sweep; stopped, nothing else would tell it waits
-        if (!si.running) cat(t, n, ui_sweep_names[next], " at Run", 0);
+        if (!si.running) ui_scope_join(t, n, ui_sweep_names[next], " at Run", 0);
     } else if (visible(3 - sel)) {
         undo.key = (uint8_t)key;
         undo.prev = sel;
         sel = (uint8_t)(3 - sel);
         announce(t, n);
     } else {
-        cat(t, n, sel == 1 ? "CH2 is off" : "CH1 is off", 0, 0);
+        ui_scope_join(t, n, sel == 1 ? "CH2 is off" : "CH1 is off", 0, 0);
     }
 }
 
@@ -370,7 +361,7 @@ SLOW void sk_quick_arrow(int page, int key, unsigned rep, uint32_t now, char *t,
 SLOW bool sk_back(char *t, size_t n) {
     if (!cur.on) return false;
     sk_cursors_set(false);
-    cat(t, n, "Cursors off", 0, 0);
+    ui_scope_join(t, n, "Cursors off", 0, 0);
     return true;
 }
 
@@ -408,13 +399,13 @@ static bool level_midpoint(void) {
 
 SLOW void sk_level_50(char *t, size_t n) {
     scope_hoff_home();
-    cat(t, n, level_midpoint() ? "Level 50%, trig point " : "No signal: trig point ", home_text(), 0);
+    ui_scope_join(t, n, level_midpoint() ? "Level 50%, trig point " : "No signal: trig point ", home_text(), 0);
 }
 
 SLOW void sk_home_view(char *t, size_t n) {
     scope_hoff_home();
     bool moved = scope_set_pos(1, 0) && scope_set_pos(2, 0);  // not stock's stopped record
-    cat(t, n, moved ? "View centered" : "Trig point ", moved ? 0 : home_text(), 0);
+    ui_scope_join(t, n, moved ? "View centered" : "Trig point ", moved ? 0 : home_text(), 0);
 }
 
 SLOW bool sk_hold(int key, uint32_t now, char *t, size_t n) {
@@ -432,14 +423,14 @@ SLOW bool sk_hold(int key, uint32_t now, char *t, size_t n) {
         int next = (sk_probe_idx(&c) + 1) % 4;
         scope_set_probe(sel, factor[next]);
         char ch[16] = {'C', 'H', (char)('0' + sel), ' ', 'p', 'r', 'o', 'b', 'e', ' ', 0};
-        cat(t, n, ch, ui_probe_names[next], 0);
+        ui_scope_join(t, n, ch, ui_probe_names[next], 0);
         return true;
     }
     case KEY_F2:
         if (tapped) sel = undo.prev;
         sync();
-        if (scope_set_pos(sel, 0)) cat(t, n, sel == 1 ? "CH1" : "CH2", " pos 0", 0);
-        else cat(t, n, "Position: Run first", 0, 0);
+        if (scope_set_pos(sel, 0)) ui_scope_join(t, n, sel == 1 ? "CH1" : "CH2", " pos 0", 0);
+        else ui_scope_join(t, n, "Position: Run first", 0, 0);
         return true;
     case KEY_F3:
         if (tapped && undo.run) scope_set_sweep((enum scope_sweep)undo.prev);  // the tap's cycle was not meant
@@ -448,13 +439,13 @@ SLOW bool sk_hold(int key, uint32_t now, char *t, size_t n) {
     case KEY_TRIG: {
         struct scope_trigger tr;
         scope_trigger(&tr);
-        if (tr.gen) cat(t, n, "Trigger source Gen: no level", 0, 0);
-        else cat(t, n, level_midpoint() ? "Level 50%" : "No signal", 0, 0);
+        if (tr.gen) ui_scope_join(t, n, "Trigger source Gen: no level", 0, 0);
+        else ui_scope_join(t, n, level_midpoint() ? "Level 50%" : "No signal", 0, 0);
         return true;
     }
     case KEY_HOR:
         scope_horizontal_home();
-        cat(t, n, scope_can_zoom() ? "Capture restored" : "Trig point ", scope_can_zoom() ? 0 : home_text(), 0);
+        ui_scope_join(t, n, scope_can_zoom() ? "Capture restored" : "Trig point ", scope_can_zoom() ? 0 : home_text(), 0);
         return true;
     case KEY_F4:
         if (!cur.on) return false;  // the tap opened the menu

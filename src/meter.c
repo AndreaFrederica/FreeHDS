@@ -494,7 +494,7 @@ static void update_session(uint32_t now) {
     fed_seq = seq;
 }
 
-void meter_poll(void) {
+CODE_PATH(HOT) void meter_poll(void) {
     uint32_t now = board_millis();
     if (suspended) {
         if ((aa & 1U) && now - suspended_at >= KEEPALIVE_MS) {

@@ -1,4 +1,5 @@
 #include "scope_workspace.h"
+#include "hot.h"
 #include <string.h>
 #include "deepread.h"
 #include "genwave.h"
@@ -148,7 +149,7 @@ void analysis_math_open(void) {
     }
 }
 
-bool analysis_math_poll(uint32_t now, bool suspend) {
+CODE_PATH(HOT) bool analysis_math_poll(uint32_t now, bool suspend) {
     if (suspend || !analysis_math_get(UI_MATH_MODE)) {
         if (plot.overlay) analysis_close();
         return false;
@@ -1058,7 +1059,7 @@ static void math_curve(bool fft, int baseline, int scale) {
     }
 }
 
-void analysis_math_draw(void) {
+CODE_PATH(HOT) void analysis_math_draw(void) {
     if (!plot.overlay) return;
     const int scale = 1 << analysis_math_get(UI_MATH_SCALE);
     int center = UI_SCOPE_CY - 25 * analysis_math_get(UI_MATH_POS);

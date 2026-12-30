@@ -7,6 +7,7 @@
 #include "scope_ui.h"
 #include "selfcal.h"
 #include "ui/widgets.h"
+#include "hot.h"
 
 enum sc_ui { SCU_NONE, SCU_ASK_ZERO, SCU_ASK_IMAGE, SCU_ASK_RESET, SCU_TEXT };
 static enum sc_ui scu;
@@ -71,7 +72,7 @@ void selfcal_ui_results(void) {
 
 static void sc_failed(const char *title) { sc_show(title, selfcal_message(), SCU_TEXT, 0); }
 
-bool selfcal_ui_start(enum selfcal_step step, uint32_t now, bool from_menu) {
+CODE_PATH(COLD) bool selfcal_ui_start(enum selfcal_step step, uint32_t now, bool from_menu) {
     if (!selfcal_start(step, now)) {
         if (from_menu) sc_failed("Self calibration stopped");
         return false;
@@ -117,7 +118,7 @@ void selfcal_ui_finished(uint32_t now) {
 bool selfcal_ui_shown(void) { return scu != SCU_NONE; }
 
 // Results close on any key; at a prompt F1 does what it offers, F2 skips the step, anything else quits
-void selfcal_ui_key(int key, uint32_t now) {
+CODE_PATH(COLD) void selfcal_ui_key(int key, uint32_t now) {
     if (scu == SCU_TEXT) {
         scope_ui_msg_close();
         scu = SCU_NONE;

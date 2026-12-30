@@ -599,7 +599,7 @@ SLOW static void vdiv_row(uint16_t id, int32_t v) {
     else vdiv_named(ch_of(id), v);
 }
 
-SLOW static void op_set(uint16_t id, int32_t v) {
+CODE_PATH(COLD) static void op_set(uint16_t id, int32_t v) {
     if (id >= UI_MATH_MODE && id <= UI_MATH_WINDOW) {
         if (id == UI_MATH_MODE && v && decode_proto()) {
             decode_set_proto(DECODE_OFF);
@@ -1125,17 +1125,6 @@ static void copy(char *dst, size_t n, const char *src) {
     dst[i] = 0;
 }
 
-// A, B and C joined, cut to N; A may be DST
-static void cat3(char *dst, size_t n, const char *a, const char *b, const char *c) {
-    char t[32];
-    size_t o = 0;
-    for (const char *const *p = (const char *const[]){a, b, c, 0}; *p; p++) {
-        for (const char *s = *p; *s && o + 1 < sizeof t; s++) t[o++] = *s;
-    }
-    t[o] = 0;
-    copy(dst, n, t);
-}
-
 enum { LOG_PACKETS = 32 };
 static struct {
     enum decode_proto proto;
@@ -1598,15 +1587,14 @@ SLOW static void fill_segments(ui_scope_view_t *v) {
     ui_fmt_fixed(num, s.shown ? s.shown : s.held, 0);
     bool past = !s.shown && s.total > s.n;
     ui_fmt_fixed(t, past ? (int32_t)(s.total & 0x7FFFFFFFU) : s.shown ? s.held : s.n, 0);
-    cat3(v->seg, sizeof v->seg, num, past ? " of " : "/", t);
+    ui_scope_join(v->seg, sizeof v->seg, num, past ? " of " : "/", t);
     int64_t at, was;
     if (!s.shown || !scope_segment_time(s.shown, &at)) return;
     seg_time(t, at);
-    cat3(v->seg, sizeof v->seg, v->seg, "  ", t);
+    ui_scope_join(v->seg, sizeof v->seg, v->seg, "  ", t);
     if (s.shown < 2 || !scope_segment_time(s.shown - 1U, &was)) return;
     seg_time(t, at - was);
-    cat3(num, sizeof num, "  +", t, "");
-    strncat(v->seg, num, sizeof v->seg - strlen(v->seg) - 1U);
+    ui_scope_join(v->seg, sizeof v->seg, v->seg, "  +", t);
 }
 
 static void card(ui_scope_view_t *v, unsigned i, const char *title, const char *value, uint8_t colour) {
@@ -1738,7 +1726,7 @@ static void fill(ui_scope_view_t *v) {
     ui_scope_input_value(v->key_value[1], sizeof v->key_value[1], sk_channel(),
                          ui_input_names[sc->input <= SCOPE_IN_GND ? sc->input : 0], ui_probe_names[sk_probe_idx(sc)]);
     ch_name[2] = (char)('0' + t.source);
-    cat3(v->key_value[2], sizeof v->key_value[2], t.gen ? "Gen" : ch_name, " ",
+    ui_scope_join(v->key_value[2], sizeof v->key_value[2], t.gen ? "Gen" : ch_name, " ",
          scope_hoff_rolling() ? "Roll" : ui_sweep_names[t.sweep % 3]);
     copy(v->key_value[3], sizeof v->key_value[3], cu->on ? sk_cursor_name() : "Menu");  // the line the arrows move
     v->trig_edge = t.edge;
@@ -1910,7 +1898,7 @@ SLOW bool scope_ui_analyze(enum scope_ui_action a) {
 }
 
 // :SYSTem:TRIM:RUN: not under a prompt or Auto Setup; the menu closes
-SLOW bool scope_ui_trim_start(enum selfcal_step step, uint32_t now) {
+CODE_PATH(COLD) bool scope_ui_trim_start(enum selfcal_step step, uint32_t now) {
     if (box_open()) return false;
     menu.depth = 0;
     return selfcal_ui_start(step, now, false);

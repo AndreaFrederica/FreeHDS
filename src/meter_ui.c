@@ -2,6 +2,7 @@
 
 #include <stdbool.h>
 #include <string.h>
+#include "hot.h"
 
 #include "battery.h"
 #include "beep.h"
@@ -367,7 +368,7 @@ static bool sensor_text(const struct meter_session *s, char *text, size_t size) 
 }
 
 // The scope and the panel use the same session (including clamp conversion and HOLD).
-void meter_ui_overlay(struct ui_scope_meter *out, bool graph) {
+CODE_PATH(HOT) void meter_ui_overlay(struct ui_scope_meter *out, bool graph) {
     struct meter_session s;
     int32_t clamp = meter_ui_session(&s);
     enum meter_func f = meter_target();
@@ -585,7 +586,7 @@ static void paint(void) {
     sysmenu_msg_draw();
 }
 
-bool meter_ui_poll(uint32_t now) {
+CODE_PATH(HOT) bool meter_ui_poll(uint32_t now) {
     if (!inited) meter_ui_init();
     meter_ui_trend_tick(now);
     if (sysmenu_msg_tick()) force = true;  // About's clock

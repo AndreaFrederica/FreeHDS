@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "crc32.h"
+#include "hot.h"
 
 // Decode one page or its prefix (the vectors and tag during planning).
 static bool unpack(const struct lu_blob *b, uint32_t off, uint8_t *out, uint32_t n) {
@@ -125,7 +126,7 @@ static bool program_page(const struct lu_flash *f, const struct lu_blob *b, int 
     return blob_read(b, slot, off, buf, n) && program_chunk(f, base + off, buf, n);
 }
 
-bool lu_write(const struct lu_flash *f, const struct lu_blob *b, const struct lu_plan *p) {
+CODE_PATH(COLD) bool lu_write(const struct lu_flash *f, const struct lu_blob *b, const struct lu_plan *p) {
     if (p->status != LU_NEEDED) return false;
     // Never the slot that started this boot (or, not knowing it, the active one); A when none boots
     int slot = p->target, kept = kept_slot(f, &p->slots);

@@ -1,5 +1,6 @@
 // The generator's library shapes: stock offers them (strings in its image); the formulas, ranges and maths are ours.
 #include "genwave.h"
+#include "hot.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -15,7 +16,7 @@ _Static_assert(sizeof genwave_choices / sizeof genwave_choices[0] == GENWAVE_USE
 #define PI 3.14159265f
 #define LN2 0.693147181f
 
-float genwave_sin_turns(float t) {  // reduced to a quarter turn, then Taylor to x^11 (error under 1e-7)
+CODE_PATH(HOT) float genwave_sin_turns(float t) {  // reduced to a quarter turn, then Taylor to x^11 (error under 1e-7)
     int32_t k = (int32_t)(t < 0 ? t - 0.5f : t + 0.5f);
     t -= (float)k;  // -0.5..0.5
     if (t > 0.25f) t = 0.5f - t;
@@ -24,7 +25,7 @@ float genwave_sin_turns(float t) {  // reduced to a quarter turn, then Taylor to
     return x * (1 - x2 / 6 * (1 - x2 / 20 * (1 - x2 / 42 * (1 - x2 / 72 * (1 - x2 / 110)))));
 }
 
-float genwave_exp(float x) {  // x = k ln2 + r, |r| <= ln2/2: e^r by Taylor to r^7, then 2^k in the exponent bits
+CODE_PATH(HOT) float genwave_exp(float x) {  // x = k ln2 + r, |r| <= ln2/2: e^r by Taylor to r^7, then 2^k in the exponent bits
     if (x < -87) return 0;
     int32_t k = (int32_t)(x / LN2 + (x < 0 ? -0.5f : 0.5f));
     float r = x - (float)k * LN2;
@@ -35,7 +36,7 @@ float genwave_exp(float x) {  // x = k ln2 + r, |r| <= ln2/2: e^r by Taylor to r
     return e * s;
 }
 
-float genwave_ln(float x) {  // x = m 2^e with m in [0.71, 1.42): ln m = 2 atanh((m-1)/(m+1)) to the 9th power
+CODE_PATH(HOT) float genwave_ln(float x) {  // x = m 2^e with m in [0.71, 1.42): ln m = 2 atanh((m-1)/(m+1)) to the 9th power
     uint32_t b;
     memcpy(&b, &x, sizeof b);
     int32_t e = (int32_t)(b >> 23) - 127;

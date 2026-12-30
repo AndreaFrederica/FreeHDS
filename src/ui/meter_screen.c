@@ -1,4 +1,5 @@
 #include "meter_screen.h"
+#include "hot.h"
 #include "language.h"
 
 #include <string.h>
@@ -321,7 +322,7 @@ static void debug_line(const ui_meter_view_t *v, int y) {
     gfx_text_box(130, y, GFX_W - MARGIN - 130, 10, v->frame_hex, &font_small, UI_MUTED, GFX_RIGHT);
 }
 
-void ui_meter_draw(const ui_meter_view_t *v) {
+CODE_PATH(HOT) void ui_meter_draw(const ui_meter_view_t *v) {
     gfx_clip_reset();
     gfx_clear(UI_BG);  // never 0: the FPGA layer stays hidden on this screen
     status_bar(v);

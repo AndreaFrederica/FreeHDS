@@ -1253,7 +1253,10 @@ static void test_menu(void) {
     ui_menu_key(&m, KEY_DOWN);
     CHECK(ui_menu_item(&m)->id == UI_SYS_LANGUAGE);
     CHECK(ui_menu_key(&m, KEY_RIGHT) == UI_MENU_CHANGED && ui_language == UI_ZH_CN);
-    CHECK(!strcmp(ui_tr("Settings"), "设置") && !strcmp(ui_tr("Vpp"), "Vpp"));
+#define LABEL(en, zh) CHECK(!strcmp(ui_tr(en), zh));
+#include "ui/zh_cn.inc"
+#undef LABEL
+    CHECK(!strcmp(ui_tr("Vpp"), "Vpp"));
     CHECK(!strcmp(ui_readout_label("Vpp"), "峰峰值"));
     ui_set_readout_language(READOUT_EN);
     CHECK(!strcmp(ui_readout_label("Vpp"), "Vpp") && !strcmp(ui_tr("Peak-peak"), "峰峰值"));

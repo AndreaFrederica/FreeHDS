@@ -406,11 +406,11 @@ static const ui_num_t cal_clear = {0, 1, 0, 1, 0, false};
 static const ui_num_t cal_tag = {-1, -1, UI_NUM_HEX, 6, 0, false};
 static const ui_item_t calibration_items[] = {
     {"Range", UI_ITEM_CHOICE, UI_SYS_CAL_RANGE, cal_ranges},
-    {"CH1 zero +/-1500", UI_ITEM_NUMBER, UI_SYS_CAL_CH1, &cal_zero},
-    {"CH2 zero +/-1500", UI_ITEM_NUMBER, UI_SYS_CAL_CH2, &cal_zero},
-    {"5A +/-24", UI_ITEM_NUMBER, UI_SYS_CAL_D5A, &cal_d5a},
-    {"B3 +/-16", UI_ITEM_NUMBER, UI_SYS_CAL_DB3, &cal_db3},
-    {"D0 (+/-8)", UI_ITEM_NUMBER, UI_SYS_CAL_D0, &cal_phase},
+    {"CH1 zero", UI_ITEM_NUMBER, UI_SYS_CAL_CH1, &cal_zero},
+    {"CH2 zero", UI_ITEM_NUMBER, UI_SYS_CAL_CH2, &cal_zero},
+    {"5A", UI_ITEM_NUMBER, UI_SYS_CAL_D5A, &cal_d5a},
+    {"B3", UI_ITEM_NUMBER, UI_SYS_CAL_DB3, &cal_db3},
+    {"D0", UI_ITEM_NUMBER, UI_SYS_CAL_D0, &cal_phase},
     {"Reset all (1)", UI_ITEM_NUMBER, UI_SYS_CAL_CLEAR, &cal_clear},
     {"Unit ID", UI_ITEM_NUMBER, UI_SYS_CAL_TAG, &cal_tag},
 };

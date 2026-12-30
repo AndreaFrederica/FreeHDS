@@ -6,6 +6,7 @@
 #include "scope.h"
 #include "scope_keys.h"
 #include "ui/menu_scope.h"
+#include "ui/scope_screen.h"
 #include "ui/widgets.h"
 #include "vdiv.h"
 
@@ -218,15 +219,6 @@ void autoset_cancel(void) {
 FAST bool autoset_active(void) { return st.active; }
 int autoset_progress(void) { return st.progress; }
 
-static void cat(char *t, size_t n, const char *a, const char *b, const char *c) {
-    size_t o = 0;
-    const char *p[3] = {a, b, c};
-    for (int i = 0; i < 3; i++) {
-        for (const char *s = p[i]; s && *s && o + 1 < n; s++) t[o++] = *s;
-    }
-    t[o] = 0;
-}
-
 // The trigger source stays on the user's channel while it has a signal, else the larger one; its middle is the level (AC: 0)
 static void finish(const struct sig sg[2], int lead, char *toast, size_t n) {
     struct scope_trigger tr;
@@ -243,16 +235,16 @@ static void finish(const struct sig sg[2], int lead, char *toast, size_t n) {
     scope_info(&si);
     char ch[5] = {'C', 'H', (char)('0' + lead), ' ', 0}, f[16] = "";
     char head[24];
-    cat(head, sizeof head, "Auto ", ch, sk_vdiv_name(&c));
+    ui_scope_join(head, sizeof head, "Auto ", ch, sk_vdiv_name(&c));
     if (sg[lead - 1].has_hz) {
         f[0] = ' ';
         ui_fmt_si_short(f + 1, sg[lead - 1].hz, "Hz");
     }
     char mid2[12];
-    cat(mid2, sizeof mid2, " ", sk_timebase_name(si.timebase), 0);
+    ui_scope_join(mid2, sizeof mid2, " ", sk_timebase_name(si.timebase), 0);
     char tail[28];
-    cat(tail, sizeof tail, mid2, f, 0);
-    cat(toast, n, head, tail, 0);
+    ui_scope_join(tail, sizeof tail, mid2, f, 0);
+    ui_scope_join(toast, n, head, tail, 0);
     log_printf("auto setup: done after %u rounds, CH%d, timebase %u", st.round + 1U, lead, si.timebase);
 }
 
@@ -371,7 +363,7 @@ bool autoset_poll(uint32_t now, char *toast, size_t n) {
         restore();
         // An old level could miss the next signal (owner, 2026-12-02); an idle bus shows none, and 0 V would miss it
         if (!scope_kind_bus(st.was.kind)) scope_set_trigger_uv(0);
-        cat(toast, n, "Auto Setup: no signal", 0, 0);
+        ui_scope_join(toast, n, "Auto Setup: no signal", 0, 0);
         log_printf("auto setup: no signal");
         return true;
     }

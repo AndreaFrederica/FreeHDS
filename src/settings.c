@@ -56,9 +56,6 @@ static struct settings defaults, stored, seen;
 static uint32_t changed_at, last_check, retry_at, lines_seen, lines_at;
 static struct busy_wait busy;
 static uint8_t acq_stored;          // the acquisition byte applied last: what this gateware can't take is kept from it
-static uint8_t persist_stored;      // Persistence as applied last, kept where this gateware has none
-static uint8_t interp_stored;       // Interpolation the same way
-static uint8_t thin_stored;         // and Thin trace
 static bool vernier_stored;         // Timebase > Fine, the same way
 
 // The timebase a record holds: its fine one where that is valid and `timebase` its nearest step
@@ -163,6 +160,49 @@ static void collect_i2c(struct settings_i2c *b, const struct scope_trigger *t) {
         settings_set_i2c(&i2c_stored, &v, i2c_stored.sda + 1, false, false, 0);
     }
     *b = i2c_stored;
+}
+
+// In restore order. HOT expands direct calls, COLD shares the read-only descriptor path.
+// Both use the active backend's capability check. The stored interpolation bit means linear.
+// Policy, field, scope API suffix, inverted, export key, set text, clear text.
+#define DISPLAY_OPTIONS(X) \
+    X(COLD, persist, persist, false, "persistence", "infinite", "off") \
+    X(COLD, interp,  sinc,    true,  "interpolation", "linear", "sinc") \
+    X(COLD, thin,    thin,    false, "thin_trace", "on", "off")
+
+struct display_option {
+    bool (*available)(void);
+    bool (*get)(void);
+    bool (*set)(bool);
+    uint8_t *saved;
+    bool inverted;
+};
+
+#define DEFINE_OPTION(policy, field, api, inverted, key, on, off) \
+    static uint8_t field##_stored; \
+    static const struct display_option field##_option = { \
+        scope_can_##api, scope_##api, scope_set_##api, &field##_stored, inverted \
+    };
+DISPLAY_OPTIONS(DEFINE_OPTION)
+#undef DEFINE_OPTION
+
+// Keep the saved preference when the current gateware lacks the feature.
+static inline __attribute__((always_inline)) uint8_t read_display(const struct display_option *opt) {
+    return opt->available() ? opt->get() != opt->inverted : *opt->saved;
+}
+
+static inline __attribute__((always_inline)) void apply_display(const struct display_option *opt, uint8_t value) {
+    *opt->saved = value == 1;
+    bool wanted = (value == 1) != opt->inverted;
+    if (opt->available() && opt->get() != wanted) opt->set(wanted);
+}
+
+SLOW static uint8_t read_display_cold(const struct display_option *opt) {
+    return read_display(opt);
+}
+
+SLOW static void apply_display_cold(const struct display_option *opt, uint8_t value) {
+    apply_display(opt, value);
 }
 
 static void collect(struct settings *s) {
@@ -279,9 +319,10 @@ static void collect(struct settings *s) {
     if (scope_can_average())
         s->avg = (uint8_t)((scope_averages() == SCOPE_AVG_LOG2 ? 0U : scope_averages()) |
                            (scope_acq() == SCOPE_ACQ_AVG ? SETTINGS_V_ON : 0U));
-    s->persist = scope_can_persist() ? scope_persist() : persist_stored;
-    s->interp = scope_can_sinc() ? !scope_sinc() : interp_stored;
-    s->thin = scope_can_thin() ? scope_thin() : thin_stored;
+#define COLLECT_OPTION(policy, field, api, inverted, key, on, off) \
+    s->field = policy == HOT ? read_display(&field##_option) : read_display_cold(&field##_option);
+    DISPLAY_OPTIONS(COLLECT_OPTION)
+#undef COLLECT_OPTION
     // Stock's gateware can't take the kinds: its block stays as stored, so a fall back to stock loses none
     // (provisional, 2026-12-19: chosen for the owner, to confirm)
     if (scope_can_trig_kinds()) collect_trig(&s->trig, &t, &src);
@@ -326,25 +367,40 @@ static void apply_i2c(const struct settings_i2c *b, int source) {
     if (on != (t.kind == SCOPE_TK_I2C)) scope_set_trig_kind(on ? SCOPE_TK_I2C : SCOPE_TK_EDGE);
 }
 
+static const char *const compare_names[] = {"equal", "not_equal", "greater", "less"};
+
+// Read byte fields directly from the snapshot. Offsets are resolved at compile time.
+struct text_byte {
+    const char *key;
+    uint16_t offset;
+};
+
+static void text_bytes(struct tw *w, const void *snapshot, const struct text_byte *fields, unsigned count) {
+    const unsigned char *bytes = snapshot;
+    for (unsigned i = 0; i < count; i++) tw_kvu(w, fields[i].key, bytes[fields[i].offset]);
+}
+
 static void text_i2c(struct tw *w, const struct scope_i2c *v, unsigned sda) {
     static const char *const events[] = {"start", "stop", "restart", "address", "data", "no_ack"};
     static const char *const dirs[] = {"either", "read", "write"}, *const acks[] = {"any", "ack", "no_ack"};
-    static const char *const quals[] = {"equal", "not_equal", "greater", "less"};
     tw_kvu(w, "trigger_i2c_sda_channel", 1U + sda);
     tw_kv(w, "trigger_i2c_event", events[v->event]);
     tw_kvu(w, "trigger_i2c_address", v->addr);
     tw_kvu(w, "trigger_i2c_address_mask", v->addr_mask);
     tw_kv(w, "trigger_i2c_direction", dirs[v->dir]);
-    tw_kv(w, "trigger_i2c_compare", quals[v->qual]);
-    tw_kvu(w, "trigger_i2c_value", v->value);
-    tw_kvu(w, "trigger_i2c_value_mask", v->mask);
-    tw_kvu(w, "trigger_i2c_value2", v->value2);
-    tw_kvu(w, "trigger_i2c_value2_mask", v->mask2);
+    tw_kv(w, "trigger_i2c_compare", compare_names[v->qual]);
+    static const struct text_byte values[] = {
+        {"trigger_i2c_value", offsetof(struct scope_i2c, value)},
+        {"trigger_i2c_value_mask", offsetof(struct scope_i2c, mask)},
+        {"trigger_i2c_value2", offsetof(struct scope_i2c, value2)},
+        {"trigger_i2c_value2_mask", offsetof(struct scope_i2c, mask2)},
+    };
+    text_bytes(w, v, values, sizeof values / sizeof values[0]);
     tw_kvu(w, "trigger_i2c_byte", v->nth);  // 0: any
     tw_kv(w, "trigger_i2c_acknowledge", acks[v->ack]);
 }
 
-void settings_text(struct tw *w) {
+CODE_PATH(COLD) void settings_text(struct tw *w) {
     static const char *const shapes[] = {"sine", "square", "ramp", "pulse"}, *const sweeps[] = {"auto", "normal", "single"};
     static const char *const protos[] = {"off", "uart", "i2c", "spi", "rs232", "rs485", "lin", "can", "modbus", "onewire", "mdio", "ir", "ws2812", "dmx"};
     static const uint16_t factors[] = {1, 10, 100, 1000};
@@ -382,7 +438,6 @@ void settings_text(struct tw *w) {
     tw_kv(w, "trigger_coupling", t.coupling == SCOPE_TC_LFREJ ? "lf_reject" : t.coupling == SCOPE_TC_AC ? "ac" : "dc");
     static const char *const kinds[] = {"edge", "pulse", "runt", "window", "slope", "timeout", "nth_edge"};
     static const char *const events[] = {"start", "stop", "data", "parity_error", "framing_error"};
-    static const char *const quals[] = {"equal", "not_equal", "greater", "less"};
     static const char *const whens[] = {"greater", "less", "inside", "outside", "any"};
     struct settings_trig tb = s.trig;  // collect sealed it: in range
     struct scope_serial ser;
@@ -397,7 +452,7 @@ void settings_text(struct tw *w) {
     tw_kvi(w, "trigger_level2_counts", tb.level2);
     tw_kv(w, "trigger_noise_reject", settings_trig_more(&tb) & SETTINGS_T_NREJ ? "on" : "off");
     tw_kv(w, "trigger_uart_event", events[ser.event]);
-    tw_kv(w, "trigger_uart_compare", quals[ser.qual]);
+    tw_kv(w, "trigger_uart_compare", compare_names[ser.qual]);
     tw_kvu(w, "trigger_uart_value", ser.value);
     tw_kv(w, "trigger_uart_base", ser.ascii ? "ascii" : "hex");
     tw_kvu(w, "trigger_uart_burst", ser.burst);
@@ -419,11 +474,14 @@ void settings_text(struct tw *w) {
     tw_kvi(w, "generator_amplitude_mv", s.gen_amp_mv);
     tw_kvi(w, "generator_offset_mv", s.gen_offset_mv);
     tw_kv(w, "generator_load", settings_more(&s) & SETTINGS_M_GEN_LOAD ? "50_ohm" : "high_z");
-    tw_kvu(w, "generator_duty_pct", s.gen_duty);
-    tw_kvu(w, "generator_symmetry_pct", s.gen_symmetry);
-    tw_kvu(w, "meter_function", s.meter_func);
-    tw_kvu(w, "scope_meter_display", s.ext.meter_display);
-    tw_kvu(w, "meter_trend_span", s.trend_span);
+    static const struct text_byte generator_meter[] = {
+        {"generator_duty_pct", offsetof(struct settings, gen_duty)},
+        {"generator_symmetry_pct", offsetof(struct settings, gen_symmetry)},
+        {"meter_function", offsetof(struct settings, meter_func)},
+        {"scope_meter_display", offsetof(struct settings, ext.meter_display)},
+        {"meter_trend_span", offsetof(struct settings, trend_span)},
+    };
+    text_bytes(w, &s, generator_meter, sizeof generator_meter / sizeof generator_meter[0]);
     tw_kvu(w, "meter_warning", !s.hv_off);
     tw_kvu(w, "meter_warning_dc_v", s.hv_dc ? s.hv_dc : METER_HV_DC);
     tw_kvu(w, "meter_warning_ac_v", s.hv_ac ? s.hv_ac : METER_HV_AC);
@@ -459,13 +517,25 @@ void settings_text(struct tw *w) {
     unsigned log2n = settings_avg(&s) & SETTINGS_V_LOG2;
     tw_kvu(w, "averages", 1U << (log2n ? log2n : SCOPE_AVG_LOG2));
     tw_kvu(w, "segments", scope_segments_value(settings_segs(&s)));
-    tw_kv(w, "persistence", s.persist == 1 ? "infinite" : "off");
-    tw_kv(w, "interpolation", s.interp == 1 ? "linear" : "sinc");
-    tw_kv(w, "thin_trace", s.thin == 1 ? "on" : "off");
-    tw_kv(w, "measure_span", s.disp & SETTINGS_D_SPAN_RECORD ? "record" : "screen");
-    tw_kv(w, "grid", s.flags & SETTINGS_F_NO_GRID ? "off" : "on");
-    tw_kv(w, "key_beep", s.flags & SETTINGS_F_BEEP ? "on" : "off");
-    tw_kv(w, "language", s.ext.language == UI_ZH_CN ? "zh-CN" : "en");
+    static const struct {
+        const char *key, *matched, *other;
+        uint16_t offset;
+        uint8_t mask, expected;
+    } choices[] = {
+#define EXPORT_OPTION(policy, field, api, inverted, key, on, off) \
+        {key, on, off, offsetof(struct settings, field), 0xff, 1},
+        DISPLAY_OPTIONS(EXPORT_OPTION)
+#undef EXPORT_OPTION
+        {"measure_span", "record", "screen", offsetof(struct settings, disp), SETTINGS_D_SPAN_RECORD, SETTINGS_D_SPAN_RECORD},
+        {"grid", "on", "off", offsetof(struct settings, flags), SETTINGS_F_NO_GRID, 0},
+        {"key_beep", "off", "on", offsetof(struct settings, flags), SETTINGS_F_BEEP, 0},
+        {"language", "zh-CN", "en", offsetof(struct settings, ext.language), 0xff, UI_ZH_CN},
+    };
+    for (unsigned i = 0; i < sizeof choices / sizeof choices[0]; i++) {
+        unsigned value = ((const unsigned char *)&s)[choices[i].offset];
+        bool match = (value & choices[i].mask) == choices[i].expected;
+        tw_kv(w, choices[i].key, match ? choices[i].matched : choices[i].other);
+    }
     tw_kv(w, "readout_language", s.ext.readout_language == READOUT_EN ? "en" :
                                s.ext.readout_language == READOUT_ZH_CN ? "zh-CN" : "system");
     tw_kv(w, "colours", settings_more(&s) & SETTINGS_M_CONTRAST ? "high_contrast" : "standard");
@@ -473,7 +543,7 @@ void settings_text(struct tw *w) {
 
 // Each setting through the setter its menu, key or SCPI command uses, only where it differs (an unchanged
 // boot writes nothing new to the FPGA): CH2 before its range and the trigger source, the source before its level.
-static void apply(const struct settings *s) {
+CODE_PATH(COLD) static void apply(const struct settings *s) {
     struct scope_info si;
     struct scope_channel c;
     struct scope_trigger t;
@@ -519,12 +589,11 @@ static void apply(const struct settings *s) {
     scope_set_depth(scope_depth_max());  // an ACQ:MDEP lasts until power-off or Restore defaults
     acq_stored = acq;  // Hi-res under stock's gateware and an older build's length are kept, not applied
     acq_applied = scope_acq();
-    persist_stored = s->persist == 1;
-    if (scope_persist() != persist_stored) scope_set_persist(persist_stored != 0);  // refused under stock's
-    interp_stored = s->interp == 1;
-    if (scope_sinc() == interp_stored) scope_set_sinc(!interp_stored);  // the same
-    thin_stored = s->thin == 1;
-    if (scope_thin() != thin_stored) scope_set_thin(thin_stored != 0);
+#define APPLY_OPTION(policy, field, api, inverted, key, on, off) \
+    if (policy == HOT) apply_display(&field##_option, s->field); \
+    else apply_display_cold(&field##_option, s->field);
+    DISPLAY_OPTIONS(APPLY_OPTION)
+#undef APPLY_OPTION
     scope_info(&si);
     vernier_stored = s->vernier == 1;
     if (scope_vernier() != vernier_stored) scope_set_vernier(vernier_stored);  // refused under stock's; before the timebase
@@ -645,7 +714,7 @@ static void apply(const struct settings *s) {
 }
 
 // True when the save is over (written or failed); false when it waits on a running erase (ring only, never with WAIT)
-static bool save(const struct settings *s, uint32_t now, bool wait) {
+CODE_PATH(COLD) static bool save(const struct settings *s, uint32_t now, bool wait) {
     if (!fl) {  // no data flash: the settings are not kept; count it as saved so nothing is retried
         stored = *s;
         return true;
@@ -686,7 +755,7 @@ static __attribute__((noinline)) void open_store(void) {
     log_printf("settings: from the %s", store_text);
 }
 
-static __attribute__((noinline)) enum app_mode load_settings(enum app_mode boot) {
+CODE_PATH(COLD) static enum app_mode load_settings(enum app_mode boot) {
     collect(&defaults);  // the modules' boot state
     defaults.boot_mode = (uint8_t)boot;
     defaults.meter_func = METER_DCV;
@@ -716,8 +785,7 @@ static __attribute__((noinline)) enum app_mode load_settings(enum app_mode boot)
         stored = s;
         log_printf("settings: loaded (screen %s)", modes_name((enum app_mode)s.boot_mode));
     } else {
-        thin_stored = 1;
-        scope_set_thin(true);  // the one default that isn't its module's boot state; refused under stock's
+        apply_display_cold(&thin_option, defaults.thin);  // first boot only
         stored = defaults;  // nothing written until something changes
         log_printf("settings: defaults (no valid record of version %d)", VERSION);
     }
@@ -762,7 +830,7 @@ void settings_flush(void) {
     if (memcmp(&cur, &stored, sizeof cur)) save(&cur, board_millis(), true);
 }
 
-void settings_defaults(void) {
+CODE_PATH(COLD) void settings_defaults(void) {
     beep_stop();  // the forced save holds the main loop, where beep_poll would end the key's beep
     trigout_set(TRIGOUT_OFF);  // the ramp down goes on by itself
     if (gen_is_on()) gen_output(false);  // the default state, as at boot

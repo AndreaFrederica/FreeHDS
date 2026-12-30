@@ -498,7 +498,7 @@ static void ctr_read(int k, const struct chan *c, int16_t *per, int16_t *span, u
 }
 
 // Reads only; stock reads the same registers for :MEASurement (0803885C), the scaling is oscfmt.c's
-static void stock_measure(int ch, struct scope_meas *m) {
+CODE_PATH(HOT) static void stock_measure(int ch, struct scope_meas *m) {
     const struct chan *c = scope_chan(ch);
     int k = ch == 2 ? 1 : 0;
     struct acq a;
@@ -631,7 +631,7 @@ static bool wait_mode(uint32_t *waited) {
 
 // Stock's whole-record read (08023F00, window 0804160C, blocks 0803EFCC), our code; past the trace, as the screen
 // readout's. scope_deep_restore() puts the acquisition setup back.
-static bool stock_record(int ch, int8_t *dst, uint32_t first, unsigned n, uint32_t len, struct deep_info *d) {
+CODE_PATH(HOT) static bool stock_record(int ch, int8_t *dst, uint32_t first, unsigned n, uint32_t len, struct deep_info *d) {
     uint8_t src = ch == 2 ? 0x4C : 0x4B;
     if (first) return false;  // the readout starts at the record's first sample: callers read from 0 (8000 fit)
     bool ok = false;

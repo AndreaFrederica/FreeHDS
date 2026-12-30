@@ -4,6 +4,7 @@
 
 #include "dataflash.h"
 #include "hot.h"
+#include "textwin.h"
 
 #define PATTERN 256U  // one page programmed
 #define PIECE 64U     // bytes read per poll
@@ -120,51 +121,34 @@ FAST void dflash_etest_poll(void) {
     if (E.state == S_RUNNING) step();
 }
 
-static void put(char **p, char *end, const char *s) {
-    while (*s && *p < end) *(*p)++ = *s++;
-}
-
-static void putu(char **p, char *end, uint32_t v) {
-    char t[11];
-    unsigned n = 0;
-    do {
-        t[n++] = (char)('0' + v % 10U);
-        v /= 10U;
-    } while (v);
-    while (n) {
-        if (*p < end) *(*p)++ = t[--n];
-        else n--;
-    }
-}
-
 size_t dflash_etest_report(char *buf, size_t cap) {
     if (cap < ETEST_REPORT_MIN) return 0;
     static const char *const names[] = {"idle", "running", "done", "failed"};
-    char *p = buf, *end = buf + cap - 1;
-    put(&p, end, "state=");
-    put(&p, end, names[E.state]);
+    struct tw r;
+    tw_init(&r, (uint8_t *)buf, 0, cap - 1);
+    tw_str(&r, "state=");
+    tw_str(&r, names[E.state]);
     if (E.state == S_FAILED) {
-        put(&p, end, ",why=");
-        put(&p, end, E.why);
+        tw_str(&r, ",why=");
+        tw_str(&r, E.why);
     }
-    put(&p, end, ",erase_us=");
-    putu(&p, end, E.erase_us[0]);
-    put(&p, end, "/");
-    putu(&p, end, E.erase_us[1]);
-    put(&p, end, ",prog_us=");
-    putu(&p, end, E.prog_us);
-    put(&p, end, ",verify=");
-    put(&p, end, E.verify ? "ok" : E.state == S_IDLE ? "-" : "fail");
-    put(&p, end, ",blank=");
-    put(&p, end, E.blank[0] ? "ok" : "-");
-    put(&p, end, "/");
-    put(&p, end, E.blank[1] ? "ok" : "-");
-    put(&p, end, ",polls=");
-    putu(&p, end, E.polls);
-    put(&p, end, ",max_gap_us=");
-    putu(&p, end, E.max_gap);
-    put(&p, end, ",loop=");
-    put(&p, end, E.state == S_IDLE ? "-" : E.max_gap <= ETEST_GAP_OK_US ? "ok" : "stalled");
-    *p = 0;
-    return (size_t)(p - buf);
+    tw_str(&r, ",erase_us=");
+    tw_u(&r, E.erase_us[0]);
+    tw_str(&r, "/");
+    tw_u(&r, E.erase_us[1]);
+    tw_str(&r, ",prog_us=");
+    tw_u(&r, E.prog_us);
+    tw_str(&r, ",verify=");
+    tw_str(&r, E.verify ? "ok" : E.state == S_IDLE ? "-" : "fail");
+    tw_str(&r, ",blank=");
+    tw_str(&r, E.blank[0] ? "ok" : "-");
+    tw_str(&r, "/");
+    tw_str(&r, E.blank[1] ? "ok" : "-");
+    tw_str(&r, ",polls=");
+    tw_u(&r, E.polls);
+    tw_str(&r, ",max_gap_us=");
+    tw_u(&r, E.max_gap);
+    tw_str(&r, ",loop=");
+    tw_str(&r, E.state == S_IDLE ? "-" : E.max_gap <= ETEST_GAP_OK_US ? "ok" : "stalled");
+    return tw_finish_string(&r);
 }

@@ -2,21 +2,22 @@
 #include "analysis.h"
 #include "genwave.h"
 #include <stddef.h>
+#include "hot.h"
 
-static float window_at(unsigned window, int i) {
+CODE_PATH(HOT) static float window_at(unsigned window, int i) {
     if (window == 1) return 1;
     float c = genwave_sin_turns((float)i / ANALYSIS_N + 0.25f);
     if (window == 2) return 0.34f - 0.5f * c + 0.16f * c * c;
     return 0.5f - 0.5f * c;
 }
 
-static float mean(const int8_t *samples) {
+CODE_PATH(HOT) static float mean(const int8_t *samples) {
     int sum = 0;
     for (int i = 0; i < ANALYSIS_N; i++) sum += samples[i];
     return (float)sum / ANALYSIS_N;
 }
 
-static void transform(float *re, float *im) {
+CODE_PATH(HOT) static void transform(float *re, float *im) {
     for (int half = 1; half < ANALYSIS_BINS; half *= 2) {
         for (int j = 0; j < half; j++) {
             float turns = (float)j / (float)(2 * half);
@@ -39,11 +40,11 @@ static float energy(const float *p, int k, int width) {
     return sum;
 }
 
-bool analysis_power(const int8_t *samples, unsigned window, float *scratch, float *p, unsigned previous) {
+CODE_PATH(HOT) bool analysis_power(const int8_t *samples, unsigned window, float *scratch, float *p, unsigned previous) {
     return analysis_power_pair(samples, NULL, 0, window, scratch, p, previous);
 }
 
-bool analysis_power_pair(const int8_t *samples, const int8_t *other, float ratio, unsigned window,
+CODE_PATH(HOT) bool analysis_power_pair(const int8_t *samples, const int8_t *other, float ratio, unsigned window,
                          float *scratch, float *p, unsigned previous) {
     float *re = scratch, *im = scratch + ANALYSIS_BINS;
     float dc = mean(samples), weight = 0;
@@ -85,7 +86,7 @@ bool analysis_power_pair(const int8_t *samples, const int8_t *other, float ratio
     return clipped;
 }
 
-void analysis_peaks(const float *p, unsigned window, bool clipped, struct analysis_tone *tone) {
+CODE_PATH(HOT) void analysis_peaks(const float *p, unsigned window, bool clipped, struct analysis_tone *tone) {
     *tone = (struct analysis_tone){.thd = -1, .thdn = -1};
     int width = window == 2 ? 3 : window == 1 ? 1 : 2;
     for (int k = 1; k < ANALYSIS_BINS; k++) {
@@ -140,7 +141,7 @@ static float angle(float x, float y) {
     return y < 0 ? -a : a;
 }
 
-bool analysis_gain(const int8_t *a, const int8_t *b, float ratio, float bin, struct analysis_transfer *result) {
+CODE_PATH(HOT) bool analysis_gain(const int8_t *a, const int8_t *b, float ratio, float bin, struct analysis_transfer *result) {
     if (bin < 3 || bin > ANALYSIS_BINS - 3 || ratio <= 0) return false;
     float da = mean(a), db = mean(b), ar = 0, ai = 0, br = 0, bi = 0;
     for (int i = 0; i < ANALYSIS_N; i++) {

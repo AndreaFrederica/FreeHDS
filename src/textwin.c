@@ -7,6 +7,12 @@ void tw_init(struct tw *w, uint8_t *dst, uint32_t base, uint32_t n) {
     w->pos = 0;
 }
 
+uint32_t tw_finish_string(struct tw *w) {
+    uint32_t used = w->pos < w->n ? w->pos : w->n;
+    w->dst[used] = 0;
+    return used;
+}
+
 void tw_chr(struct tw *w, char c) {
     if (w->pos >= w->base && w->pos - w->base < w->n) w->dst[w->pos - w->base] = (uint8_t)c;
     w->pos++;

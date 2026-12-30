@@ -1761,7 +1761,7 @@ static void screen_once(int ch, int8_t *dst, unsigned n) {
 }
 
 // From value first; rolling, of the len values up to the newest
-static bool fh_record(int ch, int8_t *dst, uint32_t first, unsigned n, uint32_t len, struct deep_info *d) {
+CODE_PATH(HOT) static bool fh_record(int ch, int8_t *dst, uint32_t first, unsigned n, uint32_t len, struct deep_info *d) {
     (void)len;
     d->mode_wait_ms = d->ready_wait_ms = 0;
     overtaken();
@@ -1938,7 +1938,7 @@ static int amplitude(int ch, const struct scope_meas *m, const struct view *v) {
 // Max and min over the captures on screen, mean and RMS over the last one's points, as stock's: counts as sampled (they
 // hold the record's position, which m->pos takes off), the RMS about the position; periods, widths and edges in points (in
 // 2^j of them where a count passes 16 bits) at the matching rate; the frequency from the counter, held while stopped
-static void fh_measure(int ch, struct scope_meas *m) {
+CODE_PATH(HOT) static void fh_measure(int ch, struct scope_meas *m) {
     const struct chan *c = scope_chan(ch);
     struct view v;
     view_of(&v);

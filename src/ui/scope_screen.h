@@ -155,6 +155,9 @@ bool ui_scope_ref_line(const ui_scope_view_t *v, unsigned n, void (*col)(void *u
 // The top bar's trigger level, microvolts at the probe tip ("-1.592kV"); fits trig_level (tests/test_ui.c)
 char *ui_scope_level_text(char *out, int64_t uv);
 
+// Join up to three parts, stopping at NULL. Only the first part may alias the output.
+void ui_scope_join(char *out, size_t n, const char *a, const char *b, const char *c);
+
 // The timebase without stock's ".0" ("5.0ns": "5ns"); F1's value: the selected channel's V/div and it ("1V 5ns"),
 // to two digits where the pair is too wide for a key, the V/div first: "0.5V" for "500mV", "89mV 8.9ms" for 88.8 and 8.88
 // F2's: "CH2 DC 10X", without "CH2" when too wide

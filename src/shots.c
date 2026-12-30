@@ -6,6 +6,7 @@
 #include "crc32.h"
 #include "dataflash.h"
 #include "hot.h"
+#include "textwin.h"
 #include "scrpng.h"
 
 #define SLOTS DF_SHOT_SLOTS
@@ -447,52 +448,36 @@ SLOW bool shots_clear(void) {
 
 // ---- status text ----
 
-static void put(char **p, char *end, const char *s) {
-    while (*s && *p < end) *(*p)++ = *s++;
-}
-static void putu(char **p, char *end, uint32_t v) {
-    char t[11];
-    unsigned n = 0;
-    do {
-        t[n++] = (char)('0' + v % 10U);
-        v /= 10U;
-    } while (v);
-    while (n) {
-        if (*p < end) *(*p)++ = t[--n];
-        else n--;
-    }
-}
-
 SLOW size_t shots_status(char *buf, size_t cap) {
     if (cap < SHOTS_STATUS_MIN) return 0;
     static const char *const ph[] = {"idle", "erasing", "saving", "saving", "clearing"};
-    char *p = buf, *end = buf + cap - 1;
-    put(&p, end, "state=");
-    put(&p, end, !S.chip ? "nochip" : ph[S.ph]);
-    put(&p, end, ",count=");
-    putu(&p, end, S.chip ? shots_count() : 0);
-    put(&p, end, ",keep=20,slots=21,next=");
-    putu(&p, end, next_slot());
-    put(&p, end, ",ready=");
-    put(&p, end, S.ready ? "1" : "0");
-    put(&p, end, ",seq=");
-    putu(&p, end, max_seq());
-    put(&p, end, ",last=");
-    put(&p, end, S.last == 1 ? "ok" : S.last == 2 ? "failed" : "none");
-    put(&p, end, ",hold_ms=");
-    putu(&p, end, S.hold_ms);
-    put(&p, end, ",prep_ms=");
-    putu(&p, end, S.prep_ms);
-    put(&p, end, ",png_bytes=");
-    putu(&p, end, S.png_bytes);
-    put(&p, end, ",inexact=");
-    putu(&p, end, S.inexact);
-    put(&p, end, ",max_poll_us=");
-    putu(&p, end, S.max_poll_us);
-    put(&p, end, ",saves=");
-    putu(&p, end, S.saves);
-    put(&p, end, ",fails=");
-    putu(&p, end, S.fails);
-    *p = 0;
-    return (size_t)(p - buf);
+    struct tw r;
+    tw_init(&r, (uint8_t *)buf, 0, cap - 1);
+    tw_str(&r, "state=");
+    tw_str(&r, !S.chip ? "nochip" : ph[S.ph]);
+    tw_str(&r, ",count=");
+    tw_u(&r, S.chip ? shots_count() : 0);
+    tw_str(&r, ",keep=20,slots=21,next=");
+    tw_u(&r, next_slot());
+    tw_str(&r, ",ready=");
+    tw_str(&r, S.ready ? "1" : "0");
+    tw_str(&r, ",seq=");
+    tw_u(&r, max_seq());
+    tw_str(&r, ",last=");
+    tw_str(&r, S.last == 1 ? "ok" : S.last == 2 ? "failed" : "none");
+    tw_str(&r, ",hold_ms=");
+    tw_u(&r, S.hold_ms);
+    tw_str(&r, ",prep_ms=");
+    tw_u(&r, S.prep_ms);
+    tw_str(&r, ",png_bytes=");
+    tw_u(&r, S.png_bytes);
+    tw_str(&r, ",inexact=");
+    tw_u(&r, S.inexact);
+    tw_str(&r, ",max_poll_us=");
+    tw_u(&r, S.max_poll_us);
+    tw_str(&r, ",saves=");
+    tw_u(&r, S.saves);
+    tw_str(&r, ",fails=");
+    tw_u(&r, S.fails);
+    return tw_finish_string(&r);
 }

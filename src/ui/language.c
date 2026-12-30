@@ -2,6 +2,7 @@
 #include "fontstore.h"
 #endif
 #include "language.h"
+#include "translation_pool.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <string.h>
@@ -13,32 +14,12 @@ void ui_set_readout_language(int value) {
     ui_readout_language = value == READOUT_EN || value == READOUT_ZH_CN ? value : READOUT_SYSTEM;
 }
 
-// Byte offsets replace one native pointer per entry without transient buffers.
-#define FIELD_NAME(n) translation_##n
-#define FIELD(n) FIELD_NAME(n)
-struct translations {
-#define LABEL(en, zh) char FIELD(__LINE__)[sizeof(zh)];
-#include "zh_cn.inc"
-#undef LABEL
-};
-_Static_assert(sizeof(struct translations) <= UINT16_MAX, "translation pool too large");
-static const struct translations chinese = {
-#define LABEL(en, zh) zh,
-#include "zh_cn.inc"
-#undef LABEL
-};
 static const char *const labels[] = {
 #define LABEL(en, zh) en,
 #include "zh_cn.inc"
 #undef LABEL
 };
-static const uint16_t offsets[] = {
-#define LABEL(en, zh) offsetof(struct translations, FIELD(__LINE__)),
-#include "zh_cn.inc"
-#undef LABEL
-};
-#undef FIELD
-#undef FIELD_NAME
+_Static_assert(TRANSLATION_COUNT == sizeof labels / sizeof labels[0], "translation count");
 
 static const char *chinese_label(const char *label) {
     if (!label || !*label) return label;
@@ -49,7 +30,13 @@ static const char *chinese_label(const char *label) {
     while (lo < hi) {
         int mid = (lo + hi) / 2;
         int cmp = strcmp(label, labels[mid]);
-        if (!cmp) return (const char *)&chinese + offsets[mid];
+        if (!cmp) {
+            unsigned bit = (unsigned)mid * TRANSLATION_BITS;
+            const uint8_t *p = offsets + bit / 8;
+            uint32_t word = p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16;
+            unsigned offset = (word >> (bit % 8)) & ((1U << TRANSLATION_BITS) - 1U);
+            return (const char *)chinese + offset;
+        }
         if (cmp < 0) hi = mid;
         else lo = mid + 1;
     }

@@ -483,7 +483,7 @@ static int32_t row_value(uint16_t id) {
     return scope_ui_setting(id);
 }
 
-static int q_cont(const scpi_req_t *req, scpi_out_t *out) {
+CODE_PATH(COLD) static int q_cont(const scpi_req_t *req, scpi_out_t *out) {
     const struct cont *c;
     uint16_t id;
     const char *rest;
@@ -506,7 +506,7 @@ static int q_cont(const scpi_req_t *req, scpi_out_t *out) {
     return SCPI_OK;
 }
 
-static int q_cont_opt(const scpi_req_t *req, scpi_out_t *out) {
+CODE_PATH(COLD) static int q_cont_opt(const scpi_req_t *req, scpi_out_t *out) {
     const struct cont *c;
     uint16_t id;
     const char *rest;
@@ -528,7 +528,7 @@ static int q_cont_opt(const scpi_req_t *req, scpi_out_t *out) {
     return SCPI_OK;
 }
 
-static int s_cont(const scpi_req_t *req) {
+CODE_PATH(COLD) static int s_cont(const scpi_req_t *req) {
     const struct cont *c;
     uint16_t id;
     const char *rest;
