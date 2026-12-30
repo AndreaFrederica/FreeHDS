@@ -6,6 +6,10 @@ History was squashed on 2026-11-30 and again on 2026-12-01 (the old commits: tag
 
 ## Unreleased
 
+- Add CH1/2, HOR and Trig quick menus, channel-specific holds and stopped capture restore. FreeHDS gateware can display CH2 alone using dual acquisition.
+- Add background voltage readings and trends to the scope, with shared meter settings, faster meter redraws and faster switching between compatible sub-modes.
+- Allow independent measurement label language and improve Chinese text alignment, meter ranges and short labels.
+
 - **The meter's HOLD, AUTO HOLD and REL show in the current functions too**, after `CURRENT` and the jack: a held or relative current looked live before.
 - **What the leads read while a reading is held:** beside HOLD and AUTO HOLD, `LIVE` with the live reading (`LIVE 12.351`), in the big view
   ([user guide](docs/user-guide.md#live-beside-hold)).

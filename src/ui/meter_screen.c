@@ -40,15 +40,22 @@ void ui_meter_text(char *out, int cap, const char *in) {
     }
 }
 
-int ui_meter_permille(float value, const char *label) {
-    if (!label) {
-        return -1;
-    }
-    float fs = 0;
-    const char *s = label;
+// U15 range labels start with a whole number in the indicated unit (2V, 200mV, 750V...).
+static int range_number(const char **label) {
+    const char *s = *label;
+    int n = 0;
     while (*s >= '0' && *s <= '9') {
-        fs = fs * 10.0f + (float)(*s++ - '0');
+        if (n > 999) return 0;
+        n = n * 10 + (*s++ - '0');
     }
+    *label = s;
+    return n;
+}
+
+int ui_meter_permille(float value, const char *label) {
+    if (!label) return -1;
+    const char *s = label;
+    float fs = (float)range_number(&s);
     switch (*s) {
     case 'p': fs *= 1e-12f; break;
     case 'n': fs *= 1e-9f; break;
@@ -96,7 +103,7 @@ static void status_bar(const ui_meter_view_t *v) {
                    v->current ? UI_RED : UI_BLACK) + 6;
     if (v->have_frame && v->ranged) {
         const char *manual = v->rec && v->alarm ? "MAN" : "MANUAL";  // both tags after it: no room for the word
-        x = gfx_text(x, ui_readout_y(0), ui_tr(v->autorange ? "AUTO" : manual), &font_small,
+        x = gfx_text(x, ui_readout_y(0), v->autorange ? "Auto" : ui_tr(manual), &font_small,
                      v->autorange || v->current ? text : UI_ACCENT) + 6;
     }
     if (v->have_frame && v->range[0]) x = gfx_text(x, ui_readout_y(0), v->range, &font_small, text) + 6;
@@ -254,6 +261,9 @@ static int reading(const ui_meter_view_t *v, int bottom) {
 
 // The wide scale shares a row with the unit. In trend view keep just the ticks and rail.
 static void range_bar(const ui_meter_view_t *v, int y, int width) {
+    // Clamp and process-loop readings use converted units, so show their relative span.
+    const char *unit = v->range;
+    int full = v->clamp[0] || v->loop[0] ? 0 : range_number(&unit);
     int step = width / 40;
     int span = step * 40;
     int x = MARGIN + (width - span) / 2;
@@ -269,10 +279,15 @@ static void range_bar(const ui_meter_view_t *v, int y, int width) {
         if (v->debug && !major) continue;  // reserve runs for the raw frame
         gfx_vline(pos, y + h + 1, major ? 5 : 2, major ? UI_TEXT : UI_MUTED);
         if (v->big && major) {
-            static const char *const labels[] = {"0", "25", "50", "75", "100%"};
-            int left = i == 0 ? pos : i == 40 ? pos - 32 : pos - 16;
+            char label[12];
+            int quarters = (full ? full : 100) * (i / 10);
+            if (quarters % 2) ui_fmt_fixed(label, quarters * 25, 2);
+            else if (quarters % 4) ui_fmt_fixed(label, quarters * 5 / 2, 1);
+            else ui_fmt_fixed(label, quarters / 4, 0);
+            const char *text = i == 40 ? (full ? v->range : "100%") : label;
+            int left = i == 0 ? pos : i == 40 ? pos - 40 : pos - 20;
             int align = i == 0 ? GFX_LEFT : i == 40 ? GFX_RIGHT : GFX_CENTRE;
-            gfx_text_box(left, y + h + 6, 32, 13, labels[i / 10], &font_small, UI_MUTED, align);
+            gfx_text_box(left, y + h + 6, 40, 13, text, &font_small, UI_MUTED, align);
         }
     }
 }

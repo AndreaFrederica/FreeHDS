@@ -52,10 +52,18 @@ typedef struct {
     bool error;     // framing, parity or a missing ACK: drawn red
 } ui_dec_row_t;
 
+struct ui_scope_meter {
+    const char *mode, *range, *state;
+    char reading[22];
+    bool warning;
+    ui_trend_t trend;
+    uint32_t seq;
+};
+
 // Plain data, no pointers into itself, so views compare by their bytes (gfx_view_hash; clear it before filling)
 typedef struct {
     bool running;
-    const char *state;  // "AUTO", "TRIG", "WAIT", "STOP"
+    const char *state;  // "Auto", "Trig", "Wait", "Stop"
     char timebase[10];
     uint8_t trig_ch;  // 1 or 2
     int16_t trig_y;  // trigger level, counts above the centre (source's level plus its position)
@@ -71,6 +79,7 @@ typedef struct {
     int32_t map_start, map_span;  // the screen's window: its first sample (may lie outside) and its length
     int32_t map_trig;  // the trigger's sample, < 0 none
     ui_scope_ch_t ch[2];
+    struct ui_scope_meter meter;
     bool cal_fb;        // CAL tag at the grid's top right: calibration fallback
     bool readouts;      // measurement strip shown
     uint8_t meas_ch;

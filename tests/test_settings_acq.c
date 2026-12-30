@@ -173,6 +173,9 @@ void refs_app_restore(uint16_t v) { (void)v; }
 uint16_t refs_app_state(void) { return 0; }
 bool scheme_contrast(void) { return false; }
 bool scope_ui_dec_table(void) { return false; }
+static unsigned meter_display;
+unsigned scope_ui_meter_display(void) { return meter_display; }
+void scope_ui_set_meter_display(unsigned v) { meter_display = v; }
 bool scope_ui_grid(void) { return true; }
 bool scope_ui_meas_both(void) { return false; }
 void scope_ui_prefs(uint16_t *m, uint8_t *ch, bool *r) { *m = 0, *ch = 1, *r = false; }
@@ -328,11 +331,17 @@ static void ext_block(void) {
     s = stored_rec();
     CHECK(memcmp(&s.ext, &zero, sizeof zero) == 0);  // the defaults are zeros
     ui_language = UI_ZH_CN;
+    meter_display = SCOPE_DMM_TREND;
+    ui_set_readout_language(READOUT_EN);
     clamp_factor = 6670, clamp_on = true;
     alarm_cfg = (struct meteralarm){99999999, -12345678, METERALARM_OUTSIDE, 5};  // every digit counts
     settle();
     s = stored_rec();
     CHECK(s.ext.language == UI_ZH_CN && !strcmp(text_value("language="), "zh-CN"));
+    CHECK(s.ext.meter_display == SCOPE_DMM_TREND);
+    meter_display = 0;
+    CHECK(s.ext.readout_language == READOUT_EN && !strcmp(text_value("readout_language="), "en"));
+    ui_set_readout_language(READOUT_SYSTEM);
     ui_language = UI_EN;
     CHECK(s.ext.clamp_factor == 6670 && settings_ext_valid(&s.ext));
     CHECK(strcmp(text_value("meter_clamp_uv_per_a="), "66700") == 0);
@@ -342,13 +351,14 @@ static void ext_block(void) {
     alarm_cfg = (struct meteralarm){0};
     clamp_factor = METERCLAMP_DEFAULT;  // a power-on: the module's boot state, then the record
     settings_init(MODE_SCOPE);
-    CHECK(ui_language == UI_ZH_CN);
+    CHECK(meter_display == SCOPE_DMM_TREND);
+    CHECK(ui_language == UI_ZH_CN && ui_readout_language == READOUT_EN);
     CHECK(clamp_factor == 6670 && !clamp_on);
     CHECK(alarm_cfg.high == 99999999 && alarm_cfg.low == -12345678 && alarm_cfg.mode == METERALARM_OUTSIDE && alarm_cfg.unit == 5);
     clamp_on = true;
     settings_defaults();
     s = stored_rec();
-    CHECK(ui_language == UI_EN);
+    CHECK(ui_language == UI_EN && ui_readout_language == READOUT_SYSTEM);
     CHECK(clamp_factor == METERCLAMP_DEFAULT && !clamp_on && memcmp(&s.ext, &zero, sizeof zero) == 0);
     CHECK(alarm_cfg.mode == METERALARM_OFF && alarm_cfg.high == 0 && alarm_cfg.low == 0 && alarm_cfg.unit == 0);
     alarm_cfg = (struct meteralarm){5000, 0, METERALARM_ABOVE, 0};

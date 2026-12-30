@@ -393,6 +393,9 @@ static void state_row_texts(void) {
     CHECK(live_is("-0.001"));
     feed_as(METER_DCV, "V", 1, 1234, 1, false);  // a coarser range
     CHECK(live_is("123.4"));
+    newest.range_label = "200V";
+    pass(100);
+    CHECK(!strcmp(view.range, "20V") && view.bar == 617);  // still holding 12.345 V
     feed_as(METER_DCV, "V", 1, 0, 3, true);
     CHECK(live_is("OL"));
     volts(12351);
@@ -569,6 +572,24 @@ static void redraws(void) {
     meter_clear_stats();
     volts(1234);
     pass(3000);  // no toast left
+    // A reading just after a redraw must not wait for the next 50 ms trend slot.
+    meter_ui_redraw();
+    pass(1);
+    newest.value = 1.235;
+    meterfmt_fixed(newest.text, sizeof newest.text, newest.value, 3);
+    seq++;
+    meterfmt_session_feed(&ses, &newest);
+    draws = 0;
+    pass(15);
+    CHECK(draws == 0);
+    pass(1);
+    CHECK(draws == 1 && !strcmp(view.reading, "1.235"));
+    meter_ui_key(KEY_PLAY, now);
+    pass(16);
+    CHECK(view.hold);
+    meter_ui_key(KEY_PLAY, now);
+    pass(16);
+    CHECK(!view.hold);
     stream(1234, 1000);
     int n = stream(1234, 10000);  // 200 frames of one reading: N alone, twice a second
     CHECK(n >= 18 && n <= 20);

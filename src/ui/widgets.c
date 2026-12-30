@@ -91,9 +91,9 @@ int ui_status_bar(const ui_status_t *s) {
     gfx_fill(0, 0, GFX_W, UI_STATUS_H - 1, UI_BG);
     gfx_hline(0, UI_STATUS_H - 1, GFX_W, UI_FRAME);
     // One pill: the state's word (RUN/STOP without one), green running, orange waiting, red stopped
-    const char *word = s->state ? s->state : s->running ? "RUN" : "STOP";
+    const char *word = s->state ? s->state : s->running ? "Run" : "Stop";
     bool stop = !s->running || word[0] == 'S', wait = !stop && word[0] == 'W';
-    ui_tag(2, 1, 17, ui_tr(word), &font_small, stop ? UI_RED : wait ? UI_ACCENT : UI_GREEN, stop ? UI_WHITE : UI_BLACK);
+    ui_tag(2, 1, 17, word, &font_small, stop ? UI_RED : wait ? UI_ACCENT : UI_GREEN, stop ? UI_WHITE : UI_BLACK);
     int r = GFX_W - 2 - 17;
     ui_battery(r, 5, s->battery, s->battery_low, s->battery_charging);
     r = ui_battery_text(r, s->battery, UI_TEXT);
@@ -204,7 +204,7 @@ static bool is_finite(float v) { return v == v && v < 3e38f && v > -3e38f; }
 
 // A trend's bars: each covers G readings from their lowest to their highest and reaches the one before. Returns how many
 // rows the bars newly cross, two colour runs each; DRAW false only counts. K scales a value to rows above BASE, from LO.
-static int trend_bars(const ui_trend_t *t, int g, int ox, int ow, int base, float lo, float k, bool draw) {
+static int trend_bars(const ui_trend_t *t, int g, int ox, int ow, int base, float lo, float k, bool draw, bool envelope) {
     int crossed = 0, was0 = 0, was1 = -1, d = t->slots > 1 ? t->slots - 1 : 1;
     for (int i = -(t->first % g); i < t->n; i += g) {  // a bar keeps its readings as the ring moves on
         int top = 0, bot = -1, from = i > 0 ? i : 0, to = i + g < t->n ? i + g : t->n;
@@ -216,7 +216,7 @@ static int trend_bars(const ui_trend_t *t, int g, int ox, int ow, int base, floa
             if (y1 > bot) bot = y1;
         }
         if (bot >= top) {
-            if (was1 >= was0) {
+            if (!envelope && was1 >= was0) {
                 if (top > was1) top = was1;
                 if (bot < was0) bot = was0;
             }
@@ -224,19 +224,27 @@ static int trend_bars(const ui_trend_t *t, int g, int ox, int ow, int base, floa
             crossed += bot - top + 1 - (b >= a ? b - a + 1 : 0);
             int x0 = ox + ow - 1 - (t->n - 1 - from) * (ow - 1) / d;
             int x1 = to < t->n ? ox + ow - 2 - (t->n - 1 - to) * (ow - 1) / d : ox + ow - 1;
-            if (draw) gfx_fill(x0, top, x1 - x0 + 1, bot - top + 1, t->colour);
+            if (draw && envelope) {
+                // Wide groups on a noisy overlay must leave the scope trace visible between extrema.
+                gfx_hline(x0, top, x1 - x0 + 1, t->colour);
+                if (bot > top) gfx_hline(x0, bot, x1 - x0 + 1, t->colour);
+            } else if (draw) {
+                gfx_fill(x0, top, x1 - x0 + 1, bot - top + 1, t->colour);
+            }
         }
         was0 = top, was1 = bot;
     }
     return crossed;
 }
 
-void ui_trend(int x, int y, int w, int h, const ui_trend_t *t, int most) {
+static void draw_trend(int x, int y, int w, int h, const ui_trend_t *t, int most, bool overlay) {
     if (!gfx_rows_visible(y, h)) return;  // counted several times when noisy: only in its bands
     const int lw = 54, fh = font_small.height;  // scale labels at the right: "-183.3mV" is 54 px in Helvetica 12
     int gw = w - lw - 4, ox = x + 1, ow = gw - 2, oy = y + 2, oh = h - 4;
-    gfx_fill(x, y, w, h, UI_BG);
-    gfx_rect(x, y, gw, h, UI_FRAME);
+    if (!overlay) {
+        gfx_fill(x, y, w, h, UI_BG);
+        gfx_rect(x, y, gw, h, UI_FRAME);
+    }
     float lo = 0, hi = 0;
     bool have = false;
     for (int i = 0; i < t->n; i++) {
@@ -248,6 +256,7 @@ void ui_trend(int x, int y, int w, int h, const ui_trend_t *t, int most) {
         }
     }
     if (!have) {
+        if (overlay) return;
         gfx_text_box(x, y, gw, h, t->n ? "OL" : ui_tr("no readings yet"), &font_small, t->n ? UI_ACCENT : UI_MUTED,
                      GFX_CENTRE);
         return;
@@ -262,12 +271,24 @@ void ui_trend(int x, int y, int w, int h, const ui_trend_t *t, int most) {
     lo -= span / 8;  // headroom
     hi += span / 8;
     float k = (oh - 1) / (hi - lo);
-    if (lo < 0 && hi > 0) {
+    if (!overlay && lo < 0 && hi > 0) {
         gfx_hdots(ox, oy + oh - 1 - (int)(-lo * k + 0.5f), ow, 3, UI_MUTED);  // zero
     }
     int g = 1, base = oy + oh - 1;
-    while (g < 32 && trend_bars(t, g, ox, ow, base, lo, k, false) > most) g *= 2;  // noisy: wider bars
-    trend_bars(t, g, ox, ow, base, lo, k, true);
+    // On the scope count the full height of each bar too: overlapping bars can hide a trace even at low run cost.
+    bool envelope = false;
+    if (overlay) {
+        int height = 0;
+        for (int i = 0; i < t->n; i++) {
+            int c = (t->first + i) % t->cap;
+            if (is_finite(t->lo[c]) && is_finite(t->hi[c])) height += (int)((t->hi[c] - t->lo[c]) * k);
+        }
+        envelope = height > t->n * oh / 4 || trend_bars(t, 1, ox, ow, base, lo, k, false, false) > most;
+        if (envelope) g = 2;
+    } else {
+        while (g < 32 && trend_bars(t, g, ox, ow, base, lo, k, false, false) > most) g *= 2;
+    }
+    trend_bars(t, g, ox, ow, base, lo, k, true, envelope);
     for (int i = 0; i < t->n; i++) {
         int c = (t->first + i) % t->cap;
         if (!(is_finite(t->lo[c]) && is_finite(t->hi[c])) && t->hi[c] > 0) {  // OL at the top edge
@@ -276,13 +297,22 @@ void ui_trend(int x, int y, int w, int h, const ui_trend_t *t, int most) {
     }
     char lh[24], ll[24];
     int lx = x + gw + 4;
+    uint8_t ink = overlay ? t->colour : UI_MUTED;
     ui_fmt_si_short(lh, hi, t->unit), ui_fmt_si_short(ll, lo, t->unit);
     if (!strcmp(lh, ll)) ui_fmt_si(lh, hi, t->unit), ui_fmt_si(ll, lo, t->unit);  // "1.5MHz" twice: all four digits
-    gfx_text_box(lx, y, lw, fh, lh, &font_small, UI_MUTED, GFX_LEFT);
-    gfx_text_box(lx, y + h - fh, lw, fh, ll, &font_small, UI_MUTED, GFX_LEFT);
+    gfx_text_box(lx, y, lw, fh, lh, &font_small, ink, GFX_LEFT);
+    gfx_text_box(lx, y + h - fh, lw, fh, ll, &font_small, ink, GFX_LEFT);
     if (t->span) {
-        gfx_text_box(lx, y + (h - fh) / 2, lw, fh, t->span, &font_small, UI_FRAME, GFX_LEFT);
+        gfx_text_box(lx, y + (h - fh) / 2, lw, fh, t->span, &font_small, overlay ? ink : UI_FRAME, GFX_LEFT);
     }
+}
+
+void ui_trend(int x, int y, int w, int h, const ui_trend_t *t, int most) {
+    draw_trend(x, y, w, h, t, most, false);
+}
+
+void ui_trend_overlay(int x, int y, int w, int h, const ui_trend_t *t) {
+    draw_trend(x, y, w, h, t, 320, true);
 }
 
 #ifndef FLASH_FOR_LOADER  // the loaders' box stays as it was (their bytes unchanged)

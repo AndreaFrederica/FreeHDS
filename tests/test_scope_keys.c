@@ -331,7 +331,7 @@ static void test_holds(void) {
     CHECK(sk_hold(KEY_F3, now, toast, sizeof toast), "F3 hold handled");
     CHECK(sweep() == SCOPE_SWEEP_AUTO, "the hold took the cycle back");
     CHECK(scope_trigger_mv() == 400, "level 50%%: %d mV", scope_trigger_mv());
-    CHECK(scope_hoff() == 0, "trigger point centred: %d", (int)scope_hoff());
+    CHECK(scope_hoff() == 30, "trigger point preserved: %d", (int)scope_hoff());
     // A midpoint within half a count of 0 V is exactly 0 V, on every range and probe (OpenOSC #55)
     for (int r = 0; r < 10; r++) {
         for (int pr = 1; pr <= 100; pr *= 10) {
@@ -369,20 +369,22 @@ static void test_holds(void) {
     CHECK(sk_channel() == 2, "tap: CH2");
     CHECK(sk_hold(KEY_F2, now, toast, sizeof toast), "F2 hold handled");
     CHECK(sk_channel() == 1, "the hold took the channel change back");
-    CHECK(pos_of(1) == 0 && pos_of(2) == 0 && scope_hoff() == 0, "home view: %d %d %d", pos_of(1), pos_of(2), (int)scope_hoff());
+    CHECK(pos_of(1) == 0 && pos_of(2) == -30 && scope_hoff() == 40, "zero CH1 only: %d %d %d", pos_of(1), pos_of(2), (int)scope_hoff());
     scope_set_pos(1, 20);
     scope_set_hoff(40);
     scope_run(false);
     sk_hold(KEY_F2, now, toast, sizeof toast);
-    CHECK(pos_of(1) == 20 && scope_hoff() == 0 && strstr(toast, "Trig point centered"), "stopped: only the trigger point (%s)", toast);
+    CHECK(pos_of(1) == 20 && scope_hoff() == 40 && strstr(toast, "Run first"), "stopped: keep position (%s)", toast);
     scope_run(true);
     scope_set_tref(SCOPE_TREF_LEFT);  // Timebase > Trig point Left: the holds go there, a fast step stops there
     scope_set_hoff(40);
     sk_hold(KEY_F2, now, toast, sizeof toast);
-    CHECK(scope_hoff() == 125 && strstr(toast, "View centered"), "home view, Left: %d (%s)", (int)scope_hoff(), toast);
+    CHECK(scope_hoff() == 40 && pos_of(1) == 0, "zero at Left: %d (%s)", (int)scope_hoff(), toast);
     scope_set_hoff(40);
     sk_hold(KEY_F3, now, toast, sizeof toast);
-    CHECK(scope_hoff() == 125 && strstr(toast, "rig point at left"), "level 50 %%, Left: %d (%s)", (int)scope_hoff(), toast);
+    CHECK(scope_hoff() == 40, "level 50 %%, Left: %d (%s)", (int)scope_hoff(), toast);
+    sk_hold(KEY_HOR, now, toast, sizeof toast);
+    CHECK(scope_hoff() == 125, "HOR respects Left");
     scope_set_tref(SCOPE_TREF_CENTER);
     CHECK(!sk_hold(KEY_F4, now, toast, sizeof toast), "F4 held with the cursors off: the tap opened the menu");
     CHECK(!sk_hold(KEY_PLAY, now, toast, sizeof toast), "Play's hold is scope_ui's");

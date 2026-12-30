@@ -205,7 +205,8 @@ int ui_menu_key(ui_menu_t *m, int key) {
 
 static void draw_title(const ui_menu_t *m, int x, int y, int w) {
     int tx = x + 6;
-    for (int i = 0; i < m->depth; i++) {
+    // A four-level path can run into the row counter. Keep the parent and current page.
+    for (int i = m->depth > 2 ? m->depth - 2 : 0; i < m->depth; i++) {
         bool last = i == m->depth - 1;
         int ty = gfx_text_top(y + 1, 16, &font_medium);  // the header: rows 1-16, its line at 17
         tx = gfx_text(tx, ty, ui_tr(m->stack[i].page->title), &font_medium, last ? UI_ACCENT : UI_MUTED);

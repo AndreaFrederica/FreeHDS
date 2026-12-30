@@ -41,6 +41,9 @@ bool scope_ui_analyze(enum scope_ui_action a);
 bool scope_ui_grid(void);           // Display > Grid: the frame and grid dots shown
 bool scope_ui_meas_both(void);      // Measure > Source Both: CH1 and CH2 panels (with CH2 on), first 4 items
 void scope_ui_set_meas_both(bool on);
+enum scope_meter_display { SCOPE_DMM_OFF, SCOPE_DMM_VALUE, SCOPE_DMM_TREND };
+unsigned scope_ui_meter_display(void);
+void scope_ui_set_meter_display(unsigned display);
 bool scope_ui_span_record(void);    // Measure > Span: Record (the stopped record), else Screen
 void scope_ui_set_span_record(bool on);
 void scope_ui_set_grid(bool on);

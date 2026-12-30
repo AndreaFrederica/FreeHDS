@@ -242,7 +242,7 @@ static void mock_view(void) {
     memset(&view, 0, sizeof view);
     ui_scope_view_t *v = &view;
     v->running = true;
-    v->state = "TRIG";
+    v->state = "Trig";
     strcpy(v->timebase, "1.0ms");  // stock's names, as scope.c gives them
     v->trig_ch = 1;
     v->trig_y = 50 + 12;  // CH1 at +2 div, level 480 mV at 1 V/div = 12 counts
@@ -255,7 +255,7 @@ static void mock_view(void) {
     v->readouts = true;
     v->cards = true;  // just after a key; scope-quiet shows the values alone
     v->meas_ch = 1;
-    static const char *const names[] = {"Freq", "Pk-pk", "Max", "Min"};
+    static const char *const names[] = {"Freq", "Vpp", "Max", "Min"};
     static const char *const values[] = {"250.0 Hz", "3.600 V", "1.800 V", "-1.800 V"};
     for (int i = 0; i < 4; i++) {
         v->meas_name[i] = names[i];
@@ -263,7 +263,7 @@ static void mock_view(void) {
     }
     v->nmeas = 4;
     // As scope_ui.c: OpenOSC's cards; the trigger's edge and level in the top bar. CH1 selected, Trigger mode
-    static const char *const kt[] = {"Scale CH1", "Position", "Trigger", "Analyze"};
+    static const char *const kt[] = {"Scale CH1", "Position", "Trig", "Analyze"};
     static const char *const kv[] = {"1V 1ms", "DC 1X", "CH1 Auto", "Menu"};
     for (int i = 0; i < 4; i++) {
         v->key_title[i] = kt[i];
@@ -904,7 +904,7 @@ static void palette_screen(void) {
 static uint8_t ref_load;  // full_scope's references
 // The fullest screens: the widest texts, and everything that can be on at once (the colour runs' worst cases)
 static void full_scope(const char *dir, const char *name, int nmeas, bool both, bool cursors, bool decode, const char *toast) {
-    static const char *const names[] = {"Pk-pk", "Mean", "Period", "Min", "Freq", "Rise", "Duty", "Amp"};
+    static const char *const names[] = {"Vpp", "Mean", "Period", "Min", "Freq", "Rise", "Duty", "Amp"};
     static const char *const values[] = {"-888.8 mV", "-888.8 mV", "888.8 ms", "-888.8 mV", "~888.8 kHz", ">888.8 us", "88.8 %", "-888.8 mV"};
     mock_view();
     for (int i = 0; i < nmeas; i++) {
@@ -1144,6 +1144,16 @@ int main(int argc, char **argv) {
     view.cards = false;
     scope_screen();
     save(argv[1], "scope-quiet");
+    history(TREND_SLOTS, 3.3f, 0.15f, 0.04f, 1);
+    view.meter = (struct ui_scope_meter){.mode = "DC V", .range = "20V", .state = "Auto", .reading = "3.261V",
+                                         .trend = mv.trend};
+    view.meter.trend.colour = UI_GREEN;
+    scope_screen();
+    save(argv[1], "scope-dmm");
+    history(TREND_SLOTS, 0, 0, 10, 5);
+    scope_screen();
+    save(argv[1], "scope-dmm-noise");
+    view.meter = (struct ui_scope_meter){0};
     view.cards = true;
 
     ui_menu_t m;
@@ -1351,7 +1361,7 @@ int main(int argc, char **argv) {
     ui_scope_scale_value(view.key_value[0], sizeof view.key_value[0], "1V", "10s");
     view.ch[1].on = false;
     view.running = false;
-    view.state = "STOP";
+    view.state = "Stop";
     view.gen = true;
     scope_screen();
     save(argv[1], "scope-stopped");
@@ -1437,7 +1447,7 @@ int main(int argc, char **argv) {
     scope_screen();
     save(argv[1], "toast");
     const char *state = view.state;  // a Stop waiting for an armed capture (ours): WAIT and why
-    view.state = "WAIT";
+    view.state = "Wait";
     strcpy(view.toast, "Waiting for trigger: Stop again to end");
     scope_screen();
     save(argv[1], "toast-stop-wait");
@@ -1491,6 +1501,14 @@ int main(int argc, char **argv) {
     ui_menu_key(&m, KEY_BACK);
     ui_scope_draw(&view, &m);
     save(argv[1], "menu-settings-zh");
+    ui_menu_key(&m, KEY_UP);
+    ui_scope_draw(&view, &m);
+    save(argv[1], "menu-scope-meter-entry-zh");
+    ui_menu_key(&m, KEY_RIGHT);
+    store[UI_MEAS_DMM] = 2;
+    ui_scope_draw(&view, &m);
+    save(argv[1], "menu-scope-meter-zh");
+    store[UI_MEAS_DMM] = 0;
     set(UI_SYS_LANGUAGE, UI_EN);
 
     // Decode strip: UART at 9600 baud, "Hi" frames of 26 columns repeating, one framing error; a clipped frame
@@ -1785,7 +1803,7 @@ int main(int argc, char **argv) {
     scope_screen();
     save(argv[1], "scope-counter-duty");
     {  // the widest values, a space before each unit (2026-12-02)
-        static const char *const mn[] = {"Freq", "Pk-pk", "Counter", "Rise", "Mean", "Duty"};
+        static const char *const mn[] = {"Freq", "Vpp", "Counter", "Rise", "Mean", "Duty"};
         static const char *const mv6[] = {"~999.9 kHz", ">20.00 V", "25.000 MHz", "12.34 ns", "-1.234 mV", "37.5 %"};
         for (int i = 0; i < 6; i++) {
             view.meas_name[i] = mn[i];
@@ -1794,7 +1812,7 @@ int main(int argc, char **argv) {
         view.nmeas = 6;
         scope_screen();
         save(argv[1], "scope-meas-widest");
-        static const char *const n4[] = {"Freq", "Pk-pk", "Max", "Min"};  // Source Both: CH1 and CH2 panels
+        static const char *const n4[] = {"Freq", "Vpp", "Max", "Min"};  // Source Both: CH1 and CH2 panels
         static const char *const v1[] = {"250.0 Hz", "3.600 V", "1.800 V", "-1.800 V"};
         static const char *const v2[] = {"1.0000 kHz", "3.360 V", "3.360 V", "0.000 V"};
         for (int i = 0; i < 4; i++) {

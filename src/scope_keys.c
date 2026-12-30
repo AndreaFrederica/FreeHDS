@@ -40,22 +40,32 @@ SLOW bool sk_vdiv_step(int ch, bool up) {
     return want != c.uv && scope_set_vdiv_uv(ch, want);
 }
 
-static bool ch2_on(void) {
+static bool selected_off;
+
+static bool visible(int ch) {
     struct scope_channel c;
-    scope_channel(2, &c);
+    scope_channel(ch, &c);
     return c.on;
+}
+
+void sk_select(int ch) {
+    sel = ch == 2 ? 2 : 1;
+    selected_off = !visible(sel);  // explicit selection for preconfiguration
+    undo.key = 0;
 }
 
 SLOW void sk_init(void) {
     focus = before = SK_TRIG;
     scale_seen = 0;
     sel = 1;
+    selected_off = false;
     undo.key = 0;
     cur = (struct sk_cursors){false, 0, {100, 200}, {50, -50}};
 }
 
 static void sync(void) {
-    if (sel == 2 && !ch2_on()) sel = 1;
+    if (visible(sel)) selected_off = false;
+    else if (!selected_off) sel = (uint8_t)(3 - sel);
 }
 
 enum sk_focus sk_focus(void) { return focus; }
@@ -283,13 +293,13 @@ SLOW static void soft(enum sk_focus f, int key, char *t, size_t n) {
         undo.run = si.running;
         scope_choose_sweep(next);  // F3's card shows the sweep; stopped, nothing else would tell it waits
         if (!si.running) cat(t, n, ui_sweep_names[next], " at Run", 0);
-    } else if (ch2_on()) {
+    } else if (visible(3 - sel)) {
         undo.key = (uint8_t)key;
         undo.prev = sel;
         sel = (uint8_t)(3 - sel);
         announce(t, n);
     } else {
-        cat(t, n, "CH2 is off", 0, 0);
+        cat(t, n, sel == 1 ? "CH2 is off" : "CH1 is off", 0, 0);
     }
 }
 
@@ -308,7 +318,7 @@ static void analyze(char *t, size_t n) {
     announce(t, n);
 }
 
-bool sk_key(int key, unsigned rep, uint32_t now, char *t, size_t n) {
+SLOW bool sk_key(int key, unsigned rep, uint32_t now, char *t, size_t n) {
     t[0] = 0;
     sync();
     switch (key) {
@@ -340,6 +350,21 @@ bool sk_key(int key, unsigned rep, uint32_t now, char *t, size_t n) {
     default: cursor_key(key, rep, t, n); break;
     }
     return true;
+}
+
+SLOW void sk_quick_arrow(int page, int key, unsigned rep, uint32_t now, char *t, size_t n) {
+    t[0] = 0;
+    sync();
+    if (page == KEY_CH12) {
+        if (key == KEY_LEFT || key == KEY_RIGHT) sk_select(3 - sel);
+        else if (scale_due(key, rep, now)) scale_key(key, t, n);
+    } else if (key == KEY_LEFT || key == KEY_RIGHT) {
+        hpos_key(key, rep, t, n);
+    } else if (page == KEY_HOR) {
+        if (scale_due(key, rep, now)) scale_key(key == KEY_UP ? KEY_LEFT : KEY_RIGHT, t, n);
+    } else {
+        level_key(key, rep, t, n);
+    }
 }
 
 SLOW bool sk_back(char *t, size_t n) {
@@ -412,12 +437,24 @@ SLOW bool sk_hold(int key, uint32_t now, char *t, size_t n) {
     }
     case KEY_F2:
         if (tapped) sel = undo.prev;
-        sk_home_view(t, n);
+        sync();
+        if (scope_set_pos(sel, 0)) cat(t, n, sel == 1 ? "CH1" : "CH2", " pos 0", 0);
+        else cat(t, n, "Position: Run first", 0, 0);
         return true;
     case KEY_F3:
         if (tapped && undo.run) scope_set_sweep((enum scope_sweep)undo.prev);  // the tap's cycle was not meant
         else if (tapped) scope_choose_sweep((enum scope_sweep)undo.prev);
-        sk_level_50(t, n);
+        // fall through
+    case KEY_TRIG: {
+        struct scope_trigger tr;
+        scope_trigger(&tr);
+        if (tr.gen) cat(t, n, "Trigger source Gen: no level", 0, 0);
+        else cat(t, n, level_midpoint() ? "Level 50%" : "No signal", 0, 0);
+        return true;
+    }
+    case KEY_HOR:
+        scope_horizontal_home();
+        cat(t, n, scope_can_zoom() ? "Capture restored" : "Trig point ", scope_can_zoom() ? 0 : home_text(), 0);
         return true;
     case KEY_F4:
         if (!cur.on) return false;  // the tap opened the menu

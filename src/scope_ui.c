@@ -22,6 +22,8 @@
 #include "lcd.h"
 #include "log.h"
 #include "modes.h"
+#include "meter.h"
+#include "meter_ui.h"
 #include "oscfmt.h"
 #include "powermgr.h"
 #include "refs.h"
@@ -60,6 +62,7 @@ static uint64_t shown;  // gfx_view_hash of the view last drawn
 static bool force = true;
 static uint32_t last_draw, last_check, last_meas, last_decode, toast_until;
 static uint32_t decode_gap = DECODE_MS;  // between decode captures: on the 1 MB board it grows with the time they take
+static int quick;  // KEY_CH12, KEY_HOR or KEY_TRIG overrides the cards and arrows
 static uint32_t cards_start;  // the F-key or arrow that brought the cards up
 static bool cards_on;         // a latch, not a deadline (no wrap); fill() copies it into the view it clears
 #define CARDS_MS 4000U
@@ -87,6 +90,12 @@ static bool readouts = true;
 static bool grid = true;  // the FPGA's frame and grid dots
 // Measure > Span = Record: stopped, the voltage items come from the stored record, read once per stop and setting
 static bool span_record;
+static unsigned meter_display;
+
+unsigned scope_ui_meter_display(void) { return meter_display; }
+void scope_ui_set_meter_display(unsigned display) {
+    meter_display = display <= SCOPE_DMM_TREND ? display : SCOPE_DMM_OFF;
+}
 // Trigger > Save on Single: a finished Single (scope_info.singles moved) makes a save due this long after, once the
 // stopped trace, STOP and a panel refresh from it are on the screen
 #define SINGLE_SAVE_MS 700U
@@ -109,7 +118,7 @@ static const struct {
     const char *unit;
 } MEAS[] = {
     {UI_MEAS_FREQ, "Freq", OSCFMT_FREQ, "Hz"},   {UI_MEAS_PERIOD, "Period", OSCFMT_PERIOD, "s"},
-    {UI_MEAS_PKPK, "Pk-pk", OSCFMT_PKPK, "V"},   {UI_MEAS_MAX, "Max", OSCFMT_MAX, "V"},
+    {UI_MEAS_PKPK, "Vpp", OSCFMT_PKPK, "V"},   {UI_MEAS_MAX, "Max", OSCFMT_MAX, "V"},
     {UI_MEAS_MIN, "Min", OSCFMT_MIN, "V"},       {UI_MEAS_MEAN, "Mean", OSCFMT_AVERAGE, "V"},
     {UI_MEAS_RMS, "RMS", OSCFMT_RMS, "V"},       {UI_MEAS_RISE, "Rise", OSCFMT_RTIME, "s"},
     {UI_MEAS_FALL, "Fall", OSCFMT_FTIME, "s"},
@@ -355,7 +364,7 @@ SLOW static const char *i2c_text(uint16_t id) {
 // Type's step past I2C while CH2, its second line, is off
 SLOW static int32_t i2c_step(int32_t v) {
     if (v != SCOPE_TK_I2C || !scope_can_i2c() || scope_i2c_both()) return v;
-    toast("I2C needs CH2 on", "", board_millis());
+    toast(op_get(UI_CH1_ON) ? "I2C needs CH2 on" : "I2C needs CH1 on", "", board_millis());
     return op_get(UI_TRIG_KIND) == SCOPE_TK_SERIAL ? SCOPE_TK_EDGE : SCOPE_TK_SERIAL;
 }
 
@@ -368,6 +377,10 @@ SLOW static const char *ser_warning(const char **why) {
     struct scope_trigger t;
     scope_trigger(&t);
     if (t.kind == SCOPE_TK_I2C && !scope_i2c_both()) {
+        if (t.source == 2) {
+            if (why) *why = "CH1 is off: CH2's falling edge triggers";
+            return "CH1 off";
+        }
         if (why) *why = "CH2 is off: CH1's falling edge triggers";
         return "CH2 off";
     }
@@ -403,7 +416,29 @@ SLOW static void ser_warn(uint32_t now) {
     }
 }
 
+SLOW static bool channel_on(int ch) {
+    struct scope_channel c;
+    scope_channel(ch, &c);
+    return c.on;
+}
+
+static bool both_visible(void) { return channel_on(1) && channel_on(2); }
+
+static uint8_t measured_channel(void) {
+    return channel_on(meas_ch) ? meas_ch : (uint8_t)(3 - meas_ch);
+}
+
+static bool meter_row(uint16_t id) {
+    return (id >= UI_METER_LOOP_PRESET && id <= UI_METER_CLAMP_FACTOR) ||
+           (id >= UI_METER_SPAN && id <= UI_METER_ALARM_LOW);
+}
+
 static int32_t op_get(uint16_t id) {
+    if (meter_row(id)) return meter_ui_setting(id);
+    if (id == UI_DMM_MODE) {
+        enum meter_func f = meter_target();
+        return f <= METER_ACMV ? (int32_t)f : METER_DCV;
+    }
     if (i2c_row(id)) return i2c_get(id);
     struct scope_channel c;
     struct scope_trigger t;
@@ -439,6 +474,9 @@ static int32_t op_get(uint16_t id) {
         scope_segs(&s);
         return s.all;
     }
+    case UI_MEAS_DMM: return meter_display;
+    case UI_MEAS_DMM_SPAN: return meter_ui_trend_span();
+    case UI_MEAS_LANGUAGE: return ui_readout_language;
     case UI_MEAS_SPAN: return span_record;
     case UI_CH1_POS: case UI_CH2_POS: return c.pos * 4;  // hundredths of a division
     case UI_DISP_CURSORS: return sk_cursors()->on;
@@ -471,7 +509,7 @@ static int32_t op_get(uint16_t id) {
     case UI_TRGOUT_LEVEL: return (int32_t)trigout_level();
     case UI_TRGOUT_INVERT: return trigout_inverted();
     case UI_DEC_VIEW: return dec_table;
-    case UI_MEAS_SOURCE: return meas_both ? 2 : meas_ch - 1;  // CH1, CH2, Both
+    case UI_MEAS_SOURCE: return !both_visible() ? measured_channel() - 1 : meas_both ? 2 : meas_ch - 1;  // CH1, CH2, Both
     case UI_DISP_READOUTS: return readouts;
     case UI_GEN_OUTPUT: return gen_is_on();
     case UI_GEN_SHAPE: return (int32_t)gen_shape_now();  // menu order: gen.h's
@@ -498,27 +536,23 @@ static int32_t op_get(uint16_t id) {
     }
 }
 
-SLOW static bool ch2_on(void) {
-    struct scope_channel c;
-    scope_channel(2, &c);
-    return c.on;
-}
-
 SLOW static void refused(enum trigout_err e) {
     if (e) toast(trigout_why(e), "", board_millis());
 }
 
-// The row's steps past a source that isn't there: CH2 off, or Gen refused
+// Follow the user's step direction through the available sources.
 SLOW static void set_trig_source(int v) {
     int was = (int)op_get(UI_TRIG_SOURCE);
-    if (v == 1 && !ch2_on()) v = was == 0 ? 2 : 0;
-    if (v != 2) {
-        scope_set_source(v + 1);
-        return;
+    int step = v == (was + 1) % 3 ? 1 : 2;
+    for (; v != was; v = (v + step) % 3) {
+        if (v < 2) {
+            if (scope_set_source(v + 1)) return;
+        } else if (scope_can_trgout()) {
+            enum trigout_err e = trigout_source_gen();
+            if (!e) return;
+            refused(e);
+        }
     }
-    enum trigout_err e = trigout_source_gen();
-    refused(e);
-    if (e) scope_set_source(was == 1 ? 1 : ch2_on() ? 2 : 1);
 }
 
 // The V/div the row's name V is, which the probe may not allow; false then
@@ -538,6 +572,14 @@ SLOW static void vdiv_row(uint16_t id, int32_t v) {
 }
 
 SLOW static void op_set(uint16_t id, int32_t v) {
+    if (meter_row(id)) {
+        meter_ui_set_setting(id, v);
+        return;
+    }
+    if (id == UI_DMM_MODE) {
+        if (!meter_select_voltage((enum meter_func)v)) toast("Busy, try again", "", board_millis());
+        return;
+    }
     int row = meas_row(id);
     if (row >= 0) {
         meas_on = (uint16_t)(v ? meas_on | 1U << row : meas_on & ~(1U << row));
@@ -554,7 +596,10 @@ SLOW static void op_set(uint16_t id, int32_t v) {
         return;
     }
     switch (id) {
-    case UI_CH2_ON: scope_set_display(2, v != 0); break;
+    case UI_CH1_ON: case UI_CH2_ON:
+        if (!scope_set_display(ch_of(id), v != 0)) toast("Run first", "", board_millis());
+        last_meas = 0;
+        break;
     case UI_CH1_VDIV: case UI_CH2_VDIV: vdiv_row(id, v); break;
     case UI_CH1_PROBE: case UI_CH2_PROBE: scope_set_probe(ch_of(id), v == 3 ? 1000 : v == 2 ? 100 : v == 1 ? 10 : 1); break;
     case UI_CH1_COUPLING: case UI_CH2_COUPLING: scope_set_input(ch_of(id), (enum scope_input)v); break;
@@ -581,6 +626,9 @@ SLOW static void op_set(uint16_t id, int32_t v) {
         scope_segment_show(s.shown, v != 0);
         break;
     }
+    case UI_MEAS_DMM: scope_ui_set_meter_display(v); break;
+    case UI_MEAS_DMM_SPAN: meter_ui_set_trend_span((uint8_t)v); break;
+    case UI_MEAS_LANGUAGE: ui_set_readout_language(v); break;
     case UI_MEAS_SPAN: scope_ui_set_span_record(v != 0); break;
     case UI_CH1_POS: case UI_CH2_POS: scope_set_pos(ch_of(id), (int)((v + (v < 0 ? -2 : 2)) / 4)); break;
     case UI_DISP_CURSORS: sk_cursors_set(v != 0); break;  // on: the arrows move them
@@ -670,10 +718,15 @@ static void auto_toggle(uint32_t now);
 
 SLOW static void op_action(uint16_t id) {
     char buf[40];
-    if (id == UI_AN_AUTOSET) {
+    if (id == UI_METER_LOOP_RESET) {
+        meter_ui_set_setting(id, 0);
+    } else if (id == UI_DMM_AUTO || id == UI_DMM_STEP) {
+        bool ok = id == UI_DMM_AUTO ? meter_autorange() : meter_range_step();
+        if (!ok) toast("Range change failed", "", board_millis());
+    } else if (id == UI_AN_AUTOSET) {
         menu.depth = 0;
         auto_toggle(board_millis());
-    } else if (id == UI_AN_HOME || id == UI_AN_LEVEL50) {  // the same as the F2 and F3 holds; the menu closes
+    } else if (id == UI_AN_HOME || id == UI_AN_LEVEL50) {  // these menu actions also restore horizontal position
         if (id == UI_AN_HOME) sk_home_view(buf, sizeof buf);
         else sk_level_50(buf, sizeof buf);
         menu.depth = 0;
@@ -697,8 +750,8 @@ SLOW static void op_action(uint16_t id) {
         toast(scope_force_trigger() ? "Forced" : "Force: Run first", "", board_millis());
     } else if (id == UI_REF_SAVE || id == UI_REF_CLEAR) {  // the menu stays open: the toast shows over it
         bool save = id == UI_REF_SAVE;
-        if (save && refs_app_source() == 2 && !ch2_on()) {
-            toast("CH2 is off", "", board_millis());
+        if (save && !channel_on(refs_app_source())) {
+            toast(refs_app_source() == 1 ? "CH1 is off" : "CH2 is off", "", board_millis());
             return;
         }
         enum ref_result r = !res_record_may_read() ? REF_BUSY
@@ -715,6 +768,10 @@ SLOW static void op_action(uint16_t id) {
 }
 
 static bool op_enabled(uint16_t id) {
+    if (meter_row(id)) return id != UI_METER_LOG;  // logging requires the foreground meter
+    if (id == UI_DMM_MODE) return meter_display != SCOPE_DMM_OFF;
+    if (id == UI_DMM_AUTO || id == UI_DMM_STEP)
+        return meter_display != SCOPE_DMM_OFF && meter_target() <= METER_ACV && !meter_busy();
     if (meas_row(id) >= 0) return true;
     if (id == UI_CH1_FINE || id == UI_CH2_FINE) return scope_can_fine();
     if (ser_row(id)) return ser_enabled(id);
@@ -727,6 +784,7 @@ static bool op_enabled(uint16_t id) {
     case UI_TRGOUT_SIGNAL: return trigout() == TRIGOUT_COMP;
     case UI_TRGOUT_WIDTH: return trigout() != TRIGOUT_COMP || !trigout_wave();
     case UI_TRGOUT_LEVEL: return trigout() != TRIGOUT_COMP;
+    case UI_CH1_ON: return scope_can_hide_ch1();
     case UI_CH2_ON: case UI_CH1_VDIV: case UI_CH2_VDIV: case UI_TB_SCALE: case UI_TRIG_EDGE:
     case UI_TRIG_SWEEP: case UI_TRIG_SAVE: case UI_DISP_READOUTS: case UI_SYS_BRIGHTNESS: case UI_SYS_ABOUT:
     case UI_GEN_OUTPUT: case UI_SYS_DIM: case UI_SYS_AUTOOFF: case UI_SYS_DEFAULTS: case UI_SYS_WAKE: case UI_SYS_SCHEME: case UI_SYS_LANGUAGE:
@@ -740,12 +798,14 @@ static bool op_enabled(uint16_t id) {
     case UI_DEC_FORMAT: return decode_is_uart(decode_proto()) && !dec_table;
     case UI_DEC_BAUD: return decode_has_baud(decode_proto()) && decode_proto() != DECODE_CAN;
     case UI_DEC_BITRATE: return decode_proto() == DECODE_CAN;
-    case UI_TRIG_SOURCE: return ch2_on() || scope_can_trgout();
-    case UI_MEAS_SOURCE: return ch2_on();
+    case UI_TRIG_SOURCE: return both_visible() || scope_can_trgout();
+    case UI_MEAS_DMM: return true;
+    case UI_MEAS_DMM_SPAN: return meter_display == SCOPE_DMM_TREND;
+    case UI_MEAS_SOURCE: return both_visible();
     case UI_CH1_PROBE: case UI_CH2_PROBE: case UI_DISP_CURSORS: case UI_AN_HOME: case UI_AN_LEVEL50: case UI_AN_AUTOSET:
     case UI_SYS_SELFCAL: case UI_SYS_TRIMS: case UI_SYS_TRIMRESET: case UI_SYS_FPGA: return true;
     case UI_CH1_COUPLING: case UI_CH2_COUPLING: case UI_CH1_BWLIMIT: case UI_CH2_BWLIMIT: case UI_DISP_GRID:
-    case UI_SYS_BEEP: case UI_TB_MODE: case UI_TB_TREF: case UI_ACQ_MODE: case UI_MEAS_SPAN: return true;
+    case UI_SYS_BEEP: case UI_TB_MODE: case UI_TB_TREF: case UI_ACQ_MODE: case UI_MEAS_SPAN: case UI_MEAS_LANGUAGE: return true;
     case UI_TB_POS: return !scope_hoff_rolling();  // stock ignores the offset while rolling
     case UI_TB_FINE: return scope_can_fine();
     case UI_TRIG_KIND: case UI_TRIG_LEVEL2: case UI_TRIG_WHEN: case UI_TRIG_HOLD: case UI_TRIG_NTH:
@@ -766,7 +826,7 @@ static bool op_enabled(uint16_t id) {
     }
     case UI_DISP_PERSIST: return scope_can_persist();  // an older image of ours shows the row muted
     case UI_DISP_CLEAR: return scope_can_clear();
-    case UI_REF_SOURCE: return ch2_on() || refs_app_source() == 2;
+    case UI_REF_SOURCE: return both_visible() || !channel_on(refs_app_source());
     case UI_REF_SLOT: case UI_REF_SAVE: return true;
     case UI_TRIG_FORCE: {  // stock writes nothing while stopped
         struct scope_info si;
@@ -853,14 +913,15 @@ static bool record_now(void) {
     scope_info(&si);
     if (!span_record || si.running) return false;
     struct scope_channel c;
-    scope_channel(meas_ch, &c);
-    uint32_t key = si.stops << 16 ^ (uint32_t)meas_ch << 12 ^ (uint32_t)c.range << 4 ^ c.probe;
+    uint8_t measured = measured_channel();
+    scope_channel(measured, &c);
+    uint32_t key = si.stops << 16 ^ (uint32_t)measured << 12 ^ (uint32_t)c.range << 4 ^ c.probe;
     bool same = rec.ok && rec.key == key;
     if (same || !res_record_may_read()) return same;
     struct scope_window w;
     scope_window(&w);
     c.range = c.rec_range;  // the record's
-    rec.ok = w.len && deep_measure(meas_ch, 0, w.len, 1.0f, (float)sk_range_tip_mv(&c) / 1000.0f, c.rec_pos, &rec.w);
+    rec.ok = w.len && deep_measure(measured, 0, w.len, 1.0f, (float)sk_range_tip_mv(&c) / 1000.0f, c.rec_pos, &rec.w);
     rec.key = key;
     return rec.ok;
 }
@@ -885,7 +946,7 @@ static void unit_space(char *o) {
 }
 
 // Both panels: CH1 and CH2 while CH2 is on (else CH1 alone)
-static bool both_shown(void) { return meas_both && ch2_on(); }
+static bool both_shown(void) { return meas_both && both_visible(); }
 
 static void measure_channel(int ch, char text[MEAS_N][14], bool from_record) {
     struct scope_meas m;
@@ -911,7 +972,6 @@ static void measure_channel(int ch, char text[MEAS_N][14], bool from_record) {
 }
 
 static void measure_refresh(void) {
-    if (meas_ch == 2 && !ch2_on()) meas_ch = 1;
     if (both_shown()) {  // the screen's values: a record read per channel would hold the buffer twice as long
         rec.shown = false;
         measure_channel(1, meas_text[0], false);
@@ -919,7 +979,7 @@ static void measure_refresh(void) {
         return;
     }
     bool from_record = rec.shown = record_now();
-    measure_channel(meas_ch, meas_text[0], from_record);
+    measure_channel(measured_channel(), meas_text[0], from_record);
 }
 
 static void copy(char *dst, size_t n, const char *src) {
@@ -1113,6 +1173,37 @@ SLOW static void fill_segments(ui_scope_view_t *v) {
     strncat(v->seg, num, sizeof v->seg - strlen(v->seg) - 1U);
 }
 
+static void card(ui_scope_view_t *v, unsigned i, const char *title, const char *value, uint8_t colour) {
+    v->key_title[i] = title;
+    copy(v->key_value[i], sizeof v->key_value[i], value);
+    v->key_colour[i] = colour;
+}
+
+SLOW static void quick_cards(ui_scope_view_t *v, const struct scope_channel *c, const struct scope_trigger *t) {
+    v->key_sel = 1;
+    if (quick == KEY_CH12) {
+        uint8_t colour = !c->on ? UI_MUTED : sk_channel() == 1 ? UI_CH1 : UI_CH2;
+        card(v, 0, sk_channel() == 1 ? "Channel 1" : "Channel 2", c->on ? "ON" : "OFF", colour);
+        card(v, 1, "Coupling", ui_input_names[c->input], colour);
+        card(v, 2, "Probe", ui_probe_names[sk_probe_idx(c)], colour);
+        card(v, 3, "Menu", sk_vdiv_name(c), colour);
+    } else if (quick == KEY_HOR) {
+        char depth[16];
+        ui_fmt_fixed(depth, (int32_t)scope_depth_format(), 0);
+        card(v, 0, "Acquire", ui_acq_modes[scope_acq()], 0);
+        card(v, 1, "Record", depth, scope_can_depth() ? 0 : UI_MUTED);
+        card(v, 2, "Fine", scope_vernier() ? "ON" : "OFF", scope_can_fine() ? 0 : UI_MUTED);
+        card(v, 3, "Timebase", v->timebase, 0);
+    } else {
+        static const char *const edges[] = {"Rising", "Falling", "Either"};
+        uint8_t colour = v->key_colour[2];
+        card(v, 0, "Source", t->gen ? "Gen" : t->source == 2 ? "CH2" : "CH1", colour);
+        card(v, 1, "Edge", edges[t->edge], colour);
+        card(v, 2, "Sweep", ui_sweep_names[t->sweep], colour);
+        card(v, 3, "Trig", "Menu", colour);
+    }
+}
+
 static void fill(ui_scope_view_t *v) {
     struct scope_info si;
     struct scope_trigger t;
@@ -1127,7 +1218,8 @@ static void fill(ui_scope_view_t *v) {
     memcpy(toast_keep, v->toast, sizeof toast_keep);
     memset(v, 0, sizeof *v);
     memcpy(v->toast, toast_keep, sizeof toast_keep);
-    v->cards = cards_on;
+    if (meter_display) meter_ui_overlay(&v->meter, meter_display == SCOPE_DMM_TREND);
+    v->cards = cards_on || quick;
     v->msg_title = msg;
     v->msg_keys = msg ? msg_keys : 0;
     v->msg_text = msg ? about_text : 0;
@@ -1149,8 +1241,8 @@ static void fill(ui_scope_view_t *v) {
     }
 
     v->running = si.running;
-    static const char *const states[] = {"STOP", "AUTO", "TRIG", "WAIT"};
-    v->state = si.running ? states[si.state] : "STOP";
+    static const char *const states[] = {"Stop", "Auto", "Trig", "Wait"};
+    v->state = si.running ? states[si.state] : "Stop";
     const char *tb = scope_timebase_name();  // "5.0us" -> "5.0µs"
     for (size_t i = 0, o = 0; tb[i] && o + 1 < sizeof v->timebase; i++, o++) {
         v->timebase[o] = tb[i] == 'u' ? UI_MICRO[0] : tb[i];
@@ -1184,7 +1276,7 @@ static void fill(ui_scope_view_t *v) {
     v->cal_fb = (si.fallbacks & SCOPE_FB_RECORD) != 0;
     v->readouts = readouts;
     v->meas_both = both_shown();
-    v->meas_ch = v->meas_both ? 1 : meas_ch;
+    v->meas_ch = v->meas_both ? 1 : measured_channel();
     v->meas_record = rec.shown;
     unsigned max = v->meas_both ? UI_SCOPE_MEAS_BOTH : UI_SCOPE_MEAS;
     for (unsigned i = 0; i < MEAS_N && v->nmeas < max; i++) {
@@ -1203,14 +1295,14 @@ static void fill(ui_scope_view_t *v) {
     char ch_name[4] = {'C', 'H', (char)('0' + sk_channel()), 0};
     v->key_title[0] = sk_channel() == 2 ? "Scale CH2" : "Scale CH1";
     v->key_title[1] = "Position";
-    v->key_title[2] = "Trigger";
+    v->key_title[2] = "Trig";
     v->key_title[3] = cu->on ? "Cursor" : "Analyze";
     ui_scope_scale_value(v->key_value[0], sizeof v->key_value[0], sk_vdiv_name(sc), v->timebase);
     ui_scope_input_value(v->key_value[1], sizeof v->key_value[1], sk_channel(),
                          ui_input_names[sc->input <= SCOPE_IN_GND ? sc->input : 0], ui_probe_names[sk_probe_idx(sc)]);
     ch_name[2] = (char)('0' + t.source);
     cat3(v->key_value[2], sizeof v->key_value[2], t.gen ? "Gen" : ch_name, " ",
-         ui_tr(scope_hoff_rolling() ? "Roll" : ui_sweep_names[t.sweep % 3]));  // the menu's words
+         scope_hoff_rolling() ? "Roll" : ui_sweep_names[t.sweep % 3]);
     copy(v->key_value[3], sizeof v->key_value[3], cu->on ? sk_cursor_name() : "Menu");  // the line the arrows move
     v->trig_edge = t.edge;
     if (t.gen) copy(v->trig_level, sizeof v->trig_level, "Gen");
@@ -1221,6 +1313,11 @@ static void fill(ui_scope_view_t *v) {
     v->key_colour[2] = t.gen ? UI_ACCENT : t.source == 2 ? UI_CH2 : UI_CH1;
     v->key_colour[3] = cu->on ? UI_PINK : 0;
     v->key_sel = dec_table && decode_proto() != DECODE_OFF ? 0 : (uint8_t)(sk_focus() + 1);  // the arrows' owner
+    if (!sc->on) {
+        v->key_colour[0] = v->key_colour[1] = UI_MUTED;
+        copy(v->key_value[1], sizeof v->key_value[1], sk_channel() == 1 ? "CH1 OFF" : "CH2 OFF");
+    }
+    if (quick) quick_cards(v, sc, &t);
     v->gen_hz = (int32_t)(gen_out_freq() + 0.5);
     v->gen_mvpp = (int32_t)gen_amplitude_mv();
     v->gen_offset_mv = (int32_t)gen_offset_mv();
@@ -1231,7 +1328,7 @@ static void fill(ui_scope_view_t *v) {
     for (unsigned n = 0; n < UI_SCOPE_REFS; n++) refs_app_scale(n, &v->ref_gain[n], &v->ref_from[n], &v->ref_to[n]);
     refs_app_layer(v);
     if (cu->on) {  // the scale of the trace drawn: stock's stopped record keeps its own
-        int k = meas_ch == 2 && c[1].on ? 1 : 0;
+        int k = measured_channel() - 1;
         v->cursors = true;
         v->cur_sel = cu->line % 3U;
         v->cur_axis = cu->line / 3U;
@@ -1286,6 +1383,7 @@ SLOW void scope_ui_init(const char *version) {
     static bool keys_ready;  // the mode and the cursors stay as they were over a trip to the meter
     if (!keys_ready) sk_init();
     keys_ready = true;
+    quick = 0;
     ui_trigout_offer(scope_can_trgout());
     ui_serial_offer(scope_can_serial(), scope_can_i2c());
     trig_rows_kind = 0xFE;
@@ -1304,6 +1402,7 @@ SLOW void scope_ui_init(const char *version) {
 // ---- the message box and toast, for selfcal_ui.c ----
 
 SLOW void scope_ui_msg(const char *title, const char *text, const ui_key_t *keys) {
+    quick = 0;
     view.msg_title = title;
     about_text = text;
     view.msg_keys = keys;
@@ -1373,10 +1472,74 @@ SLOW static void auto_toggle(uint32_t now) {
     force = true;
 }
 
-static void direct_key(int key, unsigned rep, uint32_t now) {
+SLOW static void next_depth(void) {
+    if (!scope_can_depth()) return;
+    uint32_t full = scope_depth_whole(true);
+    uint32_t current = scope_depth();
+    unsigned i = 0;
+    if (current < full) {
+        while (i + 1 < SCOPE_DEPTHS && scope_depth_value(i) <= current) i++;
+    }
+    uint32_t next = scope_depth_value(i);
+    scope_set_depth(next < full ? next : scope_depth_max());
+}
+
+SLOW static void quick_function(int key) {
+    int ch = sk_channel();
+    if (key == KEY_F4) {
+        const ui_page_t *page = quick == KEY_HOR ? &ui_horizontal_menu : quick == KEY_TRIG ? &ui_trigger_menu :
+                                ch == 1 ? &ui_ch1_menu : &ui_ch2_menu;
+        quick = 0;
+        ui_menu_open(&menu, page, &ops);
+    } else if (quick == KEY_CH12) {
+        if (key == KEY_F1) sk_select(3 - ch);
+        else {
+            uint16_t id = key == KEY_F2 ? UI_CH1_COUPLING : UI_CH1_PROBE;
+            if (ch == 2) id += UI_CH_STRIDE;
+            op_set(id, (op_get(id) + 1) % (key == KEY_F2 ? 3 : 4));
+        }
+    } else if (quick == KEY_HOR) {
+        if (key == KEY_F1) {
+            unsigned next = (unsigned)scope_acq() + 1;
+            op_set(UI_ACQ_MODE, ui_acq_modes[next] ? (int32_t)next : 0);
+        } else if (key == KEY_F2) next_depth();
+        else if (scope_can_fine()) scope_set_vernier(!scope_vernier());
+    } else if (key == KEY_F1) {
+        set_trig_source((op_get(UI_TRIG_SOURCE) + 1) % 3);
+    } else if (key == KEY_F2) {
+        int edge = (int)op_get(UI_TRIG_EDGE);
+        if (edge != SCOPE_EDGE_FALL || !scope_set_edge(SCOPE_EDGE_EITHER))
+            scope_set_edge(edge == SCOPE_EDGE_RISE ? SCOPE_EDGE_FALL : SCOPE_EDGE_RISE);
+    } else {
+        scope_choose_sweep((enum scope_sweep)((op_get(UI_TRIG_SWEEP) + 1) % 3));
+    }
+}
+
+SLOW static void direct_key(int key, unsigned rep, uint32_t now) {
     struct scope_info si;
-    struct scope_trigger t;
     char buf[40];
+    if (key == KEY_CH12 || key == KEY_HOR || key == KEY_TRIG) {
+        menu.depth = 0;
+        if (key == KEY_CH12 && quick == key) sk_select(3 - sk_channel());
+        else quick = quick == key ? 0 : key;
+        view.toast[0] = 0;
+        force = true;
+        return;
+    }
+    if (quick) {
+        force = true;
+        if (key >= KEY_F1 && key <= KEY_F4) {
+            quick_function(key);
+            return;
+        }
+        if (key >= KEY_UP && key <= KEY_RIGHT) {
+            sk_quick_arrow(quick, key, rep, now, buf, sizeof buf);
+            if (buf[0]) toast(buf, "", now);
+            return;
+        }
+        if (key != KEY_PLAY) quick = 0;
+        if (key == KEY_BACK) return;
+    }
     if (table_key(key, rep)) {
         force = true;
         return;
@@ -1387,26 +1550,12 @@ static void direct_key(int key, unsigned rep, uint32_t now) {
         return;
     }
     scope_info(&si);
-    scope_trigger(&t);
     switch (key) {
     case KEY_F4: ui_menu_open(&menu, &ui_analyze_menu, &ops); break;  // with the cursors off
     case KEY_MEASURE: ui_menu_open(&menu, &ui_measure_menu, &ops); break;
     case KEY_SYSTEM: ui_menu_open(&menu, gen_present() ? &ui_settings_menu : &ui_settings_nogen_menu, &ops); break;
     case KEY_PLAY: scope_run(!si.running); break;
     case KEY_AUTO: auto_toggle(now); break;
-    case KEY_CH12:
-        scope_set_display(2, !ch2_on());  // the trace and its marker show it: no toast (owner, 2026-12-05)
-        break;
-    case KEY_HOR:
-        scope_timebase_step();  // F1 shows it
-        if (scope_timebase_waits()) toast("Timebase at Run", "", now);
-        break;
-    case KEY_TRIG:
-        // Rising, falling, either where there is one: the top bar's edge shows it
-        if (t.edge != SCOPE_EDGE_FALL || !scope_set_edge(SCOPE_EDGE_EITHER)) {
-            scope_set_edge(t.edge == SCOPE_EDGE_RISE ? SCOPE_EDGE_FALL : SCOPE_EDGE_RISE);
-        }
-        break;
     case KEY_BACK:  // closes what is open: an Auto Setup, the decode table (Decode > View back to Strip), the cursors,
                     // else a toast
         if (autoset_active()) auto_toggle(now);
@@ -1479,11 +1628,29 @@ void scope_ui_repeat(int key, unsigned n, uint32_t now) {
     }
 }
 
-// F1-F4 or Play held (main.c): the tap that began the hold has already acted, and the hold takes it back
+// Dedicated keys act only on hold or release. F keys and Play have already acted on press.
 SLOW void scope_ui_hold(int key, uint32_t now) {
     char buf[40];
     if (ui_menu_is_open(&menu) || box_open()) return;
-    if (sk_hold(key, now, buf, sizeof buf)) {
+    if (quick && key >= KEY_F1 && key <= KEY_F4) return;
+    if (key == KEY_CH12) {
+        int ch = sk_channel();
+        bool enable = !channel_on(ch);
+        if (scope_set_display(ch, enable)) {
+            sk_select(enable ? ch : 3 - ch);
+            last_meas = 0;
+            toast(ch == 1 ? "CH1 " : "CH2 ", enable ? "ON" : "OFF", now);
+        } else toast(scope_can_hide_ch1() ? "Run first" : "CH1 required", "", now);
+        force = true;
+    } else if (key == KEY_MEASURE) {
+        quick = 0;
+        if (channel_on(sk_channel())) {
+            op_set(UI_MEAS_SOURCE, sk_channel() - 1);
+            readouts = true;
+            ui_menu_open(&menu, &ui_measure_menu, &ops);
+        } else toast(sk_channel() == 1 ? "CH1 is off" : "CH2 is off", "", now);
+        force = true;
+    } else if (sk_hold(key, now, buf, sizeof buf)) {
         if (key == KEY_F4) ui_menu_open(&menu, &ui_analyze_menu, &ops);  // cursors on: F4 stepped them, now the menu
         else toast(buf, "", now);
         force = true;

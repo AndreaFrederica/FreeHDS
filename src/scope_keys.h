@@ -21,20 +21,22 @@ struct sk_cursors {
 
 void sk_init(void);                 // boot state: Trigger mode, CH1 selected, cursors off
 enum sk_focus sk_focus(void);
-int sk_channel(void);               // the channel F1/F2 act on, 1 or 2 (CH2 only while it is on)
+int sk_channel(void);               // the channel F1/F2 act on, 1 or 2
+void sk_select(int ch);
+void sk_quick_arrow(int page, int key, unsigned rep, uint32_t now, char *t, size_t n);
 
 // F1-F3, F4 while the cursors are on, and the arrows (KEY_*). REP is 0 for a press, n for the nth auto-repeat
 // of a held arrow. Returns true if the key was one of them (F4 with the cursors off is not: it opens the Analyze
 // menu); TOAST (N bytes) gets the confirmation.
 bool sk_key(int key, unsigned rep, uint32_t now, char *toast, size_t n);
-// F1, F2, F3 or F4 held (the tap already acted, and is taken back). F1: probe of the selected channel; F2: Home
-// view; F3: level 50 % and trigger point to the centre; F4 (cursors on): the tap's step is undone, the caller opens
+// F1, F2, F3 or F4 held (the tap already acted, and is taken back). F1: probe of the selected channel; F2: zero its
+// position; F3/Trig: level 50 %; HOR: horizontal home; F4 (cursors on): the tap's step is undone, the caller opens
 // the Analyze menu. False for other keys.
 bool sk_hold(int key, uint32_t now, char *toast, size_t n);
 // Back: closes the cursors (the arrows go back to the mode before). False if they are off.
 bool sk_back(char *toast, size_t n);
 
-// What the holds do, also the Analyze menu's actions: both channel positions to 0 and the trigger point to its
+// The Analyze menu's actions: both channel positions to 0 and the trigger point to its
 // set place (scope_hoff_home; stopped, only the point); the trigger level to the middle of the signal and the point too.
 void sk_home_view(char *toast, size_t n);
 void sk_level_50(char *toast, size_t n);

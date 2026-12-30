@@ -69,7 +69,9 @@ struct scope_core {
 };
 extern struct scope_core sc;
 
-static inline bool scope_two(void) { return sc.ch1.on && sc.ch2.on; }
+// Only CH1 can interleave both ADC lanes. CH2 alone still needs a dual capture.
+static inline bool scope_two(void) { return sc.ch2.on; }
+static inline bool scope_both_visible(void) { return sc.ch1.on && sc.ch2.on; }
 static inline struct chan *scope_chan(int ch) { return ch == 2 ? &sc.ch2 : &sc.ch1; }
 static inline uint16_t scope_chan_mask(void) { return (uint16_t)((sc.ch1.on ? 1U : 0U) | (sc.ch2.on ? 2U : 0U)); }
 // UART and I2C compare the line itself (the gateware refuses the mean); the coupling set waits for another kind

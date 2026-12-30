@@ -331,6 +331,7 @@ static void compute_unit_tag(void) {
 
 SLOW void scope_init(void) {
     scope_hw_choose();
+    if (!scope_can_hide_ch1()) sc.ch1.on = true;
     compute_unit_tag();
     unsigned bad = cal_check(CAL_REC);
     sc.cal.ok = !(bad & CAL_BAD_FRONT);
@@ -570,22 +571,28 @@ SLOW uint32_t scope_vdiv_next(int ch, bool up) {
 
 bool scope_set_range(int r) { return scope_set_range_ch(1, r); }
 
-// Stock's :CH2:DISPlay ON/OFF: front end for the new channel set, then a full setup
+// FreeHDS can mask either trace independently of the ADC layout.
+bool scope_can_hide_ch1(void) { return scope_hw->hide_ch1; }
+
 SLOW bool scope_set_display(int ch, bool on) {
-    if (ch != 2) return on;  // CH1 stays on
-    if (on == sc.ch2.on) return true;
-    sc.ch2.on = on;
+    if (ch != 1 && ch != 2) return false;
+    bool first = ch == 1 ? on : sc.ch1.on;
+    bool second = ch == 2 ? on : sc.ch2.on;
+    if (!first && !second) {
+        first = ch == 2;
+        second = ch == 1;
+    }
+    if (!first && (!scope_can_hide_ch1() || (!sc.running && sc.cap.valid && sc.cap.one))) return false;
+    if (first == sc.ch1.on && second == sc.ch2.on) return true;
+    sc.ch1.on = first;
+    sc.ch2.on = second;
+    if (!first || !second) sc.trig.source = first ? 1 : 2;  // also keep Gen's fallback valid
     bench(SCOPE_FE_POS2);
-    scope_hw->ch2(on);
-    if (!on && sc.trig.source == 2) {
-        sc.trig.source = 1;
-        scope_hw->trigger();
-    }
-    hoff_recompute();  // 125 MS/s with two channels: other limits
-    if (sc.running) {
-        setup_current();
-    }
-    log_printf("CH2 %s: 27=%u", on ? "on" : "off", scope_chan_mask());
+    scope_hw->ch2(second);
+    scope_hw->trigger();
+    hoff_recompute();
+    if (sc.running) setup_current();
+    log_printf("display mask %u", scope_chan_mask());
     return true;
 }
 
@@ -814,7 +821,7 @@ SLOW bool scope_set_edge(enum scope_edge e) {
 }
 
 bool scope_set_source(int ch) {
-    if (ch != 1 && !(ch == 2 && sc.ch2.on)) return false;
+    if (!(ch == 1 && sc.ch1.on) && !(ch == 2 && sc.ch2.on)) return false;
     sc.trig.source = (uint8_t)ch;
     sc.trig.gen = false;
     scope_hw->trigger();
@@ -1023,7 +1030,7 @@ SLOW enum scope_serial_state scope_serial_state(uint32_t *baud) {
 SLOW bool scope_can_i2c(void) { return scope_hw->can_i2c && scope_hw->can_i2c(); }
 SLOW void scope_i2c(struct scope_i2c *s) { *s = sc.trig.i2c; }
 SLOW int scope_i2c_sda(void) { return sc.trig.sda; }
-SLOW bool scope_i2c_both(void) { return scope_two(); }
+SLOW bool scope_i2c_both(void) { return scope_both_visible(); }
 
 SLOW bool scope_set_i2c(const struct scope_i2c *s) {
     if (s->event >= SCOPE_IE_COUNT || s->dir >= SCOPE_ID_COUNT || s->ack >= SCOPE_IA_COUNT || s->qual >= SCOPE_SQ_COUNT ||
@@ -1055,7 +1062,7 @@ SLOW bool scope_level_mid(int ch) {
 
 SLOW bool scope_pick_i2c(void) {
     if (sc.trig.kind == SCOPE_TK_I2C) return true;
-    if (!scope_two() || !scope_set_trig_kind(SCOPE_TK_I2C)) return false;
+    if (!scope_both_visible() || !scope_set_trig_kind(SCOPE_TK_I2C)) return false;
     scope_level_mid(1);
     scope_level_mid(2);
     return true;
@@ -1355,6 +1362,15 @@ SLOW void scope_set_tref(enum scope_tref r) {
 }
 
 void scope_hoff_home(void) { scope_set_hoff(tref_col); }
+
+SLOW void scope_horizontal_home(void) {
+    if (scope_can_zoom()) {
+        scope_set_timebase(sc.cap.tb);
+        scope_set_hoff(sc.cap.h);
+    } else {
+        scope_hoff_home();
+    }
+}
 
 bool scope_hoff_step(int32_t columns) {
     if (roll_now()) return false;

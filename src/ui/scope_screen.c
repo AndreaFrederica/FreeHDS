@@ -310,7 +310,7 @@ static void unspaced(char *out, const char *v) {
 static int item_w(const ui_meas_t *m) {
     char t[20];
     unspaced(t, m->value);
-    return gfx_text_width(ui_tr(m->name), &font_small) + 5 + gfx_text_width(t, &font_small);  // as strip_draw
+    return gfx_text_width(m->name, &font_small) + 5 + gfx_text_width(t, &font_small);  // as strip_draw
 }
 
 static int strip_x0(const char *tag) { return STRIP_X0 + 3 + gfx_text_width(tag, &font_small) + 6 + STRIP_GAP; }
@@ -337,9 +337,9 @@ static void strip_draw(int top, int rows, const char *tag, uint8_t tag_bg, const
         if (!m[i].name[0] || !gfx_rows_visible(y, UI_STRIP_H)) continue;
         char t[20];
         unspaced(t, m[i].value);
-        int vx = x + gfx_text_width(ui_tr(m[i].name), &font_small) + 5;
+        int vx = x + gfx_text_width(m[i].name, &font_small) + 5;
         gfx_fill(px, y, vx + gfx_text_width(t, &font_small) + 3 - px, UI_STRIP_H, UI_BLACK);
-        gfx_text(x, y + 1, ui_tr(m[i].name), &font_small, UI_TEXT);
+        gfx_text(x, y + 1, m[i].name, &font_small, UI_TEXT);
         gfx_text(vx, y + 1, t, &font_small, m[i].colour ? m[i].colour : UI_TEXT);
     }
     ui_tag(STRIP_X0 + 3, top + 1, 11, tag, &font_small, tag_bg, UI_BLACK);
@@ -381,8 +381,9 @@ static void meas_strips(const ui_scope_view_t *v, int *bottom) {
         ui_meas_t m1[UI_SCOPE_MEAS_BOTH], m2[UI_SCOPE_MEAS_BOTH];
         int n = v->nmeas > UI_SCOPE_MEAS_BOTH ? UI_SCOPE_MEAS_BOTH : v->nmeas;
         for (int i = 0; i < n; i++) {
-            m1[i] = (ui_meas_t){v->meas_name[i], v->meas_value[i], ui_channel_colour(1)};
-            m2[i] = (ui_meas_t){v->meas_name[i], v->meas_value2[i], ui_channel_colour(2)};
+            const char *name = ui_readout_label(v->meas_name[i]);
+            m1[i] = (ui_meas_t){name, v->meas_value[i], ui_channel_colour(1)};
+            m2[i] = (ui_meas_t){name, v->meas_value2[i], ui_channel_colour(2)};
         }
         strip(bottom, "2", ui_channel_colour(2), m2, n);
         strip(bottom, "1", ui_channel_colour(1), m1, n);
@@ -390,7 +391,7 @@ static void meas_strips(const ui_scope_view_t *v, int *bottom) {
     }
     ui_meas_t m[UI_SCOPE_MEAS];
     int n = v->nmeas > UI_SCOPE_MEAS ? UI_SCOPE_MEAS : v->nmeas;
-    for (int i = 0; i < n; i++) m[i] = (ui_meas_t){v->meas_name[i], v->meas_value[i], ui_channel_colour(v->meas_ch)};
+    for (int i = 0; i < n; i++) m[i] = (ui_meas_t){ui_readout_label(v->meas_name[i]), v->meas_value[i], ui_channel_colour(v->meas_ch)};
     const char *tag = v->meas_record ? (v->meas_ch == 2 ? "2 Rec" : "1 Rec") : v->meas_ch == 2 ? "2" : "1";
     strip(bottom, tag, ui_channel_colour(v->meas_ch), m, n);
 }
@@ -476,6 +477,16 @@ void ui_scope_scale_value(char *out, size_t n, const char *vdiv, const char *tim
     }
 }
 
+// Independent slow time axis. Only the strokes and labels cover the FPGA layer.
+static void meter_overlay(const struct ui_scope_meter *m, int y) {
+    int x = ui_tag(UI_GRID_X + 4, y, 14, "DMM", &font_small, m->warning ? UI_RED : UI_GREEN, UI_BLACK) + 5;
+    x = gfx_text(x, y, m->mode, &font_small, UI_TEXT) + 5;
+    x = gfx_text(x, y, m->reading, &font_small, m->warning ? UI_RED : UI_GREEN) + 7;
+    if (m->state) x = gfx_text(x, y, m->state, &font_small, UI_TEXT) + 4;
+    if (m->range) gfx_text(x, y, m->range, &font_small, UI_TEXT);
+    if (m->trend.n) ui_trend_overlay(UI_GRID_X + 3, y + 16, UI_GRID_W - 6, 46, &m->trend);
+}
+
 void ui_scope_draw(const ui_scope_view_t *v, const ui_menu_t *menu) {
     gfx_clip_reset();
     gfx_clear(UI_BG);
@@ -505,21 +516,25 @@ void ui_scope_draw(const ui_scope_view_t *v, const ui_menu_t *menu) {
         gfx_text(x, ty, v->trig_level, &font_small, tc);
         gfx_clip_set(was);
     }
-    if (v->refs) references(v);
+    // Leave the FPGA waveform visible, but reserve the frame's colour runs for long menus.
+    bool menu_open = menu && ui_menu_is_open(menu);
+    if (!menu_open && v->refs) references(v);
 
     markers(v);
     if (!v->trig_hidden) position_marker(v->trig_x, trig_colour(v));
-    if (v->cursors) cursor_lines(v);
+    if (!menu_open && v->cursors) cursor_lines(v);
 
     // The strips stack up from the cards (over the grid's last rows), over the decode strip when it is shown
     int bottom = UI_KEYS_Y - 1, dec_y = bottom - 14;
     if (v->decode[0] && !v->dec_table) bottom = dec_y;
     // No strips under a menu (they would show between it and its card keys), a message box (too many runs with the trim
     // results) or the decode table (the toast then sits low)
-    bool menu_open = menu && ui_menu_is_open(menu);
     bool strips = !menu_open && !v->msg_title && !(v->decode[0] && v->dec_table);
-    if (v->readouts && v->nmeas && strips && strip_load(v) <= LOAD_MOST) meas_strips(v, &bottom);
-    if (v->cursors) {
+    bool meter = strips && v->meter.mode && !v->prog_title[0] && !v->toast[0];
+    int load = strip_load(v) + (meter ? (v->meter.trend.n ? 2 : 1) : 0);
+    if (meter) meter_overlay(&v->meter, UI_GRID_Y + (v->seg[0] || v->cursors ? 19 : 7));
+    if (v->readouts && v->nmeas && strips && load <= LOAD_MOST) meas_strips(v, &bottom);
+    if (!menu_open && v->cursors) {
         if (strips) cursor_strip(v, &bottom);
         cursor_tags(v);
     }
@@ -528,8 +543,10 @@ void ui_scope_draw(const ui_scope_view_t *v, const ui_menu_t *menu) {
                UI_RED, UI_WHITE);
     }
     if (v->seg[0]) ui_tag(UI_GRID_X + 3, UI_GRID_Y + 3, 11, v->seg, &font_small, UI_PANEL, UI_TEXT);
-    if (v->decode[0] && v->dec_table) decode_table(v);
-    else if (v->decode[0]) decode_strip(v, dec_y);
+    if (!menu_open && v->decode[0]) {
+        if (v->dec_table) decode_table(v);
+        else decode_strip(v, dec_y);
+    }
 
     if (menu_open) {
         ui_menu_draw(menu);
@@ -537,7 +554,7 @@ void ui_scope_draw(const ui_scope_view_t *v, const ui_menu_t *menu) {
         ui_key_t k[4];
         for (int i = 0; i < 4; i++) {  // between key presses the values alone, under the grid (owner, 2026-12-05)
             const char *val = v->key_value[i];
-            if (!v->cards && val[0] == 'C' && val[1] == 'H' && val[2] && val[3] == ' ') val += 4;  // the colour says CHn
+            if (!v->cards && i != 2 && val[0] == 'C' && val[1] == 'H' && val[2] && val[3] == ' ') val += 4;  // the colour says CHn
             k[i] = (ui_key_t){v->cards ? v->key_title[i] : NULL, val[0] ? val : 0, v->key_colour[i],
                               v->key_title[i] != 0 || v->key_value[i][0]};
         }

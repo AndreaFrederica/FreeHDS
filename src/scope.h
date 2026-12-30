@@ -170,7 +170,9 @@ bool scope_set_vdiv_uv(int ch, uint32_t uv);     // a step's or a vdiv_round() v
 uint32_t scope_vdiv_next(int ch, bool up);       // where an arrow goes: the next step, or the next fine one; the same at a limit
 void scope_relay_poll(void);         // ends the relay pulse when its time is up; every pass, in every screen
 void scope_relay_release(void);      // ends it now (before a hand-over to the loader)
-bool scope_set_display(int ch, bool on);  // CH2 only: CH1 stays on
+bool scope_can_hide_ch1(void);
+bool scope_set_display(int ch, bool on);
+void scope_horizontal_home(void);
 #define SCOPE_PROBE_DEFAULT 10  // both channels at boot and after Restore defaults (owner, 2026-11-30; 1X before)
 bool scope_set_probe(int ch, int factor);  // 1, 10, 100 or 1000; no register changes (the level keeps its counts)
 bool scope_set_input(int ch, enum scope_input in);  // DC, AC or GND (reg 29, 2 bits per channel); false if not one

@@ -43,9 +43,13 @@
 
 #define SCOPE_POLL_MS 20U  // about stock's main-loop pass, which reads 0x3E and 0x3C once
 
+static int pending_scope_key;
 static enum app_mode mode;
 static bool scope_wish = true;  // run state to return to (scope_init leaves it running)
 static bool led_on;
+// Capture, decode and host replies can own the record while the overlay is live.
+static struct meter_trend overlay_trend;
+static unsigned overlay;
 static bool trend_due;  // the meter's trend waits for its place in the record buffer
 static const char *ver;
 static uint32_t last_poll, frames;
@@ -98,9 +102,18 @@ static bool scope_runs_on(void) {
     return si.running && !si.stopping;
 }
 
+static void set_overlay(unsigned display) {
+    if (overlay == display) return;
+    if (!display) meter_suspend();
+    else if (!overlay) meter_resume_voltage();
+    meter_ui_lend(display == SCOPE_DMM_TREND ? &overlay_trend : NULL);
+    overlay = display;
+}
+
 static void leave(enum app_mode m) {
     switch (m) {
     case MODE_SCOPE:
+        set_overlay(SCOPE_DMM_OFF);
         autoset_cancel();  // its measurements would stop with this screen
         selfcal_cancel();
         scope_ui_single_save_clear();  // a save not yet started would show another screen
@@ -138,6 +151,7 @@ SLOW bool modes_set(enum app_mode m, uint32_t now) {
     log_printf("mode %s -> %s", modes_name(mode), modes_name(m));
     leave(mode);
     sysmenu_msg_close();  // shared by the meter and generator screens: never left open behind another
+    pending_scope_key = 0;
     mode = m;
     enter(m, now);
     return true;
@@ -206,7 +220,9 @@ static void single_save_poll(uint32_t now) {
 }
 
 void modes_poll(uint32_t now) {
+    if (mode == MODE_SCOPE) set_overlay(scope_ui_meter_display());
     meter_poll();  // also in the other modes: U15's keep-alive
+    if (overlay == SCOPE_DMM_TREND) meter_ui_trend_tick(now);
     scope_relay_poll();  // and the attenuator pulse's end (stock's loop does it in every screen)
     if (mode == MODE_SCOPE) {
         if (now - last_poll >= SCOPE_POLL_MS) {
@@ -235,7 +251,13 @@ static void toast_shots(uint32_t now) {  // why a save did not start: Busy, No d
     if (shots_take_message(m, sizeof m)) modes_toast(m, now);
 }
 
+// These keys have independent tap and hold actions. Only dispatch one per press.
 void modes_key(int key, uint32_t now) {
+    pending_scope_key = 0;
+    if (mode == MODE_SCOPE && (key == KEY_CH12 || key == KEY_HOR || key == KEY_TRIG || key == KEY_MEASURE)) {
+        pending_scope_key = key;
+        return;
+    }
     if (key == KEY_MODE) return;  // a tap acts at its release, a hold at the hold (OpenOSC #293)
     if (key == KEY_SAVE) {  // a screenshot of whatever is shown, menus and prompts included
         if (!res_save_may_start()) modes_toast("Busy, try again", now);  // it works in the record buffer (res.c)
@@ -252,6 +274,8 @@ void modes_key(int key, uint32_t now) {
 
 // Mode tapped (released before its hold): scope and meter in turn; from the generator, the scope
 void modes_key_release(int key, unsigned holds, uint32_t now) {
+    if (mode == MODE_SCOPE && key == pending_scope_key && !holds) scope_ui_key(key, now);
+    pending_scope_key = 0;
     if (key == KEY_MODE && holds == 0) modes_set(mode == MODE_SCOPE ? MODE_METER : MODE_SCOPE, now);
 }
 

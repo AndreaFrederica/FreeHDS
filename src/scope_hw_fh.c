@@ -532,7 +532,7 @@ SLOW static void placed_serial(struct placed *p) {
 }
 
 // The I2C trigger, both lines there: with a channel off, the falling edge of the other one triggers meanwhile
-static bool i2c_on(void) { return sc.trig.kind == SCOPE_TK_I2C && scope_two(); }
+static bool i2c_on(void) { return sc.trig.kind == SCOPE_TK_I2C && scope_both_visible(); }
 
 struct i2c_words {
     uint32_t t1, t2;
@@ -777,9 +777,9 @@ SLOW static void write_trigger(void) {
         way = serial == sc.trig.line.inverted ? 1U : 0U;
         kind = serial ? kind : SCOPE_TK_EDGE;
     } else if (kind == SCOPE_TK_I2C) {
-        way = scope_two() ? 0U : 1U;
-        from = scope_two() ? (sc.trig.sda == 2 ? 4U : 0U) : from;
-        kind = scope_two() ? SCOPE_TK_SERIAL : SCOPE_TK_EDGE;
+        way = scope_both_visible() ? 0U : 1U;
+        from = scope_both_visible() ? (sc.trig.sda == 2 ? 4U : 0U) : from;
+        kind = scope_both_visible() ? SCOPE_TK_SERIAL : SCOPE_TK_EDGE;
     }
     put(R_TRG_MODE, (uint16_t)(way | from | (kind & 7U) << 4 | mean << 8));
     write_level();
@@ -931,7 +931,7 @@ static void look_of(struct look *o) {
         o->gain[k] = (uint16_t)g;
         o->pos[k] = (uint16_t)(c->pos - floor_div(2 * at + one, 2 * one));
     }
-    o->ctrl = (uint16_t)(CTRL_CH1 | (sc.ch2.on ? CTRL_CH2 : 0U) | CTRL_GRID);
+    o->ctrl = (uint16_t)((sc.ch1.on ? CTRL_CH1 : 0U) | (sc.ch2.on ? CTRL_CH2 : 0U) | CTRL_GRID);
 }
 
 // After a Stop the last frame's picture stays until the record would be drawn another way: then it alone
@@ -2220,6 +2220,7 @@ const struct scope_hw scope_hw_fh = {
     .hlimits = fh_hlimits,
     .rate_hz = fh_rate_hz,
     .trig_step_ns = fh_trig_step_ns,
+    .hide_ch1 = true,
     .zooms = fh_zooms,
     .depth_max = DEPTH_MAX,
     .fine = true,

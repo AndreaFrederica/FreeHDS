@@ -25,6 +25,8 @@ for block in Path(sys.argv[1]).read_text(encoding='utf8').split('ENDCHAR'):
     rows = [0] * 12
     for i, row in enumerate(bitmap.splitlines(), top):
         rows[i] = (int(row, 16) << (16 - len(row) * 4)) >> x
+    if rows[0]:
+        raise ValueError(f'{chr(code)} uses the blank top row skipped by gfx.c')
     bitmaps[code] = b''.join(row.to_bytes(2, 'big') for row in rows)
 
 with (ui / 'hanzi.inc').open('w', encoding='utf8', newline='\n') as out:

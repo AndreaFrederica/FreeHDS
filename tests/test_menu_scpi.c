@@ -339,6 +339,10 @@ int main(void) {
     q(":ACQ:MODE RTIM");
     CHECK(err() == 0 && !segs_on);
     q(":ACQ:TYPE NORM");
+    q(":MEAS:DMM TREND");
+    CHECK(store[UI_MEAS_DMM] == 2 && !strcmp(q(":MEAS:DMM?"), "TREN"));
+    q(":MEAS:DMM OFF");
+    CHECK(store[UI_MEAS_DMM] == 0);
     q(":MEAS:SOUR CHAN2");
     CHECK(store[UI_MEAS_SOURCE] == 1 && !strcmp(q(":MEAS:SOUR?"), "CHAN2"));
     q(":MEAS:SOUR BOTH");

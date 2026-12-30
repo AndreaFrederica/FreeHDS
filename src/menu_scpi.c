@@ -49,6 +49,8 @@ static const struct row acq_type = {UI_ACQ_MODE, acq_types, 0, 3};
 static const struct row tb_tref = {UI_TB_TREF, trefs, 0, 2};
 static const struct row tb_fine = {UI_TB_FINE, NULL, 0, 1};  // Keysight's :TIMebase:VERNier
 static const struct row meas_source = {UI_MEAS_SOURCE, sources, 0, 2};
+static const char *const meter_views[] = {"OFF", "VALue", "TRENd", NULL};
+static const struct row meas_meter = {UI_MEAS_DMM, meter_views, 0, 2};
 static const struct row meas_display = {UI_DISP_READOUTS, NULL, 0, 1};
 static const struct row beeper = {UI_SYS_BEEP, NULL, 0, 1};
 static const struct row single_save = {UI_TRIG_SAVE, NULL, 0, 1};
@@ -341,7 +343,7 @@ static const struct cont disp_rows[] = {
     {NULL, 0, NULL, 0, 0},
 };
 static const struct cont chan_rows[] = {
-    {"ENABLED", UI_CH1_ON, off_on, 0, 0},  // CH1 is always on: its write is refused (-221)
+    {"ENABLED", UI_CH1_ON, off_on, 0, 0},
     {"COUPLING", UI_CH1_COUPLING, ui_input_names, 0, 0},
     {"PROBE", UI_CH1_PROBE, ui_probe_names, 0, 0},
     {"SCALE", UI_CH1_VDIV, ui_vdiv_names, 0, 0},
@@ -617,6 +619,7 @@ static const scpi_cmd_t cmds[] = {
     {":TIMebase:VERNier", s_row, q_row, (void *)&tb_fine},
     {":CHANnel#:VERNier", s_vern, q_vern, NULL},
     {":MEASure:SOURce", s_row, q_row, (void *)&meas_source},
+    {":MEASure:DMM", s_row, q_row, (void *)&meas_meter},
     {":MEASure:DISPlay", s_row, q_row, (void *)&meas_display},
     {":MEASure:SHOW", s_show, q_show, NULL},
     {":SYSTem:BEEPer", s_row, q_row, (void *)&beeper},

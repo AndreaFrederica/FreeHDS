@@ -124,7 +124,7 @@ static uint32_t state_ms, mark, holdoff_until, range0_tries, session_seq, fed_se
 static struct meter_decoded fed;
 static uint8_t cur_pattern, steps, last_sent, seek_want;
 static enum meter_func target, resume_func = METER_DCV;
-static bool failed, suspended, freq_sent;
+static bool failed, suspended, freq_sent, background;
 static struct meter_session session;
 static uint16_t aa;  // reg 0xAA as last written (stock's shadow 2000194C+0x44): bit 0 U15 on, bit 1 function line
 static uint32_t suspended_at, link_since;
@@ -193,15 +193,8 @@ static void finish(bool ok, const char *why) {
     enter(ST_IDLE);
 }
 
-// Waits SETTLE_MS and two fresh frames after each change, then steps the sub-mode with 0x00 until it matches.
-static void settle(uint32_t now) {
-    uint32_t seq;
-    uint8_t raw[METER_FRAME_LEN];
-    snapshot(raw, &seq);
-    if (now - state_ms < SETTLE_MS || seq < mark + 2U) {
-        if (now - state_ms > VERIFY_TIMEOUT_MS) finish(false, "no frames");
-        return;
-    }
+// Advance from a confirmed U15 frame. Every command starts a new settling interval.
+SLOW static void advance_switch(uint32_t now, const uint8_t *raw, uint32_t seq) {
     uint8_t fn = meterfmt_func_fn(target);
     if ((raw[0] >> 4) != fn) {
         if (now - state_ms > VERIFY_TIMEOUT_MS) finish(false, "frames show another function");
@@ -233,6 +226,18 @@ static void settle(uint32_t now) {
         mark = seq;
         enter(ST_SETTLE);
     }
+}
+
+// Waits SETTLE_MS and two fresh frames after each change, then steps the sub-mode with 0x00 until it matches.
+static void settle(uint32_t now) {
+    uint32_t seq;
+    uint8_t raw[METER_FRAME_LEN];
+    snapshot(raw, &seq);
+    if (now - state_ms < SETTLE_MS || seq - mark < 2U) {
+        if (now - state_ms > VERIFY_TIMEOUT_MS) finish(false, "no frames");
+        return;
+    }
+    advance_switch(now, raw, seq);
 }
 
 // Range seek, as stock's :DMM:RANGE <label> (08035F64: 0x06, 600 ms, then n x 0x03), but checked against
@@ -487,7 +492,9 @@ static enum meter_func resume_of(enum meter_func f) { return f == METER_FREQ ? M
 // receiving, as stock's :MODe disables the USART1 RX interrupt (0801C3D0). U15 stays on for KEEPALIVE_MS.
 SLOW void meter_suspend(void) {
     if (suspended) return;
-    resume_func = resume_of(target);
+    if (!background) resume_func = resume_of(target);
+    else meterfmt_session_restart(&session, METER_FUNC_COUNT);  // stop publishing the overlay reading immediately
+    background = false;
     if (state == ST_STARTING) write_aa(aa & ~1U);  // EE not sent yet: off now, so re-entry starts it afresh
     if (target != METER_DCV || cur_pattern != PAT_V) {
         target = METER_DCV;
@@ -496,6 +503,7 @@ SLOW void meter_suspend(void) {
     request = REQ_NONE;
     diode_cancel();
     NVIC_DisableIRQ(USART1_IRQn);
+    latest_stale = true;
     suspended = true;
     suspended_at = board_millis();
     log_printf("meter: suspended in %s (pins: stock case %u), back to %s", meter_func_name(target),
@@ -504,12 +512,16 @@ SLOW void meter_suspend(void) {
 
 // Back to the meter: U15 restarted if the keep-alive ran out, else the last function again (current only if it was
 // selected when the meter screen was left; never from the stored setting)
-SLOW void meter_resume(void) {
+SLOW static void resume_meter(bool voltage_only) {
     if (!suspended) return;
     suspended = false;
     rx_state = RX_IDLE;
     latest_stale = true;
+    background = voltage_only;
     target = resume_func;
+    if (background && target != METER_DCV && target != METER_ACV && target != METER_DCMV && target != METER_ACMV) {
+        target = METER_DCV;
+    }
     meterfmt_session_restart(&session, METER_FUNC_COUNT);
     meterfmt_rangewatch_reset(&rangewatch);
     NVIC_SetPriority(USART1_IRQn, IRQ_PRIO);
@@ -523,19 +535,50 @@ SLOW void meter_resume(void) {
     begin_switch();  // checks the frames and steps the sub-mode back if needed
 }
 
+void meter_resume(void) { resume_meter(false); }
+void meter_resume_voltage(void) { resume_meter(true); }
+
 // The stored setting (settings.c): a current function is never taken up again, DC V instead (owner, 2026-11-30)
 void meter_set_resume(enum meter_func f) {
     resume_func = f >= METER_FUNC_COUNT || meterfmt_is_current(f) ? METER_DCV : resume_of(f);
 }
 
-enum meter_func meter_saved_func(void) { return suspended ? resume_func : target; }
+enum meter_func meter_saved_func(void) { return suspended || background ? resume_func : target; }
 
 bool meter_is_current(enum meter_func f) { return meterfmt_is_current(f); }
 bool meter_freq_enabled(void) { return METER_FREQ_ENABLE; }
 
+SLOW static bool switch_function(enum meter_func f) {
+    log_printf("meter: select %s (was %s)", meter_func_name(f), meter_func_name(target));
+    // With unchanged selector lines, an idle, freshly verified frame already tells us
+    // which sub-mode to step from. Never reuse a frame across a relay or range change.
+    uint8_t raw[METER_FRAME_LEN];
+    uint32_t seq;
+    snapshot(raw, &seq);
+    uint32_t now = board_millis();
+    bool step_now = state == ST_IDLE && !failed && request == REQ_NONE && f != target &&
+                    func_pattern[f] == cur_pattern && (int32_t)(now - holdoff_until) >= 0 &&
+                    seq && seq == fed_seq && fed.valid && fed.func == target && !latest_stale &&
+                    now - last_frame_ms <= 100U;
+    target = f;
+    request = REQ_NONE;
+    meterfmt_session_restart(&session, session.func);  // hold, relative and statistics end with the function (auto hold stays)
+    meterfmt_rangewatch_reset(&rangewatch);
+    if (state != ST_STARTING) {
+        begin_switch();
+        if (step_now) advance_switch(now, raw, seq);
+    }
+    return true;
+}
+
+SLOW bool meter_select_voltage(enum meter_func f) {
+    if (!background || suspended || (unsigned)f > METER_ACMV) return false;
+    return switch_function(f);
+}
+
 SLOW bool meter_select(enum meter_func f, bool allow_current) {
     if (f >= METER_FUNC_COUNT) return false;
-    if (suspended) {  // the screen must show what is selected, current above all
+    if (suspended || background) {  // the screen must show what is selected, current above all
         log_printf("meter: refused %s outside the meter screen", meter_func_name(f));
         return false;
     }
@@ -547,13 +590,7 @@ SLOW bool meter_select(enum meter_func f, bool allow_current) {
         log_printf("meter: refused %s without an explicit current key", meter_func_name(f));
         return false;
     }
-    log_printf("meter: select %s (was %s)", meter_func_name(f), meter_func_name(target));
-    target = f;
-    request = REQ_NONE;
-    meterfmt_session_restart(&session, session.func);  // hold, relative and statistics end with the function (auto hold stays)
-    meterfmt_rangewatch_reset(&rangewatch);
-    if (state >= ST_SETTLE) begin_switch();  // during the start sequence it's taken up afterwards
-    return true;
+    return switch_function(f);
 }
 
 static bool queue(int req) {

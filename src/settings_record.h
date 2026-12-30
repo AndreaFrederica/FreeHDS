@@ -50,7 +50,10 @@ struct settings_ext {
     // The trigger's levels past 4 divisions from 0 V (a trace moved off the middle), in counts of the source's range; 0:
     // within them, so trig_mv, level2 or their range_ fields hold it. Those hold the 4 divisions for older builds
     int16_t level, level2;     // settings_far_level()
-    uint8_t spare[9];          // zero
+    uint8_t readout_language;  // 0 follow system, 1 English, 2 Simplified Chinese
+    uint8_t meter_display;     // scope overlay: off (formerly zero), value, trend
+    uint8_t ch1_hidden;       // zero in older settings
+    uint8_t spare[6];          // zero
     uint8_t check;             // settings_ext_seal's: 0 with every byte zero
 };
 

@@ -12,8 +12,11 @@ void meter_ui_init(void);           // after lcd_init: the toolkit's palette and
 // Entering the meter screen: a full redraw, no trend until meter_ui_lend() gives it its place, where it starts anew
 // (NULL takes the place back: nothing writes there any more)
 void meter_ui_enter(uint32_t now);
+struct ui_scope_meter;
+void meter_ui_overlay(struct ui_scope_meter *out, bool graph);
+void meter_ui_trend_tick(uint32_t now);
 void meter_ui_lend(struct meter_trend *storage);
-bool meter_ui_poll(uint32_t now);   // call often: trend points, redraws only on change at most 20 Hz; true: sent
+bool meter_ui_poll(uint32_t now);   // call often: trend points, prioritise fresh readings and keys over trend redraws; true: sent
 void meter_ui_key(int key, uint32_t now);
 void meter_ui_repeat(int key);  // a held key's repeats: the Settings menu only
 void meter_ui_hold(int key, uint32_t now);  // a key held 1 s: Trig toggles relative

@@ -29,7 +29,7 @@ static const char *const meas_sources[] = {"CH1", "CH2", "Both", 0};  // Both: a
 static const char *const edges[] = {"Rising", "Falling", 0};
 static const char *const tb_modes[] = {"Auto", "Roll", "Normal", 0};  // enum scope_roll
 static const char *const trig_points[] = {"Left", "Center", "Right", 0};  // enum scope_tref
-static const char *acq_modes[] = {"Sample", "Peak", 0, 0, 0};  // Hi-res, Average: ui_acq_offer
+const char *ui_acq_modes[] = {"Sample", "Peak", 0, 0, 0};  // Hi-res, Average: ui_acq_offer
 const char *const ui_avg_names[] = {"2x", "4x", "8x", "16x", "32x", 0};
 static const char *const segs[] = {"OFF", "2", "5", "10", "25", "50", "100", "200", 0};  // scope_segments_value's
 static const char *const seg_shows[] = {"One", "All", 0};
@@ -60,8 +60,7 @@ static const ui_num_t brightness = {1, 10, 0, 2, 0, false};
     {"BW limit", UI_ITEM_TOGGLE, base + 5, 0},                        \
     {"Fine", UI_ITEM_TOGGLE, base + 6, 0}
 
-// CH1 has no Display row: it is always on (owner, 2026-12-01: CH2 alone would need stock's CH2-only front end)
-static const ui_item_t ch1_items[] = {CHANNEL_ROWS(UI_CH1_ON)};
+static const ui_item_t ch1_items[] = {CHANNEL_ROWS(UI_CH1_ON), {"Display", UI_ITEM_TOGGLE, UI_CH1_ON, 0}};
 static const ui_item_t ch2_items[] = {{"Display", UI_ITEM_TOGGLE, UI_CH2_ON, 0}, CHANNEL_ROWS(UI_CH2_ON)};
 PAGE(ui_ch1_menu, "Channel 1", ch1_items);
 PAGE(ui_ch2_menu, "Channel 2", ch2_items);
@@ -217,23 +216,34 @@ unsigned ui_trig_rows(bool kinds, unsigned kind) {
 }
 
 static const ui_item_t acq_items[] = {
-    {"Mode", UI_ITEM_CHOICE, UI_ACQ_MODE, acq_modes},
+    {"Mode", UI_ITEM_CHOICE, UI_ACQ_MODE, ui_acq_modes},
     {"Averages", UI_ITEM_CHOICE, UI_ACQ_AVG, ui_avg_names},  // with Average
     {"Segments", UI_ITEM_CHOICE, UI_ACQ_SEGS, segs},
     {"Show", UI_ITEM_CHOICE, UI_ACQ_SEG_SHOW, seg_shows},
 };
 static ui_page_t acq_page = {"Acquire", acq_items, 1, 0};
+static const ui_item_t horizontal_items[] = {
+    {"Timebase", UI_ITEM_MENU, 0, &tb_page},
+    {"Acquire", UI_ITEM_MENU, 0, &acq_page},
+};
+PAGE(ui_horizontal_menu, "Timebase", horizontal_items);
 
 // A list ends at its first 0: no image has averaging without Hi-res, nor segments without averaging
 void ui_acq_offer(bool hires, bool average, bool segments) {
-    acq_modes[2] = hires ? "Hi-res" : 0;
-    acq_modes[3] = average ? "Average" : 0;
+    ui_acq_modes[2] = hires ? "Hi-res" : 0;
+    ui_acq_modes[3] = average ? "Average" : 0;
     acq_page.count = average && segments ? 4 : average ? 2 : 1;
 }
 
+static const char *const meter_spans[] = {"10s", "1min", "10min", "1h", 0};  // meterfmt_span_name's
+static const char *const meter_display[] = {"OFF", "Value", "Trend graph", 0};
+static const char *const readout_languages[] = {"Follow system", "English", "简体中文", 0};
 static const ui_item_t meas_items[] = {
     {"Source", UI_ITEM_CHOICE, UI_MEAS_SOURCE, meas_sources},
     {"Span", UI_ITEM_CHOICE, UI_MEAS_SPAN, ui_span_names},
+    {"Label lang.", UI_ITEM_CHOICE, UI_MEAS_LANGUAGE, readout_languages},
+    {"Meter", UI_ITEM_CHOICE, UI_MEAS_DMM, meter_display},
+    {"Trend span", UI_ITEM_CHOICE, UI_MEAS_DMM_SPAN, meter_spans},
     {"Counter", UI_ITEM_TOGGLE, UI_MEAS_COUNTER, 0},
     {"Frequency", UI_ITEM_TOGGLE, UI_MEAS_FREQ, 0},
     {"Period", UI_ITEM_TOGGLE, UI_MEAS_PERIOD, 0},
@@ -357,7 +367,6 @@ static const ui_item_t sys_common_items[] = {SYSTEM_ROWS, {"About", UI_ITEM_ACTI
 PAGE(ui_system_menu, "System", sys_common_items);
 
 // The meter's Settings (System on the meter screen)
-static const char *const meter_spans[] = {"10s", "1min", "10min", "1h", 0};  // meterfmt_span_name's
 const char *const ui_log_intervals[] = {"1s", "2s", "5s", "10s", "30s", "1min", "2min", "5min", "10min", 0};  // mlog.h's
 // Red first: index 0 is the stored default (owner, 2026-12-04: red digits at 120 V AC); White leaves them unchanged
 const char *const ui_warn_colours[] = {"Red", "Orange", "Yellow", "Pink", "Violet", "Blue", "Green", "White", 0};
@@ -425,6 +434,17 @@ static const ui_item_t meter_items[] = {
     {"Limit alarm", UI_ITEM_MENU, 0, &alarm_page},
 };
 static PAGE(meter_page, "Meter", meter_items);
+// Background voltage monitor. The nested settings share the foreground meter's values.
+static const char *const voltage_modes[] = {"DC V", "AC V", "DC mV", "AC mV", 0};
+static const ui_item_t scope_meter_items[] = {
+    {"Display", UI_ITEM_CHOICE, UI_MEAS_DMM, meter_display},
+    {"Mode", UI_ITEM_CHOICE, UI_DMM_MODE, voltage_modes},
+    {"Auto range", UI_ITEM_ACTION, UI_DMM_AUTO, 0},
+    {"Next range", UI_ITEM_ACTION, UI_DMM_STEP, 0},
+    {"Trend span", UI_ITEM_CHOICE, UI_MEAS_DMM_SPAN, meter_spans},
+    {"Settings", UI_ITEM_MENU, 0, &meter_page},
+};
+static PAGE(scope_meter_page, "Meter", scope_meter_items);
 static const ui_item_t meter_root_items[] = {
     {"Meter", UI_ITEM_MENU, 0, &meter_page},
     {"System", UI_ITEM_MENU, 0, &ui_system_menu},
@@ -444,10 +464,12 @@ const ui_page_t ui_meter_settings = {"Settings", meter_root_items, COUNT(meter_r
 static const ui_item_t root_items[] = {
     ROOT_HEAD,
     {"Generator", UI_ITEM_MENU, 0, &ui_gen_menu},
+    {"Meter", UI_ITEM_MENU, 0, &scope_meter_page},
     {"System", UI_ITEM_MENU, 0, &sys_page},
 };
 static const ui_item_t root_nogen_items[] = {
     ROOT_HEAD,
+    {"Meter", UI_ITEM_MENU, 0, &scope_meter_page},
     {"System", UI_ITEM_MENU, 0, &sys_page},
 };
 // System opens Settings; F1-F3 jump to Channel 1, Channel 2 and Trigger (two presses), the rest by Up/Down

@@ -17,7 +17,7 @@
 static struct {
     uint32_t uv[2];  // V/div
     uint8_t trig_source;
-    bool ch2_on, running, gen_on;
+    bool ch1_on, ch2_on, running, gen_on;
     int16_t pos[2];
     uint8_t input[2];  // coupling and bandwidth limit: DC and none while measuring
     bool bwl[2];
@@ -95,6 +95,7 @@ static bool hw_begin(void *ctx, enum selfcal_step step, char *why, size_t cap) {
     sv.level[1] = scope_level_dc_uv(2);
     sv.level2[0] = scope_level2_dc_uv(1);
     sv.level2[1] = scope_level2_dc_uv(2);
+    sv.ch1_on = c1.on;
     sv.ch2_on = c2.on;
     sv.running = si.running && !si.stopping;
     sv.tb = si.timebase;
@@ -128,6 +129,7 @@ static bool hw_begin(void *ctx, enum selfcal_step step, char *why, size_t cap) {
     if (sv.depth != SELFCAL_N) scope_set_depth(SELFCAL_N);
     if (sv.kind != SCOPE_TK_EDGE) scope_set_trig_kind(SCOPE_TK_EDGE);
     if (sv.hold_ns) scope_set_holdoff(0);
+    scope_set_display(1, true);
     scope_set_display(2, step == SELFCAL_ZERO);
     scope_set_timebase((unsigned)tb);
     want_hz = step == SELFCAL_IMAGE ? SELFCAL_RATE_HZ : SELFCAL_ZERO_RATE_HZ;  // the analyses assume these
@@ -164,6 +166,7 @@ static void hw_end(void *ctx) {
     scope_set_vdiv_uv(2, sv.uv[1]);
     scope_set_timebase(sv.tb);
     scope_set_display(2, sv.ch2_on);
+    scope_set_display(1, sv.ch1_on);
     scope_set_sweep(sv.sweep);  // runs
     if (sv.trig_source == 2) scope_set_source(2);
     if (sv.trig_gen) scope_set_source_gen();

@@ -37,7 +37,7 @@ int ui_softkey_value_w(const char *title);  // a one-line key's room for its val
 
 typedef struct {
     bool running;
-    const char *state;       // the pill's word: "AUTO", "TRIG", "WAIT", "STOP"; NULL: RUN or STOP
+    const char *state;       // the pill's word: "Auto", "Trig", "Wait", "Stop"; NULL: RUN or STOP
     int battery;             // percent; < 0 unknown
     bool battery_low;        // red icon
     bool battery_charging;   // a bolt over the icon
@@ -97,6 +97,7 @@ typedef struct {
 
 // MOST rows crossed (two colour runs each: docs/internals.md "Run limit"): a noisier trend gets bars of 2-32 readings
 void ui_trend(int x, int y, int w, int h, const ui_trend_t *t, int most);
+void ui_trend_overlay(int x, int y, int w, int h, const ui_trend_t *t);
 
 // Message box centred on the screen; TEXT may hold '\n'
 void ui_msgbox(const char *title, const char *text, uint8_t accent);  // a line with tabs: a table's row

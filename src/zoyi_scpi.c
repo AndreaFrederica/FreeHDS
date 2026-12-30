@@ -350,7 +350,7 @@ SLOW static int s_disp(const scpi_req_t *req) {
     bool on;
     if (!ch) return SCPI_ERR_ILLEGAL_VALUE;
     if (!scpi_param_bool(req->params, &on)) return SCPI_ERR_DATA_TYPE;
-    return scope_set_display(ch, on) ? SCPI_OK : ERR_STATE;  // CH1 stays on
+    return scope_set_display(ch, on) ? SCPI_OK : ERR_STATE;
 }
 
 static int q_scal(const scpi_req_t *req, scpi_out_t *out) {

@@ -21,6 +21,7 @@
 #include "ui/menu.h"
 #include "ui/menu_scope.h"
 #include "ui/meter_screen.h"
+#include "ui/scope_screen.h"
 #include "ui_time.h"
 #include "usb.h"
 
@@ -30,7 +31,8 @@
 #define METER_NOTES 0
 #endif
 
-#define DRAW_MS 50U           // at most 20 frames a second, as scope_ui.c
+#define DRAW_MS 50U           // background changes such as the trend
+#define RESPONSE_MS 16U       // minimum spacing when a key or an accepted reading needs a redraw
 #define CHECK_MS 10U          // look for changes this often
 #define COUNT_MS 500U         // N alone redraws the screen at most this often
 #define SAMPLE_MS 20U         // the reading joins the trend's open column this often (columns: meterfmt.h spans)
@@ -41,12 +43,12 @@ static char toast[sizeof((ui_meter_view_t *)0)->toast];
 static ui_meter_view_t view;
 static uint64_t shown;  // gfx_view_hash of the view last drawn
 static bool inited, force = true, debug, big = true;  // big: the view without the trend (default; CH1/2)
-static uint32_t last_draw, last_check;
+static uint32_t last_draw, last_check, checked_seq;
 static uint32_t count, count_at;  // the N in the view, and since when
 static ui_menu_t menu;  // Settings (System key)
 static const ui_menu_ops_t menu_ops;
 
-static struct meter_trend *trend;  // meter_ui_lend()'s, NULL off the meter screen and until its place is free
+static struct meter_trend *trend;  // meter_ui_lend()'s, scope's dedicated storage or the meter's loan from the record
 static uint32_t trend_at, trend_n;
 static enum meter_func trend_func = METER_FUNC_COUNT;
 static bool trend_rel;
@@ -72,7 +74,7 @@ static void trend_reset(void) {
 // The reading shown joins the trend every SAMPLE_MS (+inf for OL, NaN without a live reading), nothing while held; a
 // column of the span's slice of time keeps its lowest and highest. A new function, clamp or factor, relative or
 // cleared statistics start the trend again.
-static void trend_tick(uint32_t now) {
+void meter_ui_trend_tick(uint32_t now) {
     if (!trend || now - trend_at < SAMPLE_MS) return;
     trend_at = now;
     struct meter_session s;
@@ -83,7 +85,7 @@ static void trend_tick(uint32_t now) {
     trend_rel = s.rel;
     trend_n = s.n;
     if (s.hold || s.held) return;
-    bool live = s.have && meter_link() == METER_LINK_OK;
+    bool live = s.have && s.func == meter_target() && meter_link() == METER_LINK_OK;
     meterfmt_trend_step(trend, now, meterfmt_span_column_ms(span), !live ? __builtin_nanf("") : s.ol ? __builtin_inff() : (float)s.shown);
 }
 
@@ -214,7 +216,7 @@ static void live_fill(ui_meter_view_t *v, const struct meter_session *s) {
     ui_meter_text(v->live, sizeof v->live, b);
 }
 
-// The limit alarm: judged every CHECK_MS on the meter screen, on what the big digits show
+// Judge each accepted reading before drawing it, and recheck holds and timeouts every CHECK_MS.
 static struct meteralarm alarm_cfg;
 static enum meteralarm_state alarm_state;
 static struct meteralarm_beep alarm_beep;
@@ -284,8 +286,8 @@ static void alarm_judge(uint32_t now) {
     alarm_elsewhere = other;
 }
 
-static void alarm_tick(uint32_t now) {
-    if (now - alarm_at < CHECK_MS) return;
+static void alarm_tick(uint32_t now, bool fresh) {
+    if (!fresh && now - alarm_at < CHECK_MS) return;
     alarm_at = now;
     if (alarm_cfg.mode != METERALARM_OFF) alarm_judge(now);
     if (meteralarm_beep(&alarm_beep, alarm_state, beep_busy(), now)) {
@@ -301,6 +303,34 @@ static void hv_update(uint32_t now) {
     hv_seq = seq;
     fed_ms = now ? now : 1;
     if (meter_link() == METER_LINK_OK) meterfmt_hv_update(&hv_state, &d, hv_dc, hv_ac);  // stale: kept
+}
+
+// The scope and the panel use the same session (including clamp conversion and HOLD).
+void meter_ui_overlay(struct ui_scope_meter *out, bool graph) {
+    struct meter_session s;
+    int32_t clamp = meter_ui_session(&s);
+    enum meter_func f = meter_target();
+    enum meter_link link = meter_link();
+    if (f > METER_ACMV) return;
+    out->mode = clamp ? (s.last.ac ? "AC A" : "DC A") : tags[f];
+    hv_update(board_millis());
+    out->warning = hv_on && hv_state.on;
+    if (link != METER_LINK_OK || !s.have || s.func != f) {
+        copy(out->reading, sizeof out->reading, link == METER_LINK_OK ? "---" : link_name(link));
+    } else {
+        copy(out->reading, sizeof out->reading, s.text);
+        size_t len = strlen(out->reading);
+        if (!s.ol) copy(out->reading + len, sizeof out->reading - len, s.last.unit);
+        if (!clamp) out->range = s.last.range_label;
+        if (s.hold || s.held) out->state = "HOLD";
+        else if (s.rel) out->state = "REL";
+        else if (s.last.autorange) out->state = "Auto";
+    }
+    if (graph && trend) {
+        out->trend = (ui_trend_t){trend->lo, trend->hi, METER_TREND_N, trend->first, trend->n, METER_TREND_N,
+                                  trend_min_span(&s), clamp ? "A" : "V", meterfmt_span_name(span), UI_GREEN};
+        out->seq = trend->seq;
+    }
 }
 
 // N for the view: every frame from U15 raises it, so it moves twice a second and not while the big view hides it; at once
@@ -332,18 +362,20 @@ static void fill(ui_meter_view_t *v, uint32_t now) {
     v->big = big;
     v->current = meter_is_current(t) || (have && meterfmt_is_current(r.d.func));  // either says current: band
     v->jack = meterfmt_jack(meter_is_current(t) ? t : have ? r.d.func : METER_FUNC_COUNT);
-    v->have_frame = have;
+    bool frozen = s.have && (s.hold || s.held);
+    v->have_frame = have || frozen;
     meter_ui_tick(now);  // also every loop pass (modes.c): the key light follows while the screen may not draw
     v->hv = hv_shown;  // the live frame: also while held or relative
     v->hv_colour = ui_warn_colour_ids[hv_colour < METER_HV_COLOURS ? hv_colour : 0];  // 0: red
-    if (have) {
-        v->autorange = r.d.autorange;
-        v->ranged = meterfmt_has_ranges(r.d.func);
-        if (r.d.range_label && r.d.range_label[0] != ' ') {
-            ui_meter_text(v->range, sizeof v->range, r.d.range_label);
+    if (v->have_frame) {
+        const struct meter_decoded *d = frozen ? &s.last : &r.d;
+        v->autorange = d->autorange;
+        v->ranged = meterfmt_has_ranges(d->func);
+        if (d->range_label && d->range_label[0] != ' ') {
+            ui_meter_text(v->range, sizeof v->range, d->range_label);
         }
-        if (debug) frame_hex(v->frame_hex, r.raw);
     }
+    if (debug && have) frame_hex(v->frame_hex, r.raw);
     v->alarm = (uint8_t)alarm_state;
     v->hold = s.hold;
     v->rec = logs_app_meter_log();
@@ -456,11 +488,14 @@ static void paint(void) {
 
 bool meter_ui_poll(uint32_t now) {
     if (!inited) meter_ui_init();
-    trend_tick(now);
+    meter_ui_trend_tick(now);
     if (sysmenu_msg_tick()) force = true;  // About's clock
-    if (now - last_draw < DRAW_MS || (!force && now - last_check < CHECK_MS)) return false;
+    bool urgent = force || checked_seq != hv_seq;
+    if (now - last_draw < (urgent ? RESPONSE_MS : DRAW_MS)) return false;
+    if (!urgent && now - last_check < CHECK_MS) return false;
     last_check = now;
     fill(&view, now);
+    checked_seq = hv_seq;
     if (!force && gfx_view_hash(&view, sizeof view) == shown) return false;
     ui_time_begin(UI_TIME_METER);
     frame_send(paint);
@@ -554,9 +589,10 @@ void meter_ui_tick(uint32_t now) {
     if (loop_on && meter_target() != METER_DCMA) loop_on = false;  // another function, by a key, SCPI or a resume
     struct meter_reading r;
     bool have = meter_latest(&r);
+    uint32_t previous = hv_seq;
     if (have) hv_update(now);
     hv_shown = hv_on && have && hv_state.on;
-    alarm_tick(now);
+    alarm_tick(now, previous != hv_seq);
 }
 
 void meter_ui_led(bool *hold, bool *warn, uint32_t *reading_ms) {

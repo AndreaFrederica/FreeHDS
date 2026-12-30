@@ -178,6 +178,7 @@ static void collect(struct settings *s) {
     settings_set_vdiv(s, 1, vdiv_code(scope_can_fine() ? scope_vdiv_vernier(1) : vdiv_stored[0], c1.uv));
     settings_set_vdiv(s, 2, vdiv_code(scope_can_fine() ? scope_vdiv_vernier(2) : vdiv_stored[1], c2.uv));
     s->ch2_on = c2.on;
+    s->ext.ch1_hidden = !c1.on;
     s->trig_source = t.source;
     s->trig_falling = t.edge == SCOPE_EDGE_FALL;  // Either: in the trigger's block
     s->trig_sweep = (uint8_t)t.sweep;
@@ -239,6 +240,8 @@ static void collect(struct settings *s) {
     settings_set_clamp_factor(s, meter_ui_clamp_factor());
     settings_set_alarm(s, meter_ui_alarm_settings());
     s->ext.language = (uint8_t)ui_language;
+    s->ext.meter_display = (uint8_t)scope_ui_meter_display();
+    s->ext.readout_language = (uint8_t)ui_readout_language;
     settings_ext_seal(&s->ext);
     s->probe[0] = (uint8_t)(1 + probe_idx(c1.probe));
     s->probe[1] = (uint8_t)(1 + probe_idx(c2.probe));
@@ -350,7 +353,7 @@ void settings_text(struct tw *w) {
             k[n] = 0;
             if (i == 0) tw_kv(w, k, vdiv_name(stored_vdiv(&s, (int)c + 1)));
             else if (i == 1) tw_kvu(w, k, s.probe[c] >= 1 && s.probe[c] <= 4 ? factors[s.probe[c] - 1] : 0);
-            else if (i == 2) tw_kv(w, k, c == 0 || s.ch2_on ? "yes" : "no");
+            else if (i == 2) tw_kv(w, k, (c == 0 ? !s.ext.ch1_hidden : s.ch2_on) ? "yes" : "no");
             else if (i == 3) tw_kv(w, k, inputs[s.input[c] <= 2 ? s.input[c] : 0]);
             else if (i == 6) tw_kvi(w, k, settings_pos(&s, (int)c + 1));
             else if (i == 5) tw_kv(w, k, settings_vdiv(&s, (int)c + 1) ? "on" : "off");
@@ -403,6 +406,7 @@ void settings_text(struct tw *w) {
     tw_kvu(w, "generator_duty_pct", s.gen_duty);
     tw_kvu(w, "generator_symmetry_pct", s.gen_symmetry);
     tw_kvu(w, "meter_function", s.meter_func);
+    tw_kvu(w, "scope_meter_display", s.ext.meter_display);
     tw_kvu(w, "meter_trend_span", s.trend_span);
     tw_kvu(w, "meter_warning", !s.hv_off);
     tw_kvu(w, "meter_warning_dc_v", s.hv_dc ? s.hv_dc : METER_HV_DC);
@@ -445,6 +449,8 @@ void settings_text(struct tw *w) {
     tw_kv(w, "grid", s.flags & SETTINGS_F_NO_GRID ? "off" : "on");
     tw_kv(w, "key_beep", s.flags & SETTINGS_F_BEEP ? "on" : "off");
     tw_kv(w, "language", s.ext.language == UI_ZH_CN ? "zh-CN" : "en");
+    tw_kv(w, "readout_language", s.ext.readout_language == READOUT_EN ? "en" :
+                               s.ext.readout_language == READOUT_ZH_CN ? "zh-CN" : "system");
     tw_kv(w, "colours", settings_more(&s) & SETTINGS_M_CONTRAST ? "high_contrast" : "standard");
 }
 
@@ -469,6 +475,7 @@ static void apply(const struct settings *s) {
     }
     scope_channel(2, &c);
     if (s->ch2_on != c.on) scope_set_display(2, s->ch2_on);
+    scope_set_display(1, !s->ch2_on || s->ext.ch1_hidden != 1);
     for (int ch = 1; ch <= 2; ch++) {
         bool fine = vdiv_stored[ch - 1] = settings_vdiv(s, ch) != 0;
         if (scope_vdiv_vernier(ch) != fine) scope_set_vdiv_vernier(ch, fine);  // refused under stock's
@@ -551,6 +558,8 @@ static void apply(const struct settings *s) {
     scope_ui_set_single_save(settings_more(s) & SETTINGS_M_SINGLE_SAVE);
     scope_ui_set_dec_table(settings_more(s) & SETTINGS_M_DEC_TABLE);
     logs_app_set_interval((settings_more(s) & SETTINGS_M_LOGINT) >> SETTINGS_M_LOGINT_SHIFT);
+    scope_ui_set_meter_display(s->ext.meter_display);
+    ui_set_readout_language(s->ext.readout_language);
     ui_language = s->ext.language == UI_ZH_CN ? UI_ZH_CN : UI_EN;
     bool contrast = settings_more(s) & SETTINGS_M_CONTRAST;
     if (contrast != scheme_contrast()) sysmenu_set_scheme(contrast);  // an unchanged boot writes nothing new

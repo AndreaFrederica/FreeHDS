@@ -164,6 +164,30 @@ static void test_clipping(void) {
     CHECK(gfx_clip_get().x1 == GFX_W - 1);  // clip restored
 }
 
+// Compare the actual vertical ink centres of a Chinese label and a Latin capital.
+static void test_mixed_text(void) {
+    const gfx_font_t *fonts[] = {&font_small, &font_medium};
+    for (int i = 0; i < 2; i++) {
+        const gfx_font_t *f = fonts[i];
+        for (int halo = 0; halo < 2; halo++) {
+            gfx_clear(UI_BG);
+            if (halo) gfx_text_halo(0, 2, "通H", f, UI_TEXT, UI_BLACK);
+            else gfx_text(0, 2, "通H", f, UI_TEXT);
+            int top[] = {GFX_H, GFX_H}, bottom[] = {-1, -1};
+            for (int y = 0; y < 20; y++) {
+                for (int x = 0; x < 28; x++) {
+                    if (gfx_get(x, y) != UI_TEXT) continue;
+                    int k = x >= 12;
+                    if (y < top[k]) top[k] = y;
+                    bottom[k] = y;
+                }
+            }
+            CHECK(bottom[0] - top[0] == 10 && bottom[1] > top[1]);
+            CHECK(top[0] + bottom[0] == top[1] + bottom[1]);
+        }
+    }
+}
+
 static void test_text_width(void) {
     CHECK(gfx_text_width("", &font_fixed_small) == 0);
     CHECK(gfx_text_width("A", &font_fixed_small) == 6);
@@ -761,7 +785,7 @@ static bool flat_ref(unsigned n, unsigned off, int8_t *buf, unsigned len) {
 static void test_scope_refs(void) {
     static ui_scope_view_t v;
     memset(&v, 0, sizeof v);
-    v.state = "AUTO";
+    v.state = "Auto";
     v.ch[0] = (ui_scope_ch_t){true, "1V", "DC", "1X", 0};
     v.trig_ch = 1;
     ui_scope_ref_reader(flat_ref);
@@ -795,7 +819,7 @@ static bool card_fits(const char *title, const char *value) {
 // The top bar holds both channels' widest readouts and a wide trigger level before the icons at their widest
 // (2026-12-04: "10kV GND 1000X" lost its X; since 2026-12-05 the probe is on the F2 card)
 static void test_readout_fit(void) {
-    static const char *const word[] = {"AUTO", "TRIG", "WAIT", "STOP"};
+    static const char *const word[] = {"Auto", "Trig", "Wait", "Stop"};
     for (int i = 0; i < 4; i++) CHECK(2 + gfx_text_width(word[i], &font_small) + 6 + 2 <= UI_SCOPE_READOUT_X);
     // The edge, the source's tag and the widest level: whole counts, 200 at most (+-4 div from a trace at -+4 div:
     // scope.c level_clamp), 25 a division, at every V/div (at the probe tip: 10 kV is 10 V at 1000X)
@@ -831,7 +855,7 @@ static void test_readout_fit(void) {
     CHECK(UI_SCOPE_READOUT_X + trig + 1 <= rx && mx + UI_SCOPE_MAP_W <= icons);
     static ui_scope_view_t v;  // drawn: none of the level's pixels clipped by the rate
     memset(&v, 0, sizeof v);
-    v.state = "AUTO", v.trig_ch = 1, v.trig_hidden = true;
+    v.state = "Auto", v.trig_ch = 1, v.trig_hidden = true;
     memcpy(v.trig_level, widest, sizeof v.trig_level);
     ui_scope_draw(&v, NULL);
     int alone = count(UI_CH1);
@@ -853,9 +877,9 @@ static void test_dec_table_fit(void) {
 static void test_strips_patches(void) {
     static ui_scope_view_t v;
     memset(&v, 0, sizeof v);
-    v.state = "STOP", v.trig_ch = v.meas_ch = v.cur_ch = 1, v.trig_hidden = true, v.readouts = true;
+    v.state = "Stop", v.trig_ch = v.meas_ch = v.cur_ch = 1, v.trig_hidden = true, v.readouts = true;
     v.nmeas = 2;
-    for (int i = 0; i < 2; i++) v.meas_name[i] = "Pk-pk", strcpy(v.meas_value[i], "3.640 V");
+    for (int i = 0; i < 2; i++) v.meas_name[i] = "Vpp", strcpy(v.meas_value[i], "3.640 V");
     for (int two = 0; two < 4; two++) {  // one strip, Source Both's two, the cursors' over them
         v.meas_both = two & 1, v.cursors = two & 2;
         for (int i = 0; i < 2; i++) strcpy(v.meas_value2[i], "1.000 V"), v.cur_x[i] = 0, v.cur_y[i] = 90;
@@ -888,7 +912,7 @@ static void test_decode_strip(void) {
     static uint8_t bare[11 * GFX_W];
     for (int t = 0; t < 4; t++) {
         memset(&v, 0, sizeof v);
-        v.state = "STOP", v.trig_ch = 1, v.trig_hidden = true, v.cards = true;
+        v.state = "Stop", v.trig_ch = 1, v.trig_hidden = true, v.cards = true;
         strcpy(v.decode, tags[t]);
         v.dec_colour = UI_CH1;
         int first = ui_scope_dec_first(tags[t]), tx = UI_TRACE_X0 + first;
@@ -917,7 +941,7 @@ static void test_decode_strip(void) {
 static void test_record_map(void) {
     static ui_scope_view_t v;
     memset(&v, 0, sizeof v);
-    v.state = "AUTO";
+    v.state = "Auto";
     v.ch[0] = (ui_scope_ch_t){true, "1V", "DC", "1X", 0};
     v.trig_ch = 1;
     const int X = ui_scope_map_x() + 1, Y = 7;  // the inside's first column; a row inside the strip, under the T's head
@@ -996,7 +1020,7 @@ static void test_softkey_fit(void) {
         }
     }
     static const char *const sweep[] = {"CH2 Auto", "CH2 Normal", "CH2 Single", "CH2 Roll"};  // F3: source and sweep
-    for (int i = 0; i < 4; i++) CHECK(card_fits("Trigger", sweep[i]));
+    for (int i = 0; i < 4; i++) CHECK(card_fits("Trig", sweep[i]));
     static const char *const cur[] = {"Menu", "T1", "T2", "T1+2", "V1", "V2", "V1+2"};  // F4: sk_cursor_name
     for (int i = 0; i < 7; i++) CHECK(card_fits(i ? "Cursor" : "Analyze", cur[i]));
 
@@ -1032,7 +1056,7 @@ static void test_softkey_fit(void) {
 static void test_scope_cursors(void) {
     static ui_scope_view_t v;
     memset(&v, 0, sizeof v);
-    v.state = "AUTO";
+    v.state = "Auto";
     v.ch[0] = (ui_scope_ch_t){true, "1V", "DC", "1X", 0};
     v.trig_ch = 1;
     ui_scope_draw(&v, NULL);
@@ -1078,7 +1102,7 @@ static void test_scope_cursors(void) {
 static void test_scope_softkeys(void) {
     static ui_scope_view_t v;
     memset(&v, 0, sizeof v);
-    v.state = "AUTO";
+    v.state = "Auto";
     v.trig_ch = 1;
     static const char *const titles[4] = {"Scale", "Pos", "Trig", "Gen"};
     for (int i = 0; i < 4; i++) v.key_title[i] = titles[i], strcpy(v.key_value[i], "x");  // quiet: values alone
@@ -1112,7 +1136,7 @@ static void test_menu(void) {
     CHECK(ui_menu_key(&m, KEY_UP) == UI_MENU_REDRAW && !strcmp(ui_menu_item(&m)->name, "System"));  // wraps
     ui_menu_key(&m, KEY_DOWN);
     ui_menu_key(&m, KEY_RIGHT);  // Channel 1
-    CHECK(m.depth == 2 && ui_menu_item(&m)->id == UI_CH1_VDIV);  // no Display row: CH1 is always on
+    CHECK(m.depth == 2 && ui_menu_item(&m)->id == UI_CH1_VDIV);  // V/div remains first
     store[UI_CH1_VDIV] = 0;
     ui_menu_key(&m, KEY_LEFT);
     CHECK(store[UI_CH1_VDIV] == 18);  // wraps to 10kV: the list runs to 10 V at 1000X
@@ -1191,6 +1215,9 @@ static void test_menu(void) {
     CHECK(ui_menu_item(&m)->id == UI_SYS_LANGUAGE);
     CHECK(ui_menu_key(&m, KEY_RIGHT) == UI_MENU_CHANGED && ui_language == UI_ZH_CN);
     CHECK(!strcmp(ui_tr("Settings"), "设置") && !strcmp(ui_tr("Vpp"), "Vpp"));
+    CHECK(!strcmp(ui_readout_label("Vpp"), "峰峰值"));
+    ui_set_readout_language(READOUT_EN);
+    CHECK(!strcmp(ui_readout_label("Vpp"), "Vpp") && !strcmp(ui_tr("Peak-peak"), "峰峰值"));
     CHECK(gfx_text_width("简体中文", &font_medium) == 48);
     CHECK(!strcmp(ui_tr("MIN"), "MIN") && !strcmp(ui_tr("MAX"), "MAX"));
     CHECK(!strcmp(ui_tr("AVG"), "AVG") && !strcmp(ui_tr("Res/Cap"), "Res/Cap"));
@@ -1199,6 +1226,10 @@ static void test_menu(void) {
     ui_menu_draw(&m);
     CHECK(ui_menu_key(&m, KEY_LEFT) == UI_MENU_CHANGED && ui_language == UI_EN);
     CHECK(!strcmp(ui_tr("Settings"), "Settings"));
+    ui_set_readout_language(READOUT_ZH_CN);
+    CHECK(!strcmp(ui_readout_label("Freq"), "频率") && !strcmp(ui_tr("Frequency"), "Frequency"));
+    ui_set_readout_language(255);
+    CHECK(ui_readout_language == READOUT_SYSTEM && !strcmp(ui_readout_label("Freq"), "Freq"));
 
     // System > Restore defaults runs the action; drawing a menu touches only the frame
     ui_menu_open(&m, &ui_settings_menu, &ops);
@@ -1388,12 +1419,12 @@ static void test_menu_jump(void) {
     CHECK(m.depth == 1 && ui_menu_key(&m, KEY_F4) == UI_MENU_CLOSED, "F4 leaves, as Back");
     // Settings: the owner's order (Reference added after Display), F1-F3 open Channel 1, Channel 2 and Trigger from the root
     ui_menu_open(&m, &ui_settings_menu, &ops);
-    CHECK(!strcmp(ui_settings_menu.title, "Settings") && ui_settings_menu.count == 11);
-    static const char *const order[11] = {"Channel 1", "Channel 2", "Trigger", "Timebase",  "Acquire", "Measure",
-                                          "Decode",    "Display",   "Reference", "Generator", "System"};
-    for (int i = 0; i < 11; i++) CHECK(!strcmp(ui_settings_menu.items[i].name, order[i]));
-    CHECK(ui_settings_nogen_menu.count == 10);  // a model without the generator: the same without its row
-    for (int i = 0; i < 10; i++) CHECK(!strcmp(ui_settings_nogen_menu.items[i].name, order[i < 9 ? i : 10]));
+    CHECK(!strcmp(ui_settings_menu.title, "Settings") && ui_settings_menu.count == 12);
+    static const char *const order[12] = {"Channel 1", "Channel 2", "Trigger", "Timebase",  "Acquire", "Measure",
+                                          "Decode",    "Display",   "Reference", "Generator", "Meter", "System"};
+    for (int i = 0; i < 12; i++) CHECK(!strcmp(ui_settings_menu.items[i].name, order[i]));
+    CHECK(ui_settings_nogen_menu.count == 11);  // a model without the generator: the same without its row
+    for (int i = 0; i < 11; i++) CHECK(!strcmp(ui_settings_nogen_menu.items[i].name, order[i < 9 ? i : i + 1]));
     ui_menu_keys(&m, k);
     CHECK(!strcmp(k[0].title, "Channel 1") && !strcmp(k[1].title, "Channel 2") && !strcmp(k[2].title, "Trigger"));
     CHECK(ui_menu_key(&m, KEY_F3) == UI_MENU_REDRAW && m.depth == 2 && !strcmp(m.stack[1].page->title, "Trigger"));
@@ -1524,6 +1555,7 @@ int main(void) {
     test_hdots_reference();
     test_clipping();
     test_text_width();
+    test_mixed_text();
     test_dirty();
     test_fmt();
     test_numedit();

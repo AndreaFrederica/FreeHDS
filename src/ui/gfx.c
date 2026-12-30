@@ -271,7 +271,18 @@ static uint16_t hanzi_code(const char *s) {
     return (uint16_t)(((p[0] & 15) << 12) | ((p[1] & 63) << 6) | (p[2] & 63));
 }
 
-static const gfx_font_t hanzi = {.width = 12, .height = 12, .row_bytes = 2};
+// Fusion Pixel has a blank first row. Centre its 11 ink rows on the Latin capitals
+// (rows 1 through ascent - 1), keeping punctuation relative to the same baseline.
+static const gfx_font_t hanzi = {.width = 12, .height = 11, .row_bytes = 2};
+
+static int hanzi_top(const gfx_font_t *f) {
+    return f->ascent / 2 - hanzi.height / 2;
+}
+
+static const uint8_t *hanzi_bits(uint16_t code) {
+    const uint8_t *bits = ui_hanzi(code);
+    return bits ? bits + hanzi.row_bytes : 0;
+}
 #endif
 
 int gfx_text_width(const char *s, const gfx_font_t *f) {
@@ -429,8 +440,8 @@ int gfx_text_zoom_xy(int x, int y, const char *s, const gfx_font_t *f, uint8_t c
 #ifndef FLASH_FOR_LOADER
         uint16_t code = hanzi_code(s);
         if (code) {
-            const uint8_t *bits = rows_in ? ui_hanzi(code) : 0;
-            int top = (f->height - hanzi.height) / 2;
+            const uint8_t *bits = rows_in ? hanzi_bits(code) : 0;
+            int top = hanzi_top(f);
             if (bits) {
                 if (xn == xd && yn == yd) glyph_1to1(x, y + top, bits, hanzi.width, &hanzi, c);
                 else glyph_zoom(x, y, bits, hanzi.width, &hanzi, c, top, xn, xd, yn, yd);
@@ -477,9 +488,9 @@ int gfx_text_halo(int x, int y, const char *s, const gfx_font_t *f, uint8_t c, u
         if (code) {
             own = hanzi;
             gw = hanzi.width;
-            top = (f->height - hanzi.height) / 2;
+            top = hanzi_top(f);
             advance = gw + f->spacing;
-            if (rows_in) b = ui_hanzi(code);
+            if (rows_in) b = hanzi_bits(code);
             s += 2;
         } else
 #endif

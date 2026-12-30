@@ -42,6 +42,7 @@ struct scope_hw {
     // positions. NULL: a stopped record keeps the timebase and positions it was taken with (stock's)
     bool (*zooms)(unsigned tb);
     uint32_t depth_max;             // the most any capture holds (WAV: windows, ACQ:MDEP)
+    bool hide_ch1;                  // independent trace mask with dual capture
     bool fine;                      // takes timebases between the list's steps (timebase.h), and V/div (vdiv.h)
     // What may run on it: Auto Setup needs measure()'s readings, self calibration a known ADC clock phase
     bool autoset;

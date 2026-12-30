@@ -25,6 +25,8 @@
 #include "scope.h"
 #include "scope_keys.h"
 #include "scope_ui.h"
+#include "meter.h"
+#include "meter_ui.h"
 #include "selfcal.h"
 #include "selfcal_ui.h"
 #include "settings.h"
@@ -252,6 +254,20 @@ bool battery_charging(void) { return false; }
 bool powermgr_battery_low(void) { return false; }
 bool usb_configured(void) { return false; }
 bool uart_scpi_host_recent(uint32_t now_ms) { return (void)now_ms, false; }
+static enum meter_func voltage_mode;
+static int range_requests, auto_requests;
+static int32_t meter_values[256];
+enum meter_func meter_target(void) { return voltage_mode; }
+bool meter_busy(void) { return false; }
+bool meter_select_voltage(enum meter_func f) { voltage_mode = f; return true; }
+bool meter_autorange(void) { auto_requests++; return true; }
+bool meter_range_step(void) { range_requests++; return true; }
+int32_t meter_ui_setting(uint16_t id) { return meter_values[id]; }
+void meter_ui_set_setting(uint16_t id, int32_t v) { meter_values[id] = v; }
+static uint8_t meter_span;
+uint8_t meter_ui_trend_span(void) { return meter_span; }
+void meter_ui_set_trend_span(uint8_t span) { meter_span = span; }
+void meter_ui_overlay(struct ui_scope_meter *out, bool graph) { (void)out, (void)graph; }
 enum app_mode modes_current(void) { return MODE_SCOPE; }
 void modes_send_palette(uint16_t cd) { (void)cd; }
 void ui_time_begin(int screen) { (void)screen; }
@@ -730,6 +746,7 @@ static void test_uart_trigger(void) {
     // Normal without a trigger: with Auto a hint after 3 s, said once; with a rate set none
     enum scope_sweep swept = (enum scope_sweep)scope_ui_setting(UI_TRIG_SWEEP);
     scope_set_sweep(SCOPE_SWEEP_NORMAL);
+    scope_poll();  // sample READY before timing the wait, regardless of the previous capture
     for (int k = 0; k < 2; k++) {
         unsigned hints = 0;
         auto_rate = false;
@@ -942,6 +959,108 @@ static void test_trig_rows_editing(void) {
 }
 
 // The Trig key: rising, falling and, under our backend with a type that has it, either
+static void test_quick_keys(void) {
+    ours = true;
+    scope_init();
+    scope_settled();
+    scope_ui_init("test");
+    scope_run(true);
+    scope_set_display(1, true);
+    scope_set_display(2, false);
+    scope_set_source(1);
+    sk_select(1);
+    enum sk_focus focus = sk_focus();
+    key(KEY_CH12);
+    key(KEY_CH12);
+    frame();
+    CHECK(sk_channel() == 2 && !drawn.ch[1].on && !strcmp(drawn.key_value[0], "OFF"), "select hidden CH2");
+    scope_ui_hold(KEY_CH12, now);
+    frame();
+    CHECK(drawn.ch[1].on && drawn.trig_ch == 1 && sk_channel() == 2, "enable CH2 independently");
+    scope_set_pos(1, 10);
+    scope_set_pos(2, -20);
+    key(KEY_BACK);
+    CHECK(sk_focus() == focus, "quick menu preserves arrow focus");
+    key(KEY_F2);
+    scope_ui_hold(KEY_F2, now);
+    frame();
+    CHECK(drawn.ch[0].pos == 10 && drawn.ch[1].pos == 0, "zero only CH2");
+    scope_ui_hold(KEY_MEASURE, now);
+    frame();
+    CHECK(drawn.meas_ch == 2 && drawn.readouts && drawn.trig_ch == 1, "selected CH2 measurement, trigger CH1");
+    key(KEY_BACK);
+    key(KEY_CH12);
+    key(KEY_F1);
+    scope_ui_hold(KEY_CH12, now);
+    frame();
+    CHECK(!drawn.ch[0].on && drawn.ch[1].on && sk_channel() == 2 && drawn.trig_ch == 2 && drawn.meas_ch == 2,
+          "hiding trigger source moves to visible channel");
+    CHECK((regs[0xD0] & 3) == 2 && !scope_set_source(1) && !scope_i2c_both(), "CH2 mask and sources");
+    scope_ui_hold(KEY_CH12, now);
+    frame();
+    CHECK(drawn.ch[0].on && !drawn.ch[1].on && sk_channel() == 1, "last channel swaps");
+    key(KEY_HOR);
+    scope_set_timebase(10);
+    key(KEY_UP);
+    struct scope_info si;
+    scope_info(&si);
+    CHECK(si.timebase == 9, "HOR zoom in: %u", si.timebase);
+    key(KEY_DOWN);
+    scope_info(&si);
+    CHECK(si.timebase == 10, "HOR zoom out");
+    key(KEY_LEFT);
+    scope_ui_hold(KEY_HOR, now);
+    CHECK(scope_hoff() == 0, "horizontal home");
+    scope_set_hoff(15);
+    acq_status = 0x1D;
+    for (int k = 0; k < 2000; k++) scope_poll();
+    scope_stop_now();
+    CHECK(scope_can_zoom(), "captured a zoomable record");
+    key(KEY_UP);
+    key(KEY_RIGHT);
+    scope_ui_hold(KEY_HOR, now);
+    scope_info(&si);
+    CHECK(!si.running && si.timebase == 10 && scope_hoff() == 15, "restore stopped record %u, %d", si.timebase, (int)scope_hoff());
+    CHECK(!scope_set_display(1, false), "retain the only trace in a CH1 capture");
+    acq_status = 0;
+    scope_run(true);
+    scope_set_hoff(0);
+    key(KEY_BACK);
+    scope_set_pos(1, 0);
+    key(KEY_SYSTEM);
+    key(KEY_UP);  // System
+    key(KEY_UP);  // Meter
+    key(KEY_RIGHT);
+    CHECK(scope_ui_state() >> 16 == UI_MEAS_DMM, "Meter opens Display");
+    key(KEY_RIGHT);
+    key(KEY_RIGHT);
+    CHECK(scope_ui_meter_display() == SCOPE_DMM_TREND, "enable background trend");
+    key(KEY_DOWN);
+    key(KEY_RIGHT);
+    CHECK(voltage_mode == METER_ACV, "select AC V");
+    key(KEY_DOWN);
+    key(KEY_RIGHT);
+    key(KEY_DOWN);
+    key(KEY_RIGHT);
+    CHECK(auto_requests == 1 && range_requests == 1, "range actions");
+    key(KEY_DOWN);
+    key(KEY_RIGHT);
+    CHECK(meter_span == 1, "shared trend span");
+    key(KEY_DOWN);
+    key(KEY_RIGHT);
+    CHECK(!scope_ui_setting_enabled(UI_METER_LOG), "no foreground logging from scope");
+    key(KEY_DOWN);
+    key(KEY_RIGHT);
+    CHECK(meter_values[UI_METER_LOGINT] == 1, "shared meter settings");
+    frame();
+    CHECK(drawn.running, "meter settings leave acquisition running");
+    key(KEY_BACK);
+    key(KEY_BACK);
+    key(KEY_BACK);
+    scope_ui_set_meter_display(SCOPE_DMM_OFF);
+    ours = false;
+}
+
 static void test_trig_key(void) {
     static const enum scope_edge both[4] = {SCOPE_EDGE_FALL, SCOPE_EDGE_EITHER, SCOPE_EDGE_RISE, SCOPE_EDGE_FALL};
     static const enum scope_edge two[4] = {SCOPE_EDGE_FALL, SCOPE_EDGE_RISE, SCOPE_EDGE_FALL, SCOPE_EDGE_RISE};
@@ -954,11 +1073,13 @@ static void test_trig_key(void) {
         const enum scope_edge *want = k == 1 || k == 2 ? both : two;
         for (int i = 0; i < 4; i++) {
             struct scope_trigger t;
-            key(KEY_TRIG);
+            if (!i) key(KEY_TRIG);
+            key(KEY_F2);
             frame();
             scope_trigger(&t);
             CHECK(t.edge == want[i] && drawn.trig_edge == want[i], "case %d, press %d: edge %d", k, i + 1, (int)t.edge);
         }
+        key(KEY_BACK);
         scope_set_edge(SCOPE_EDGE_RISE);
         scope_set_trig_kind(SCOPE_TK_EDGE);
     }
@@ -1059,6 +1180,7 @@ int main(void) {
     test_segments();
     test_trigger_out();
     test_trig_rows_editing();
+    test_quick_keys();
     test_trig_key();
     test_fine_vdiv();
     test_uart_trigger();  // with a menu opened by one before it

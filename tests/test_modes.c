@@ -7,6 +7,7 @@
 
 #include "autoset.h"
 #include "decode_scpi.h"
+#include "deepread.h"
 #include "gen.h"
 #include "gen_ui.h"
 #include "keys.h"
@@ -56,8 +57,9 @@ void board_run_led(bool running) { (void)running; }
 static unsigned resumes;
 void scope_ui_init(const char *version) { (void)version, resumes++; }
 bool scope_ui_poll(uint32_t now) { return (void)now, false; }
-void scope_ui_key(int key, uint32_t now) { (void)key, (void)now; }
-void scope_ui_hold(int key, uint32_t now) { (void)key, (void)now; }
+static int tap, held_key;
+void scope_ui_key(int key, uint32_t now) { (void)now; tap = key; }
+void scope_ui_hold(int key, uint32_t now) { (void)now; held_key = key; }
 void scope_ui_repeat(int key, unsigned n, uint32_t now) { (void)key, (void)n, (void)now; }
 void scope_ui_toast(const char *text, uint32_t now) { (void)text, (void)now; }
 bool scope_ui_toast_free(uint32_t now) { return (void)now, true; }
@@ -69,7 +71,12 @@ void autoset_cancel(void) {}
 void selfcal_cancel(void) {}
 void meter_init(bool on) { (void)on; }
 void meter_poll(void) {}
-void meter_suspend(void) {}
+static bool background;
+static unsigned display;
+unsigned scope_ui_meter_display(void) { return display; }
+void meter_resume_voltage(void) { background = true; }
+void meter_suspend(void) { background = false; }
+void meter_ui_trend_tick(uint32_t now) { (void)now; CHECK(background); }
 void meter_resume(void) {}
 void meter_stats(struct meter_stats *s) { memset(s, 0, sizeof *s); }
 static bool buffer_free = true;
@@ -140,6 +147,19 @@ int main(void) {
     CHECK(scope_hw == &scope_hw_fh);
     scope_settled();
     modes_init(MODE_SCOPE, "test");
+    const int delayed[] = {KEY_CH12, KEY_HOR, KEY_TRIG, KEY_MEASURE};
+    for (unsigned i = 0; i < sizeof delayed / sizeof delayed[0]; i++) {
+        int key = delayed[i];
+        tap = held_key = 0;
+        modes_key(key, clock_ms);
+        modes_key_hold(key, clock_ms + 1000);
+        modes_key_release(key, 1, clock_ms + 1100);
+        CHECK(!tap && held_key == key);
+        modes_key(key, clock_ms);
+        CHECK(!tap);
+        modes_key_release(key, 0, clock_ms + 100);
+        CHECK(tap == key);
+    }
     unsigned tb = 0;
     while (tb < scope_timebase_count() && strcmp(scope_timebase_name_of(tb), "100ms") != 0) tb++;
     scope_set_display(2, false);
@@ -179,6 +199,22 @@ int main(void) {
     buffer_free = true;
     modes_poll(clock_ms);
     CHECK(!lent);
+    CHECK(modes_set(MODE_SCOPE, clock_ms));
+    buffer_free = false;
+    display = SCOPE_DMM_TREND;
+    modes_poll(clock_ms);
+    CHECK(running() && background && lent);
+    CHECK((uintptr_t)lent < (uintptr_t)deep_buffer() || (uintptr_t)lent >= (uintptr_t)deep_buffer() + DEEP_LEN);
+    display = SCOPE_DMM_VALUE;
+    modes_poll(clock_ms);
+    CHECK(background && !lent && running());
+    CHECK(modes_set(MODE_GEN, clock_ms) && !background);
+    CHECK(modes_set(MODE_SCOPE, clock_ms));
+    modes_poll(clock_ms);
+    CHECK(background);
+    display = SCOPE_DMM_OFF;
+    modes_poll(clock_ms);
+    CHECK(!background && running());
     printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }
