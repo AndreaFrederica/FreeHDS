@@ -116,7 +116,7 @@ static void feed_as(enum meter_func f, const char *unit, double scale, int count
     newest.decimals = (uint8_t)decimals;
     newest.ol = ol;
     newest.value = ol ? 0 : count * scale / pow(10, decimals);
-    newest.range_label = "20V";
+    newest.range_label = f == METER_DCMV ? "200mV" : "20V";
     if (ol) strcpy(newest.text, "OL");
     else meterfmt_fixed(newest.text, sizeof newest.text, newest.value / scale, decimals);
     seq++;
@@ -153,11 +153,13 @@ static void clamp(void) {
     meter_ui_show_trend(true);
     mv(12345);
     CHECK(!strcmp(view.reading, "123.45") && !strcmp(view.unit, "mV") && !strcmp(view.func, "DC mV") && !view.clamp[0]);
+    CHECK(view.bar == 617);
     CHECK(fabsf(trend_last() - 0.12345f) < 1e-6f);
 
     meter_ui_set_setting(UI_METER_CLAMP, 1);  // 10 mV/A
     pass(100);
     CHECK(!strcmp(view.reading, "12.345") && !strcmp(view.unit, "A") && !strcmp(view.func, "CLAMP DC") && !strcmp(view.clamp, "10mV/A"));
+    CHECK(view.bar == 617);  // same fraction of the input range after conversion to amps
     CHECK(!view.current && !view.jack && target == METER_DCMV);  // never as if the current jack were in use
     CHECK(!strcmp(view.min, "12.345") && !strcmp(view.max, "12.345") && !strcmp(view.avg, "12.345"));
     CHECK(trend_store.n <= 3 && fabsf(trend_last() - 12.345f) < 1e-4f && !strcmp(view.trend.unit, "A"));  // started again, in amperes

@@ -184,32 +184,19 @@ int ui_edge_icon(int x, int y, unsigned edge, uint8_t c) {
 }
 
 #ifndef FLASH_FOR_LOADER  // no font_large there
-// The meter's digits at one height for every reading: the widest's ("-18.888", a 5-digit reading's leading 1 a narrow half
-// digit as on a 19999-count LCD) at width 8/10 of the height zoom; one too wide for that (5 digits led by 0, 2-9) takes 7/10
-#define METER_WIDEST "-88.888"
-#define HALF_W 9  // the half digit's cell: the '1' glyph's segments are its rightmost columns
-int ui_meter_digits(int x, int y, int w, int h, const char *value, uint8_t colour) {
-    const gfx_font_t *f = &font_large;
-    const char *d = value[0] == '-' ? value + 1 : value;
-    int n = 0;
-    for (const char *s = d; *s; s++) n += *s >= '0' && *s <= '9';
-    int cut = gfx_char_width('1', f) - HALF_W - f->spacing;  // the half digit's blank columns, left out
-    bool half = n == 5 && d[0] == '1';
-    int yn = h * 1000 / f->height, fit = w * 1000 * 10 / ((gfx_text_width(METER_WIDEST, f) - cut) * 8);  // in 1/1000
-    if (fit < yn) yn = fit;
-    int vw = gfx_text_width(value, f) - (half ? cut : 0), xn = yn * 8 / 10;
-    if (vw * xn / 1000 > w) xn = yn * 7 / 10;
-    int dh = f->height * yn / 1000, top = y + (h - dh) / 2, cx = x + w - vw * xn / 1000;
-    if (half) {  // the sign, the 1 drawn left by its blank columns, the rest
-        cx = gfx_text_zoom_xy(cx, top, d == value ? "" : "-", f, colour, xn, 1000, yn, 1000);
-        gfx_text_zoom_xy(cx - cut * xn / 1000, top, "1", f, colour, xn, 1000, yn, 1000);
-        cx += (HALF_W + f->spacing) * xn / 1000;
-        d++;
-    } else {
-        d = value;
+// Equal advances keep columns steady. Fit long readings horizontally, keeping the same baseline.
+int ui_meter_digits(int x, int y, int w, int h, const char *value, uint8_t colour, bool compact) {
+    gfx_font_t digits = font_large;
+    digits.compact_edges = compact;
+    const gfx_font_t *f = &digits;
+    int height = h < f->height ? h : f->height;
+    int width = gfx_text_width(value, f);
+    if (width > 0 && w > 0 && height > 0) {
+        int nw = width * height * 6 / (f->height * 5);
+        if (nw > w) nw = w;
+        gfx_text_zoom_xy(x + w - nw, y + (h - height) / 2, value, f, colour, nw, width, height, f->height);
     }
-    gfx_text_zoom_xy(cx, top, d, f, colour, xn, 1000, yn, 1000);
-    return dh;
+    return height;
 }
 #endif
 

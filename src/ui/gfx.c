@@ -338,25 +338,55 @@ static void glyph_1to1(int x, int y, const uint8_t *b, int gw, const gfx_font_t 
     }
 }
 
+#ifndef FLASH_FOR_LOADER
+// Four vertical samples per output pixel. Each span contributes up to four horizontal
+// samples. Only the visible part of the glyph needs a coverage buffer.
+static void outline_glyph(int x, int y, const gfx_font_t *f, int g, uint8_t colour, int xn, int xd, int yn, int yd) {
+    int left = x < clip.x0 ? clip.x0 : x;
+    int right = x + (f->widths[g] * xn + xd - 1) / xd;
+    if (right > clip.x1 + 1) right = clip.x1 + 1;
+    if (right <= left) return;
+    int height = f->height * yn / yd;
+    const uint8_t *row = f->bits + f->outlines[g];
+    uint8_t coverage[GFX_W];
+    for (int r = y < clip.y0 ? clip.y0 - y : 0; r < height && y + r <= clip.y1; r++) {
+        memset(coverage, 0, (size_t)(right - left));
+        for (int k = 0; k < 4; k++) {
+            int sample = (8 * r + 2 * k + 1) * f->height / (4 * height);
+            while (sample >= row[0]) row += 2 + row[1];
+            for (int i = 0; i < row[1]; i += 2) {
+                int a = (row[2 + i] * xn + xd / 2) / xd + 4 * (x - left);
+                int b = (row[3 + i] * xn + xd / 2) / xd + 4 * (x - left);
+                if (a < 0) a = 0;
+                if (b > 4 * (right - left)) b = 4 * (right - left);
+                while (a < b) {
+                    int end = (a | 3) + 1;
+                    if (end > b) end = b;
+                    coverage[a / 4] += (uint8_t)(end - a);
+                    a = end;
+                }
+            }
+        }
+        for (int col = left; col < right; col++) {
+            unsigned n = coverage[col - left];
+            if (n < (f->compact_edges ? 8U : 2U)) continue;
+            uint8_t ink = colour;
+            if (colour == UI_TEXT || colour == UI_WHITE) {
+                if (n < 6) ink = UI_FRAME;
+                else if (n < (f->compact_edges ? 9U : 13U)) ink = UI_MUTED;
+            } else if (n < 7) ink = UI_FRAME;
+            put(col, y + r, ink & 0x0f);
+        }
+        mark(y + r, y + r);
+    }
+}
+#endif
+
 // Scaled: a run of set columns is one block (the blocks of neighbouring columns touch), so one fill. B starts at row TOP
 static void glyph_zoom(int x, int y, const uint8_t *b, int gw, const gfx_font_t *f, uint8_t c, int top, int xn, int xd,
                        int yn, int yd) {
-#ifdef FLASH_FOR_LOADER
     for (int r = 0; r < f->height; r++, b += f->row_bytes) {
         int y0 = (top + r) * yn / yd, y1 = (top + r + 1) * yn / yd;
-#else
-    const uint8_t *of = b;  // with classes: the glyph's part of the map, and equal rows in a run are one block too
-    for (int r = 0, end; r < f->height; r = end) {
-        end = r + 1;
-        if (f->classes) {
-            unsigned row = of[f->map[r]];
-            while (end < f->height && of[f->map[end]] == row) end++;
-            b = &f->bits[row * f->row_bytes];
-        } else {
-            b = &of[r * f->row_bytes];
-        }
-        int y0 = (top + r) * yn / yd, y1 = (top + end) * yn / yd;
-#endif
         if (y + y1 <= clip.y0 || y + y0 > clip.y1) continue;  // this row's block lies outside the clip (band)
         for (int col = 0; col < gw;) {
             if (!(b[col >> 3] & (0x80U >> (col & 7)))) {
@@ -419,9 +449,13 @@ int gfx_text_zoom_xy(int x, int y, const char *s, const gfx_font_t *f, uint8_t c
             else glyph_zoom(x, y, b, gw, f, c, 0, xn, xd, yn, yd);
 #else
             int gw = f->widths ? f->widths[g] : f->width, top = 0;
-            const uint8_t *b = f->classes ? &f->map[f->height + g * f->classes] : glyph_place(f, g, gw, &own, &top);
-            if (xn == xd && yn == yd && !f->classes) glyph_1to1(x, y + top, b, gw, &own, c);
-            else glyph_zoom(x, y, b, gw, &own, c, top, xn, xd, yn, yd);
+            if (f->outlines) {
+                outline_glyph(x, y, f, g, c, xn, xd, yn, yd);
+            } else {
+                const uint8_t *b = glyph_place(f, g, gw, &own, &top);
+                if (xn == xd && yn == yd) glyph_1to1(x, y + top, b, gw, &own, c);
+                else glyph_zoom(x, y, b, gw, &own, c, top, xn, xd, yn, yd);
+            }
 #endif
         }
         x += gfx_char_width(*s, f) * xn / xd;

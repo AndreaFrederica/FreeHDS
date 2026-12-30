@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate src/ui/fonts.c (two X11 misc-fixed fonts, public domain, and our own seven-segment digits) and
+"""Generate src/ui/fonts.c (two X11 misc-fixed fonts, public domain, and IBM Plex Sans SemiBold digits) and
 src/ui/fonts_text.c (the main image's text: Adobe's Helvetica bitmaps from X11, Adobe/DEC licence; and the meter's unit
 in IBM Plex Sans Medium, SIL OFL 1.1).
 
@@ -45,7 +45,7 @@ EXTRAS = [
 ]
 
 ARROWS = ("LEFT", "UP", "RIGHT", "DOWN")
-SEG_CHARS = "0123456789-.: OLEr"
+METER_CHARS = "0123456789-.: OLEr"
 
 
 DWIDTHS = {}  # (file, code): the glyph's advance, for proportional BDF fonts
@@ -237,61 +237,29 @@ def bdf_font(path):
     return w, h, asc, out, missing
 
 
-# Seven-segment digits: cell SW x SH, segment thickness T (bevelled ends), 1-px gaps between segments
-SW, SH, T = 36, 64, 7
-MINUS_W = 30  # narrower than a digit, so "-199.99" and a 3x unit fit the 320-px screen
-SEGS = {  # a b c d e f g
-    "0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc", "5": "afgcd", "6": "afgedc",
-    "7": "abc", "8": "abcdefg", "9": "abcdfg", "-": "g", "O": "abcdef", "L": "fed", "E": "afged", "r": "eg",
-}
+# Tabular digits share a baseline. Fit the cap height independently of the
+# advance width so five digits, a sign and a decimal still fill the LCD.
+SW, SH = 48, 108
 
 
-def inside(px, py, poly):
-    hit = False
-    for i in range(len(poly)):
-        (x1, y1), (x2, y2) = poly[i], poly[i - 1]
-        if (y1 > py) != (y2 > py) and px < (x2 - x1) * (py - y1) / (y2 - y1) + x1:
-            hit = not hit
-    return hit
-
-
-def hseg(x0, x1, yc):
-    h = T / 2
-    return [(x0, yc), (x0 + h, yc - h), (x1 - h, yc - h), (x1, yc), (x1 - h, yc + h), (x0 + h, yc + h)]
-
-
-def vseg(xc, y0, y1):
-    h = T / 2
-    return [(xc, y0), (xc + h, y0 + h), (xc + h, y1 - h), (xc, y1), (xc - h, y1 - h), (xc - h, y0 + h)]
-
-
-def seg_glyph(ch):
-    w = MINUS_W if ch == "-" else SW
-    l, r, t, b, m = T / 2, w - T / 2, T / 2, SH - T / 2, SH / 2
-    g = 1.5
-    polys = {
-        "a": hseg(l + g, r - g, t), "g": hseg(l + g, r - g, m), "d": hseg(l + g, r - g, b),
-        "f": vseg(l, t + g, m - g), "b": vseg(r, t + g, m - g),
-        "e": vseg(l, m + g, b - g), "c": vseg(r, m + g, b - g),
-    }
-    cell = [[False] * SW for _ in range(SH)]
-    if ch == ".":
-        for y in range(SH - T, SH):
-            for x in range(0, T):
-                cell[y][x] = True
-        return cell, T + 1
-    if ch == ":":
-        for yc in (SH // 3, 2 * SH // 3):
-            for y in range(yc - T // 2, yc - T // 2 + T):
-                for x in range(0, T):
-                    cell[y][x] = True
-        return cell, T + 1
-    for s in SEGS.get(ch, ""):
-        for y in range(SH):
-            for x in range(SW):
-                if inside(x + 0.5, y + 0.5, polys[s]):
-                    cell[y][x] = True
-    return cell, w
+def meter_cells(root):
+    from PIL import Image, ImageDraw, ImageFont
+    ttf = fetch_plex(root).read(PLEX_TTF % "SemiBold")
+    font = ImageFont.truetype(io.BytesIO(ttf), 320)
+    cells = []
+    for ch in METER_CHARS:
+        img = Image.new("L", (400, 400))
+        ImageDraw.Draw(img).text((0, 320), "−" if ch == "-" else ch, fill=255, font=font, anchor="ls")
+        width = {"-": 32, ".": 14, ":": 14}.get(ch, SW)
+        cell = Image.new("L", (4 * SW, 2 * SH))
+        if ch != " ":
+            ink = img.crop(img.getbbox())
+            w = {"1": 40, "L": 43, "r": 34}.get(ch, width)
+            h = {"-": 13, ".": 15, ":": 78, "r": 80}.get(ch, SH)
+            top = (SH - h) // 2 if ch == "-" else SH - h
+            cell.paste(ink.resize((4 * w, 2 * h), Image.Resampling.LANCZOS), (2 * (width - w), 2 * top))
+        cells.append((cell, width))
+    return cells
 
 
 def fetch_plex(root):
@@ -417,8 +385,6 @@ def text_c(root, dest):
     (dest / "fonts_text.c").write_text("\n".join(parts))
 
 
-# The meter's unit beside its seven-segment reading (owner, 2026-12-05: Plex digits came out half the height seven
-# segments reach, so the reading stays seven segments; this replaced the medium font drawn at 2x)
 UNIT_EM, UNIT_WEIGHT = 30, "Medium"
 UNIT_CHARS = "pnmkMVAFHz\x80\x81"  # the prefixes, the units, then UI_MICRO and UI_OHM's codes
 UNIT_CODES = {"\x80": "\u00b5", "\x81": "\u03a9"}
@@ -482,19 +448,6 @@ def trim_rows(name, glyphs):
     return data, place + [len(data)]
 
 
-def share_rows(cells, width):
-    """A font without its repeats: (each different row once, each cell row's class, per glyph its row for each class).
-    Cell rows that are alike in every glyph share a class, so a glyph lists one row a class, not one a cell row."""
-    glyphs = [[tuple(pack([row], width)) for row in cell] for cell in cells]
-    rows = sorted({row for g in glyphs for row in g})
-    columns = list(zip(*glyphs))  # per cell row: that row in every glyph
-    classes = list(dict.fromkeys(columns))
-    if len(rows) > 256 or len(classes) > 255:
-        sys.exit("share_rows: an index passes a byte")
-    return [b for row in rows for b in row], [classes.index(c) for c in columns], \
-        [[rows.index(c[g]) for c in classes] for g in range(len(glyphs))]
-
-
 def c_bytes(data):
     lines = []
     for i in range(0, len(data), 16):
@@ -506,13 +459,48 @@ def c_halves(data):
     return "\n".join("    " + " ".join(f"0x{v:04X}," for v in data[i:i + 12]) for i in range(0, len(data), 12))
 
 
+def meter_font(root):
+    cells = meter_cells(root)
+    # One record for each group of identical scanlines: exclusive end row,
+    # number of edge coordinates, then left/right pairs in quarter pixels.
+    data, offsets = [], [0]
+    for cell, width in cells:
+        previous = None
+        for y in range(cell.height):
+            edges = []
+            inside = False
+            for x in range(4 * width):
+                ink = cell.getpixel((x, y)) >= 128
+                if ink != inside:
+                    edges.append(x)
+                    inside = ink
+            if inside:
+                edges.append(4 * width)
+            if edges != previous:
+                start = len(data)
+                data.extend([y + 1, len(edges), *edges])
+                previous = edges
+            else:
+                data[start] = y + 1
+        offsets.append(len(data))
+    widths = ", ".join(str(w) for _, w in cells)
+    return ["#ifndef FLASH_FOR_LOADER",
+            "static const uint8_t large_bits[] = {", c_bytes(data), "};",
+            "static const uint16_t large_offsets[] = {", c_halves(offsets), "};",
+            f"static const uint8_t large_widths[] = {{{widths}}};",
+            "const gfx_font_t font_large = {  // Plex SemiBold, 4x horizontal and 2x vertical sampling",
+            f"    .height = {SH}, .width = {SW}, .spacing = 8, .ascent = {SH},",
+            f'    .chars = "{METER_CHARS}", .widths = large_widths, .bits = large_bits, .outlines = large_offsets,',
+            "};", "#endif", ""]
+
+
 def main():
     root = Path(__file__).resolve().parent.parent
     src = Path(sys.argv[1])
     dest_dir = Path(sys.argv[2]) if len(sys.argv) > 2 else root / "src/ui"
     dest = dest_dir / "fonts.c"
     parts = ["// Generated by tools/ui_fonts.py: do not edit. Small and medium are X11 misc-fixed 6x10 and 7x13B",
-             "// (public domain, xorg/font/misc-misc); large is our own seven-segment design.",
+             "// (public domain, xorg/font/misc-misc); large is IBM Plex Sans SemiBold, SIL OFL 1.1 (OFL-IBMPlexSans.txt).",
              '#include "fonts.h"', ""]
     for name, file, desc in (("fixed_small", "6x10.bdf", "6x10"), ("fixed_medium", "7x13B.bdf", "7x13 bold")):
         w, h, asc, glyphs, missing = bdf_font(src / file)
@@ -523,20 +511,7 @@ def main():
                   f"const gfx_font_t font_{name} = {{  // {desc}",
                   f"    .height = {h}, .width = {w}, .row_bytes = {(w + 7) // 8}, .spacing = 0, .ascent = {asc},",
                   f"    .extra = {len(EXTRAS)}, .bits = {name}_bits,", "};", ""]
-    cells = [seg_glyph(c) for c in SEG_CHARS]
-    data, line, index = share_rows([cell for cell, _ in cells], SW)
-    widths = ", ".join(str(w) for _, w in cells)
-    chars = SEG_CHARS.replace("\\", "\\\\")
-    parts += ["#ifndef FLASH_FOR_LOADER",
-              f"static const uint8_t large_bits[] = {{  // {len(data) // ((SW + 7) // 8)} different rows", c_bytes(data), "};",
-              "static const uint8_t large_map[] = {", f"    // each row's class, 0-{len(index[0]) - 1}", c_bytes(line),
-              "    // per glyph, the row of large_bits for each class", c_bytes([i for g in index for i in g]), "};",
-              f"static const uint8_t large_widths[] = {{{widths}}};",
-              f"const gfx_font_t font_large = {{  // seven segments, {SW}x{SH}",
-              f"    .height = {SH}, .width = {SW}, .row_bytes = {(SW + 7) // 8}, .spacing = 5, .ascent = {SH},",
-              f"    .classes = {len(index[0])}, .map = large_map,",
-              f'    .chars = "{chars}", .widths = large_widths, .bits = large_bits,', "};", "#endif", ""]
-    print(f"font_large: {SH} rows, cell {SW}, {len(data) + len(line) + sum(map(len, index)) + len(cells)} bytes")
+    parts += meter_font(root)
     dest.write_text("\n".join(parts))
     text_c(root, dest_dir)
     print(f"wrote {dest} and {dest_dir / 'fonts_text.c'}")

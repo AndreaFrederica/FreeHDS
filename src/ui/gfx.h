@@ -51,12 +51,12 @@ typedef struct {
     uint8_t spacing;        // columns added after each glyph
     uint8_t ascent;         // baseline row from the top
     uint8_t extra;          // glyphs after 0x20-0x7E, coded 0x80 upwards (chars == NULL)
-    uint8_t classes;        // if set: a font without its repeats (font_large), glyph rows found through map
     const char *chars;      // if set: the only characters, glyph i is chars[i]
     const uint8_t *widths;  // if set: per-glyph advance (before spacing)
-    const uint8_t *bits;    // glyph g starts at g * height * row_bytes; with classes: each different row once
+    const uint8_t *bits;    // glyph g starts at g * height * row_bytes for bitmap fonts
 #ifndef FLASH_FOR_LOADER    // the loaders' bytes stay as they are
-    const uint8_t *map;     // with classes: each row's class k (height bytes), then per glyph its row of bits for each k
+    bool compact_edges;     // fewer intermediate pixels on screens near the FPGA colour-run limit
+    const uint16_t *outlines;  // offset per glyph into bits: scanline spans at 4x horizontal, 2x vertical
     const uint16_t *place;  // if set: no blank rows above or below the ink, (width + 7) / 8 bytes a row; glyph g is
                             // bits[GFX_PLACE_AT(place[g])] up to place[g + 1]'s, its first row GFX_PLACE_TOP(place[g])
 #endif

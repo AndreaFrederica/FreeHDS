@@ -22,13 +22,27 @@ static void check(const char *name, const gfx_font_t *f, size_t bits_size, size_
     }
 }
 
-// font_large, stored without its repeats: the map names a row of bits for every glyph and row
-static void check_map(const char *name, const gfx_font_t *f, size_t bits_size, size_t map_size, size_t widths_size) {
-    size_t glyphs = strlen(f->chars), rows = bits_size / f->row_bytes;
-    bool ok = map_size == f->height + glyphs * f->classes && bits_size == rows * f->row_bytes && widths_size == glyphs;
-    for (size_t i = 0; ok && i < map_size; i++) ok = f->map[i] < (i < f->height ? f->classes : rows);
-    if (!ok) {
-        printf("FAIL %s: bits %zu B, map %zu B, %zu widths\n", name, bits_size, map_size, widths_size);
+static void check_outlines(void) {
+    size_t count = strlen(font_large.chars);
+    bool ok = sizeof large_widths == count && sizeof large_offsets / sizeof large_offsets[0] == count + 1;
+    size_t at = 0;
+    for (size_t g = 0; ok && g < count; g++) {
+        unsigned end = 0;
+        ok = at == large_offsets[g] && large_offsets[g + 1] <= sizeof large_bits;
+        while (ok && at < large_offsets[g + 1]) {
+            if (at + 2 > sizeof large_bits) { ok = false; break; }
+            unsigned next = large_bits[at++], n = large_bits[at++];
+            ok = end < next && n % 2 == 0 && at + n <= large_offsets[g + 1];
+            for (unsigned i = 0; ok && i < n; i++) {
+                ok = large_bits[at] <= 4 * large_widths[g] && (!i || large_bits[at - 1] < large_bits[at]);
+                at++;
+            }
+            end = next;
+        }
+        ok = ok && end == 2 * font_large.height;
+    }
+    if (!ok || at != sizeof large_bits) {
+        printf("FAIL font_large outline at byte %zu\n", at);
         fails++;
     }
 }
@@ -57,7 +71,7 @@ static void check_place(const char *name, const gfx_font_t *f, size_t bits_size,
 int main(void) {
     CHECK_FONT(font_fixed_small, fixed_small_bits, 0);
     CHECK_FONT(font_fixed_medium, fixed_medium_bits, 0);
-    check_map("font_large", &font_large, sizeof large_bits, sizeof large_map, sizeof large_widths);
+    check_outlines();
     CHECK_PLACE(font_helv_12, helv_12);
     CHECK_PLACE(font_helv_14, helv_14);
     CHECK_PLACE(font_plex_unit, unit);

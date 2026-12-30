@@ -337,6 +337,7 @@ static void meter_view(const char *func, int sel, const char *range, const char 
     }
     mv.link = UI_LINK_OK;
     mv.battery = 72;
+    mv.bar = -1;
     strcpy(mv.range, range);
     strcpy(mv.reading, reading);
     strcpy(mv.unit, unit);
@@ -354,6 +355,7 @@ static void meter_view(const char *func, int sel, const char *range, const char 
 
 static void meter_screens(const char *dir) {
     meter_view("DC V", 0, "20V", "12.345", "V");
+    mv.bar = ui_meter_permille(12.345f, "20V");
     history(TREND_SLOTS, 12.34f, 0.03f, 0.006f, 1);
     mv.trend_seq = 1;
     ui_meter_draw(&mv);
@@ -415,6 +417,7 @@ static void meter_screens(const char *dir) {
     save(dir, "meter-diode");
 
     meter_view("RES", 2, "20M" UI_OHM, "OL", "M" UI_OHM);
+    mv.bar = 0;
     mv.ol = true;
     mv.autorange = false;
     strcpy(mv.min, "0.005");  // kept in the reading's range: MOHM, 3 decimals
@@ -567,6 +570,7 @@ static void meter_screens(const char *dir) {
     save(dir, "meter-ac-noisy");
 
     meter_view("DC mV", 0, "200mV", "-199.99", "mV");  // widest reading
+    mv.bar = ui_meter_permille(-0.19999f, "200mV");
     mv.bad = 1;
     strcpy(mv.min, "-199.99");
     strcpy(mv.max, "-185.02");
@@ -893,7 +897,7 @@ static void palette_screen(void) {
              UI_TRI_UP UI_TRI_DOWN UI_TRI_RIGHT UI_ARROW_LEFT UI_ARROW_RIGHT, &font_small, UI_TEXT);
     gfx_text(8, 150, "medium 7x13B: AaBb 0123 " UI_MICRO "s " UI_OHM " " UI_EDGE_RISE UI_EDGE_FALL UI_TRI_UP
              UI_TRI_DOWN UI_TRI_RIGHT, &font_medium, UI_TEXT);
-    gfx_text(8, 172, "large (own):", &font_small, UI_MUTED);
+    gfx_text(8, 172, "large (Plex):", &font_small, UI_MUTED);
     gfx_text(8, 186, "-0.123 OL 45:E", &font_large, UI_ACCENT);
 }
 
@@ -942,6 +946,7 @@ static void full_scope(const char *dir, const char *name, int nmeas, bool both, 
 static int full_row;  // 0 HOLD, REL and dBm; 1 the longest limits; 2 the same in the big view; 3 big, live and dBm; 4 a clamp, REL and auto hold
 static void full_meter(const char *dir, const char *name, int kind, bool debug) {  // KIND 0 noise, 1 spikes, 2 a square
     meter_view("DC mV", 0, "200mV", "-188.88", "mV");
+    mv.bar = 944;
     strcpy(mv.min, "-188.88");
     strcpy(mv.max, "-188.88");
     strcpy(mv.avg, "-188.88");

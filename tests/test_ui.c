@@ -171,17 +171,20 @@ static void test_text_width(void) {
     CHECK(gfx_text_width("Hello", &font_fixed_medium) == 35);
     CHECK(gfx_text_width(UI_MICRO "s", &font_fixed_small) == 12);
     CHECK(gfx_text_width("\x7F", &font_fixed_small) == 6);  // unknown: a space's width
-    // Proportional large font: digits 36 + 5 spacing, '.' 8 + 5, '-' 30, no spacing after the last glyph
-    CHECK(gfx_text_width("8", &font_large) == 36);
-    CHECK(gfx_text_width("88", &font_large) == 77);
-    CHECK(gfx_text_width("1.5", &font_large) == 36 + 5 + 8 + 5 + 36);
-    CHECK(gfx_text_width("-", &font_large) == 30);
+    // Proportional large font: digits 48 + 8 spacing, '.' 14 + 8, '-' 32, no spacing after the last glyph
+    CHECK(gfx_text_width("8", &font_large) == 48);
+    CHECK(gfx_text_width("88", &font_large) == 104);
+    CHECK(gfx_text_width("1.5", &font_large) == 48 + 8 + 14 + 8 + 48);
+    CHECK(gfx_text_width("-", &font_large) == 32);
     CHECK(gfx_text_scaled(0, 0, "ab", &font_fixed_small, 1, 2) == 24);
     int end = gfx_text(10, 10, "Hello", &font_fixed_small, 1);
     CHECK(end == 40);
     gfx_clear(0);
     gfx_text(0, 0, "1", &font_large, 7);
-    CHECK(count(7) > 100);  // two segments
+    CHECK(count(7) > 100);
+    gfx_clear(UI_BG);
+    gfx_text(0, 0, "8", &font_large, UI_TEXT);
+    CHECK(count(UI_FRAME) > 0 && count(UI_MUTED) > 0 && count(UI_TEXT) > 100);
     gfx_clear(0);
     gfx_text(0, 0, " ", &font_large, 7);
     CHECK(count(7) == 0);
@@ -637,13 +640,25 @@ static void test_meter_screen(void) {
     v.bad = 0;
     v.debug = false;
 
-    // The digits: one height, inside their box, right-aligned; a 5-digit leading 1 is a narrow half digit, and a reading
-    // too wide at 0.8 (-2.4988) draws narrower, never past the box
+    // The range bar follows magnitude, saturates on overload and disappears without a scale.
+    v.big = v.have = true;
+    v.bar = 500;
+    ui_meter_draw(&v);
+    CHECK(gfx_get(127, 162) == UI_CH2 && gfx_get(128, 162) == UI_FRAME);
+    v.ol = true;
+    ui_meter_draw(&v);
+    CHECK(gfx_get(247, 162) == UI_RED);
+    v.bar = -1;
+    ui_meter_draw(&v);
+    CHECK(gfx_get(127, 162) == UI_BG);
+    v.big = v.have = v.ol = false;
+
+    // Equal-height readings, right-aligned. The leading 1 has a full cell and a narrower ink box.
     static const char *const dv[] = {"12.345", "-12.345", "1.9999", "2.9999", "-2.4988", "-88.888", "OL"};
     int dl[7], dr[7], dt[7], db[7], dhs[7];
     for (int i = 0; i < 7; i++) {
         gfx_clear(UI_BG);
-        dhs[i] = ui_meter_digits(8, 40, 304, 148, dv[i], UI_TEXT);
+        dhs[i] = ui_meter_digits(8, 40, 304, 148, dv[i], UI_TEXT, false);
         dl[i] = GFX_W, dr[i] = -1, dt[i] = GFX_H, db[i] = -1;
         for (int y = 0; y < GFX_H; y++) {
             for (int x = 0; x < GFX_W; x++) {
@@ -656,8 +671,8 @@ static void test_meter_screen(void) {
         }
         CHECK(dl[i] >= 8 && dr[i] < 312 && dt[i] >= 40 && db[i] < 188 && dr[i] > 300 && dhs[i] == dhs[0]);
     }
-    CHECK(dhs[0] >= 105 && dl[2] > dl[3]);  // the half digit starts right of a full 2
-    CHECK(dr[4] - dl[4] == dr[5] - dl[5] && dr[3] - dl[3] > 270);  // -2.4988 at 0.7 as -88.888; 2.9999 wide at 0.8
+    CHECK(dhs[0] >= 105 && dl[2] > dl[3]);  // the 1 has a small side bearing
+    CHECK(dr[4] - dl[4] == dr[5] - dl[5] && dr[3] - dl[3] > 270);  // equal widths for equal digit counts
 
     // Trend: a ramp then OL (top edge, accent) then a gap; nothing outside its box
     static float ring[8] = {1, 2, 3, 4, 5, 0, 0, 0};
@@ -1177,6 +1192,8 @@ static void test_menu(void) {
     CHECK(ui_menu_key(&m, KEY_RIGHT) == UI_MENU_CHANGED && ui_language == UI_ZH_CN);
     CHECK(!strcmp(ui_tr("Settings"), "设置") && !strcmp(ui_tr("Vpp"), "Vpp"));
     CHECK(gfx_text_width("简体中文", &font_medium) == 48);
+    CHECK(!strcmp(ui_tr("MIN"), "MIN") && !strcmp(ui_tr("MAX"), "MAX"));
+    CHECK(!strcmp(ui_tr("AVG"), "AVG") && !strcmp(ui_tr("Res/Cap"), "Res/Cap"));
     CHECK(gfx_text_halo(0, 0, "设置", &font_medium, UI_TEXT, UI_BG) == 24);
     CHECK(gfx_text_scaled(0, 0, "语言", &font_medium, UI_TEXT, 2) == 48);
     ui_menu_draw(&m);

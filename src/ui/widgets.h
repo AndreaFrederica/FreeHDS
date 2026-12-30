@@ -80,9 +80,8 @@ typedef struct {
 // Panel of measurement rows (12 px each) with an optional title; returns its height
 void ui_panel(int x, int y, int w, int h);  // surface with a frame
 
-// The meter's seven-segment digits right-aligned in the box x, y, w, h and centred in its height, at one height for
-// every reading (the widest's that fits), 0.8 wide or 0.7 when needed, a leading 1 a half digit; returns their height
-int ui_meter_digits(int x, int y, int w, int h, const char *value, uint8_t colour);
+// Tabular meter digits, right-aligned and vertically centred. Returns the drawn height.
+int ui_meter_digits(int x, int y, int w, int h, const char *value, uint8_t colour, bool compact);
 
 // Trend of the N newest columns of a ring (CAP slots, oldest at FIRST) in a graph of SLOTS columns, newest at the
 // right. A column is its lowest and highest value (a bar when they differ; NaN a gap, +inf OL in both); autoscaled to

@@ -180,6 +180,8 @@ static void loop_fill(ui_meter_view_t *v, const struct meter_session *s) {
     copy(v->func, sizeof v->func, loop_cfg.flags & METERLOOP_F_ZERO ? "0-20mA" : "4-20mA");
     struct meterloop_out o;
     if (!loop_eval(s, &o)) return;
+    v->bar = o.state == METERLOOP_OPEN ? -1 : o.percent <= 0 ? 0 : o.percent >= 100 ? 1000
+             : (int16_t)(o.percent * 10 + 0.5f);
     char ma[24];
     copy(ma, sizeof ma, s->text);
     copy(ma + strlen(ma), sizeof ma - strlen(ma), s->last.unit);
@@ -359,7 +361,11 @@ static void fill(ui_meter_view_t *v, uint32_t now) {
     enum meter_base base = clamp ? BASE_A : meterfmt_func_base(s.func);
     v->have = s.have;
     v->ol = s.ol;
+    v->bar = -1;
     if (s.have) {
+        // HOLD freezes both the number and its scale. A clamp's range is specified in input volts.
+        double input = clamp ? s.shown / meterclamp_per_volt(clamp) : s.shown;
+        v->bar = (int16_t)ui_meter_permille((float)input, s.last.range_label);
         copy(v->reading, sizeof v->reading, s.text);
         ui_meter_text(v->unit, sizeof v->unit, s.last.unit);
         // AC V and mV as dBm (OpenOSC d733ac4), to 0.1 dB (about the meter's AC accuracy); not of a relative delta

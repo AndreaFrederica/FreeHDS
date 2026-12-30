@@ -6,7 +6,7 @@
 
 extern const gfx_font_t font_fixed_small;   // 6x10 cell, X11 misc-fixed
 extern const gfx_font_t font_fixed_medium;  // 7x13 bold cell, X11 misc-fixed
-extern const gfx_font_t font_large;         // seven-segment 36x64: "0123456789-.: OLEr", proportional
+extern const gfx_font_t font_large;         // Plex SemiBold 48x108: "0123456789-.: OLEr", proportional
 // Adobe Helvetica, X11 bitmaps (fonts_text.c): 12 px (cap 9) and 14 px (cap 11), near OpenOSC's "12" and "14"
 extern const gfx_font_t font_helv_12, font_helv_14;
 extern const gfx_font_t font_plex_unit;  // Medium 30 px, "pnmkMVAFHz" with µ and Ω: the meter's unit

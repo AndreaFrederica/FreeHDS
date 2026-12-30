@@ -245,9 +245,36 @@ static void unit(const ui_meter_view_t *v, int y) {  // right-aligned, Y its top
 static int reading(const ui_meter_view_t *v, int bottom) {
     int w = GFX_W - 2 * MARGIN - (v->big ? 0 : unit_column(v->unit) + 6), h = bottom - DIGITS_Y;
     uint8_t c = v->have ? reading_colour(v) : v->current ? UI_RED : UI_MUTED;
-    int dh = ui_meter_digits(MARGIN, DIGITS_Y, w, h, v->have ? v->reading : "----", c);
+    // Reserve colour runs for additional readouts and overlays on stock gateware.
+    bool compact = v->debug || v->toast[0] || v->limits[0] || v->live[0] || v->rel || v->loop[0];
+    int dh = ui_meter_digits(MARGIN, DIGITS_Y, w, h, v->have ? v->reading : "----", c, compact);
     if (!v->big) unit(v, DIGITS_Y + (h + dh) / 2 - font_plex_unit.ascent);  // on the digits' baseline
     return DIGITS_Y + (h + dh) / 2;
+}
+
+// The wide scale shares a row with the unit. In trend view keep just the ticks and rail.
+static void range_bar(const ui_meter_view_t *v, int y, int width) {
+    int step = width / 40;
+    int span = step * 40;
+    int x = MARGIN + (width - span) / 2;
+    int h = v->big ? 7 : 4;
+    int filled = v->ol ? span : (v->bar * span + 500) / 1000;
+    uint8_t colour = v->ol ? UI_RED : reading_colour(v);
+    if (colour == UI_TEXT) colour = UI_CH2;
+    gfx_fill(x, y, span, h, UI_FRAME);
+    if (filled) gfx_fill(x, y, filled, h, colour);
+    for (int i = 0; i <= 40; i++) {
+        int pos = x + i * step;
+        bool major = i % 10 == 0;
+        if (v->debug && !major) continue;  // reserve runs for the raw frame
+        gfx_vline(pos, y + h + 1, major ? 5 : 2, major ? UI_TEXT : UI_MUTED);
+        if (v->big && major) {
+            static const char *const labels[] = {"0", "25", "50", "75", "100%"};
+            int left = i == 0 ? pos : i == 40 ? pos - 32 : pos - 16;
+            int align = i == 0 ? GFX_LEFT : i == 40 ? GFX_RIGHT : GFX_CENTRE;
+            gfx_text_box(left, y + h + 6, 32, 13, labels[i / 10], &font_small, UI_MUTED, align);
+        }
+    }
 }
 
 // Min, average and max at fixed places in one font, whatever the function and the values; in the trend view N too, the
@@ -261,7 +288,7 @@ static void stats(const ui_meter_view_t *v, int y) {
     const char *const values[4] = {v->min, v->avg, v->max, n};
     const gfx_font_t *f = v->big ? &font_medium : &font_small;
     for (int i = 0; i < (v->big ? 3 : 4); i++) {
-        int x = gfx_text(places[v->big][i], y, ui_tr(labels[i]), f, UI_MUTED) + (v->big ? 5 : 4);
+        int x = gfx_text(places[v->big][i], y, labels[i], f, UI_MUTED) + (v->big ? 5 : 4);
         gfx_text(x, y, values[i], f, v->n ? UI_TEXT : UI_MUTED);
     }
 }
@@ -281,15 +308,19 @@ void ui_meter_draw(const ui_meter_view_t *v) {
     gfx_clear(UI_BG);  // never 0: the FPGA layer stays hidden on this screen
     status_bar(v);
     state_row(v);
+    bool bar = v->have && v->bar >= 0;
     if (v->big) {  // the digits, the unit under their right end, Min/Avg/Max across the width under it
         int bottom = BIG_DIGITS_END - (v->debug ? DEBUG_H : 0);
         reading(v, bottom);
         if (v->debug) debug_line(v, bottom + 1);
+        if (bar) range_bar(v, BIG_UNIT_Y, GFX_W - 2 * MARGIN - 64);
         unit(v, BIG_UNIT_Y);
         stats(v, BIG_STATS_Y);
     } else {  // smaller digits, the Min/Avg/Max row under them, the trend down to the soft keys
         int y = DIGITS_Y + TREND_DIGITS_H;
-        reading(v, y);
+        int bottom = bar ? y - 10 : y;
+        reading(v, bottom);
+        if (bar) range_bar(v, bottom + 3, GFX_W - 2 * MARGIN);
         y += 6;
         stats(v, y + font_medium.height - font_small.height);
         y += font_medium.height + 6;
