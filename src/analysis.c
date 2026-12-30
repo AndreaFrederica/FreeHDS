@@ -1088,6 +1088,19 @@ void analysis_math_draw(void) {
             label(x, y, ui_fmt_si_short(text, plot.tone.bin * plot.rate / N, "Hz"), UI_VIOLET);
         }
     } else label(x, y, ui_fmt_si_short(text, plot.volts_div / scale, "V/div"), UI_VIOLET);
+
+    // The normal waveform page also needs a legend for the overlaid M trace.
+    // Keep it above the soft-key row so the units remain visible with cards or measurements open.
+    const int footer = UI_KEYS_Y - 17;
+    gfx_fill(UI_GRID_X + 2, footer - 2, UI_GRID_W - 4, 14, UI_BG);
+    x = label(UI_GRID_X + 4, footer, "M", UI_VIOLET);
+    if (fft) {
+        x = number(x + 5, footer, 20 / scale, 0, "dB/div");
+        x = label(x + 7, footer, "0-", UI_MUTED);
+        label(x, footer, ui_fmt_si_short(text, plot.rate / 2, "Hz"), UI_VIOLET);
+    } else {
+        label(x + 5, footer, ui_fmt_si_short(text, plot.volts_div / scale, "V/div"), UI_VIOLET);
+    }
 }
 
 static void fft_wave(void) {
