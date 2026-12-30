@@ -154,8 +154,7 @@ battery low); orange focus and caution (selection, titles, toasts, OL); yellow a
 also the meter's own colour); violet math, reference and the meter's REL; pink cursors. Readings themselves keep the
 text colour: the tags, bars and bands carry the state.
 
-**Key events.** A tap acts at once, on press (on the meter screen F1 and F2 act when let go, so that their hold, current,
-never first switches V and mV). A key other than an arrow held for 1 s is a hold (F1-F4 and Play have one on the scope:
+**Key events.** A tap acts at once, on press (Mode when let go). A key other than an arrow held for 1 s is a hold (F1-F4 and Play have one on the scope:
 it takes back what the tap changed, then does its own work). An arrow held 0.4 s repeats every 80 ms, and the
 step doubles every 4 repeats (1, 2, 4, 8, 16, then 25 = a division); on Scale (V/div, time/div) a held arrow steps
 once every 500 ms instead (OpenOSC #280). A press that only woke the dimmed screen starts no
@@ -450,7 +449,11 @@ restart Arb plays its library shape.
 | F1 | Next shape |
 | F2, F3 | Edit frequency (a waveform of your own: its sample rate; Up/Down on the 1-2-...-9 grid, Left/Right a decade, F2 for digits: see Settings and menus), amplitude |
 | F4, Play/Pause, Auto | Output on / off |
+| Back | Clears the message |
+| System | The System page; Back or System closes it |
 | Mode | The scope (at the key's release); held: the meter |
+| Save | [Screenshot](#screenshots) |
+| Power, held 1 s | Off |
 
 ## Serial decode
 
@@ -688,9 +691,9 @@ Back and a range chosen by hand (a key, `:DMM:RANGE`) restart the statistics, an
 | F1 (V) | DC V; again: AC V; again: AC Hz (frequency of the AC input, with Hz, kHz or MHz, once enabled; no range keys there); again: DC V |
 | F2 (Res/Cap) | Resistance, then continuity, then diode, then capacitance |
 | F3 (A) | Current, DC 10 A; again: AC 10 A (and back). The A jack |
-| F4 (mV, mA) | DC mV; again: AC mV. From a current function: DC mA, then AC mA (the mA jack) |
+| F4 (mV, mA) | DC mV; again: AC mV. From a current function: DC mA, then AC mA, then the 4-20 mA loop (the mA jack) |
 | HOR | The trend view, or back to the big view |
-| Up, Down | The next higher or lower range, manual from then on; a toast names it, or says it is the highest or lowest. The meter chip can only step up, so Down goes round all ranges: up to about 2 s in volts, 4 s in ohms and capacitance. Presses add up. In mV, mA, A, Hz, diode and continuity there is none to choose. Volts end at 2 V: mV is F4 |
+| Up, Down | The next higher or lower range, manual from then on; a toast names it, or says it is the highest or lowest. The meter chip can only step up, so Down goes round all ranges: about 1.5 s in volts, 3 s in ohms. Presses add up. In capacitance the chip stayed on autorange whatever was pressed (HDS242S, leads open). In mV, mA, A, Hz, diode and continuity there is none to choose. Volts end at 2 V: mV is F4 |
 | Measure | Range step (manual, then the next range, after the highest the lowest, as Owon's key does) |
 | Auto | Autorange |
 | Left, Right | In the trend view its span, shorter or longer: 10 s, 1 min, 10 min, 1 h (a toast and the graph's label show it, `limit` at the ends; it restarts the trend). Nothing in the big view |
@@ -699,6 +702,8 @@ Back and a range chosen by hand (a key, `:DMM:RANGE`) restart the statistics, an
 | Trig/Δ, held 1 s | Relative on/off, to the reading shown (the tap before it is taken back): Δ is the key's meter function |
 | Back | Clear min/max/average and the trend |
 | System | Settings (Meter, System); Back or System closes it |
+| Mode | The scope (at the key's release); held: the generator |
+| Save | [Screenshot](#screenshots) |
 | Power, held 1 s | Off |
 
 There is no temperature mode: the thermocouple mode read about 10 °C off, because the MCU's own sensor cannot serve as

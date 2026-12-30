@@ -632,8 +632,9 @@ span, function, relative, Back or Clear restarts the ring; a range chosen by han
 
 **Range steps by Up and Down** (`meter_range_nudge`, `meterfmt_range_next`): U15 knows only `03` (from autorange: manual in the same range; then the next range, round after the last) and `06`. So a step sends `03`
 until the frames show the range sought in manual, 500 ms and two frames apart as the seek of `RANG`, but without its `06` first, which would start from the signal's range. Down is all the way round: in the model
-(`test_meter_range.c`) 3.5 s at most in ohms. A press during a step moves the goal on. A range U15 turns out not to have ends the step once it is back at the first. That U15 goes round in every function, and its
-ranges in ohms and capacitance, are not measured yet (`docs/todo.md`).
+(`test_meter_range.c`) 3.5 s at most in ohms. A press during a step moves the goal on. A range U15 turns out not to have ends the step once it is back at the first. Measured on an HDS242S, leads open
+(2026-12-30): U15 goes round in DC V and AC V (ranges 1-2-3-4-1) and ohms (0 to 6, then 0); Up takes 0.5 s (1.0 s from autorange), Down 1.5 s in volts and 3.0 s in ohms
+(3.5 s from autorange). **In capacitance it ignores `03`**: it stays in range 0 on autorange, and Up ends after 8 steps (4 s) as "NOT reached", as `RANG` does; not tried with a capacitor connected.
 
 **Range changes by U15 itself** (OpenOSC #151: the first frame after an autorange switch can be 0 or the old digits at the new
 scale). `meterfmt_rangewatch` compares each frame's range index (and, for two numbers, its decimals) with the frame before and
