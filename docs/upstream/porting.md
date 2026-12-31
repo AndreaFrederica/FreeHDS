@@ -48,6 +48,7 @@ only in the parts that leave the decision standing.
 | 2026-11-30 | Probe presets 1X, 10X, 100X, 1000X only (no 20:1, 200:1) | Owner's choice; openosc-compare.md |
 | 2026-11-30 | The generator's output starts off; no restore-last | Safety: nothing driven at power-on |
 | 2026-12-03, 2026-12-29 | Meter trend: HOR shows and hides it (Down/Up until 2026-12-29, now the range), Left/Right set its span in its view; no CH1/CH2 trend, no key hint line | Owner's layout |
+| 2026-12-03, 2026-12-30 | No bar graph on the meter screen, nor one with marks for Min, Avg and Max | Owner: U15 converts about twice a second, so a bar is no faster than the digits; the trend view shows how far a reading wandered |
 | 2026-12-05 | Meter keys F1-F4: V, Res/Cap, A, mV or mA; current only from a deliberate key, never on F3 directly | Safety rule; OpenOSC's groups otherwise |
 | 2026-12-05 | Meter reading in seven-segment digits only, unit in Plex; no digit-font setting | Owner: readable big view, no switch |
 | 2026-12-05 | Meter cards show static group values (`DC/AC/Hz`); only the top bar names the function | Owner: cards that change with the top bar read twice |

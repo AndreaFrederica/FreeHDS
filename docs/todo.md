@@ -202,5 +202,5 @@ Done 2026-12-05 (`ui-look.md` "Decisions"): OpenOSC's cards on every screen, Ado
   the ADC 180 mW of it, 6 mW in standby (MXT2088's datasheet), but where its S1 and S2 (pins 8, 9) go is unknown, and its clock alone, which
   OPEN bit 1 stops, is some 50 mW. The generator DAC's clock runs with the output off; E6, high then, may be its sleep pin (*guess*).
 - Per-channel readouts in the footer (OpenOSC's; we have the panel for one channel or both) and the rest of the meter
-  extras (numbers on the bar scale; [openosc-compare.md](openosc-compare.md) item 8). The meter panel is done: System on
+  extras (the mAh charge counter; [openosc-compare.md](openosc-compare.md) item 8). The meter panel is done: System on
   the meter opens Settings with its Meter page.
