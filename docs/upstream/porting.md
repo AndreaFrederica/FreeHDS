@@ -26,7 +26,8 @@ A report that proposes a decided item again was written without reading this fil
   ESP32's Wi-Fi and network firmware (our bridge is BLE only), LVGL and display-driver details, their FPGA.
 - **Anything an AGENTS.md rule forbids**: selecting a current path unasked, new bytes to U15, relay changes outside
   `scope.c`, factory commands, a bridge that answers commands itself, settings that break the record's growth rules.
-- **Translations and language rows**: FreeHDS is English only (P4 in openosc-compare.md).
+- **Translations and language rows**: our releases are English only (P4 in openosc-compare.md); Chinese may come as a build
+  option from a contributor (Decided, 2026-12-30).
 - **Release bookkeeping**: version bumps, changelog-only and CI-only commits.
 
 ## Ask the owner first ("needs your call")
@@ -93,6 +94,10 @@ only in the parts that leave the decision standing.
 | 2026-12-28 | No platinum RTD temperature and no temperature offset (`SYST:DMM:TEMP:*`) | Owner, PR #14: the temperature function was removed 2026-12-01 |
 | 2026-12-28 | Trigger holdoff stays 0 to 1 s; OpenOSC's 10 s is not taken | Owner, PR #14: a longer one changes the settings record, for no known need |
 | 2026-12-28 | Taken from OpenOSC a84db4ca: the time cursors' times from the trigger, in the cursor strip's free place, so one at a time: the line the arrows move | Owner, PR #14: if it fits the strip; all four times don't fit on its row, even at three digits, which all cursor values have now |
+| 2026-12-30 | Chinese may be taken as a build option, off by default, without a font pack in the data flash: CI compiles it, its contributor keeps the translations and publishes the build. Releases stay English only | Owner, issue #17: about 14 KB of flash, and a second release file and its upkeep aren't ours |
+| 2026-12-30 | FreeHDS supports the scopes' original MCUs only, no swapped ones (AT32F403A, GD32F403) | Owner, issue #17 |
+| 2026-12-30 | No mask or pulse tests on the scope | Owner, issue #17: they check occasional captures, so they can miss the fault looked for |
+| 2026-12-30 | A Bode plot comes as a host tool first; on the scope (4 to 5 KB, *estimate*) only after that | Owner, issue #17 |
 
 ## The OpenOSC Panel (Fyfar/openosc-panel)
 
