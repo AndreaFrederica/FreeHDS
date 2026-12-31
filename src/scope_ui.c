@@ -1234,7 +1234,7 @@ static void fill(ui_scope_view_t *v) {
     if (scope_can_segments()) fill_segments(v);
     if (volts) {
         const struct meter_decoded *d = meter_scope_reading();
-        cat3(v->volts, sizeof v->volts, volts == 1 || volts == 3 ? "DC " : "AC ",
+        cat3(v->volts, sizeof v->volts, volts == 1 || volts == 3 ? "DMM DC " : "DMM AC ",
              d ? d->text : "---", d && !d->ol ? d->unit : "");
     }
     v->refs = refs_app_mask();

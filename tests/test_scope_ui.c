@@ -591,13 +591,13 @@ static void test_volts(void) {
     CHECK(!drawn.volts[0], "off at boot");
     scope_ui_set_setting(UI_MEAS_VOLTS, 1);
     frame();
-    CHECK(!strcmp(drawn.volts, "DC ---"), "no reading");
+    CHECK(!strcmp(drawn.volts, "DMM DC ---"), "no reading");
     volts_frame = (struct meter_decoded){.valid = true, .text = "-3.310", .unit = "V"};
     frame();
-    CHECK(!strcmp(drawn.volts, "DC -3.310V"), "volts");
+    CHECK(!strcmp(drawn.volts, "DMM DC -3.310V"), "volts");
     volts_frame = (struct meter_decoded){.valid = true, .ol = true, .text = "OL", .unit = "V"};
     frame();
-    CHECK(!strcmp(drawn.volts, "DC OL"), "overload");
+    CHECK(!strcmp(drawn.volts, "DMM DC OL"), "overload");
     scope_ui_set_setting(UI_MEAS_VOLTS, 0);
     frame();
     CHECK(!drawn.volts[0], "off");
