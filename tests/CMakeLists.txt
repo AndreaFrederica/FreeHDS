@@ -999,7 +999,9 @@ target_include_directories(test_zoyi_scpi PRIVATE ../bridge/main)  # the bridge'
 target_compile_definitions(test_zoyi_scpi PRIVATE FLASH_FOR_APP)  # scpi.c's set hook, as the main image builds it
 add_executable(test_menu_scpi test_menu_scpi.c ../src/menu_scpi.c ../src/trigout.c ../src/scpi.c ../src/oscfmt.c
   ../src/meterloop.c ../src/meterclamp.c ../src/meteralarm.c ../src/meterfmt.c)
-foreach(t usb_desc vfat msc usb_files scpi_chan zoyi_scpi menu_scpi)
+add_executable(test_loader_usb_desc test_usb_desc.c ../src/usb_desc.c)
+target_compile_definitions(test_loader_usb_desc PRIVATE FLASH_FOR_LOADER)
+foreach(t usb_desc loader_usb_desc vfat msc usb_files scpi_chan zoyi_scpi menu_scpi)
   target_include_directories(test_${t} PRIVATE ../src)
   target_compile_options(test_${t} PRIVATE ${HOST_FLAGS})
   target_link_options(test_${t} PRIVATE -fsanitize=address,undefined)

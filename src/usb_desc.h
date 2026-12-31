@@ -50,8 +50,13 @@ _Static_assert(PMA_END <= PMA_SIZE, "the endpoints fit the 512-byte packet memor
 #define USBD_MS_DESC_INDEX 0x0007U  // its wIndex
 
 extern const uint8_t usbd_device_desc[18];
+#ifdef FLASH_FOR_LOADER
+extern const uint8_t usbd_config_desc[32];
+extern const uint8_t usbd_msos_desc[162];  // device-wide WinUSB
+#else
 extern const uint8_t usbd_config_desc[121];
-extern const uint8_t usbd_bos_desc[33];
 extern const uint8_t usbd_msos_desc[178];  // WinUSB on the vendor interface (function subset of interface 0)
+#endif
+extern const uint8_t usbd_bos_desc[33];
 
 #endif

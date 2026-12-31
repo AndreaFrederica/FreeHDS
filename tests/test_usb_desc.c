@@ -22,6 +22,13 @@ struct ep {
 
 int main(void) {
     const uint8_t *d = usbd_device_desc;
+#ifdef FLASH_FOR_LOADER
+    CHECK(d[0] == 18 && d[1] == 1 && u16(d + 2) == 0x0201 && d[4] == 0 && d[7] == 64);
+    CHECK(u16(d + 12) == 0x0101 && d[16] == 3 && d[17] == 1);
+    const uint8_t *c = usbd_config_desc;
+    CHECK(u16(c + 2) == sizeof usbd_config_desc && c[4] == 1 && c[13] == 2 && c[14] == 0xFF);
+    CHECK(c[20] == 0x81 && c[27] == 0x01 && u16(c + 22) == 64 && u16(c + 29) == 64);
+#else
     CHECK(d[0] == 18 && d[1] == 1 && d[4] == 0xEF && d[5] == 2 && d[6] == 1);  // miscellaneous, IAD
     CHECK(d[7] == USBD_MPS0 && u16(d + 2) >= 0x0201 && d[17] == 1);
 
@@ -81,6 +88,7 @@ int main(void) {
     // bulk OUT max packet holds a CBW (31 bytes)
     CHECK(USBD_MPS_MSC_OUT >= 31);
 
+#endif
     const uint8_t *b = usbd_bos_desc;
     CHECK(b[0] == 5 && b[1] == 0x0F && u16(b + 2) == sizeof usbd_bos_desc && b[4] == 1);
     CHECK(b[5] == 28 && b[6] == 0x10 && b[7] == 5 && 5 + b[5] == sizeof usbd_bos_desc);
@@ -91,13 +99,20 @@ int main(void) {
     // MS OS 2.0 set: header, configuration subset, function subset, compatible ID, registry property, totals nesting
     const uint8_t *m = usbd_msos_desc;
     CHECK(u16(m) == 10 && u16(m + 2) == 0 && u16(m + 8) == sizeof usbd_msos_desc);
+#ifdef FLASH_FOR_LOADER
+    const unsigned offset = 10;
+#else
+    const unsigned offset = 26;
     CHECK(u16(m + 10) == 8 && u16(m + 12) == 1 && u16(m + 16) == sizeof usbd_msos_desc - 10);
     CHECK(u16(m + 18) == 8 && u16(m + 20) == 2 && m[22] == USBD_IF_VENDOR && u16(m + 24) == sizeof usbd_msos_desc - 18);
-    CHECK(u16(m + 26) == 20 && u16(m + 28) == 3 && memcmp(m + 30, "WINUSB\0\0", 8) == 0);
-    CHECK(u16(m + 46) == 132 && u16(m + 48) == 4 && u16(m + 50) == 7 && u16(m + 52) == 42);
-    CHECK(46 + 132 == sizeof usbd_msos_desc);
-    CHECK(u16(m + 54 + 42) == 80);  // the GUID: 38 characters, a terminator and the list's
-    CHECK(m[98] == '{' && m[98 + 2 * 37] == '}' && 98 + 80 == sizeof usbd_msos_desc);
+#endif
+    const uint8_t *id = m + offset;
+    CHECK(u16(id) == 20 && u16(id + 2) == 3 && memcmp(id + 4, "WINUSB\0\0", 8) == 0);
+    const uint8_t *prop = id + 20;
+    CHECK(u16(prop) == 132 && u16(prop + 2) == 4 && u16(prop + 4) == 7 && u16(prop + 6) == 42);
+    CHECK(offset + 20 + 132 == sizeof usbd_msos_desc);
+    CHECK(u16(prop + 50) == 80 && prop[52] == '{' && prop[126] == '}');
+    CHECK(u16(prop + 128) == 0 && u16(prop + 130) == 0);
 
     printf(fails ? "test_usb_desc: %d failures\n" : "test_usb_desc: all passed\n", fails);
     return fails ? 1 : 0;

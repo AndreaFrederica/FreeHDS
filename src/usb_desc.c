@@ -6,6 +6,18 @@
 #define HI(x) ((x) >> 8)
 #define U16(x) LO(x), HI(x)
 
+#ifdef FLASH_FOR_LOADER
+// New bcdDevice so Windows probes BOS even after caching the V28 USB 2.00 device.
+const uint8_t usbd_device_desc[18] = {
+    18, 1, U16(0x0201), 0, 0, 0, USBD_MPS0, U16(USB_VID), U16(USB_PID), U16(0x0101), 1, 2, 3, 1,
+};
+const uint8_t usbd_config_desc[32] = {
+    9, 2, U16(32), 1, 1, 0, 0x80, 50,
+    9, 4, 0, 0, 2, 0xFF, 0, 0, 0,
+    7, 5, 0x81, 2, U16(USBD_MPS_VENDOR_IN), 0,
+    7, 5, 0x01, 2, U16(USBD_MPS_VENDOR_OUT), 0,
+};
+#else
 // USB 2.01 (a BOS descriptor), miscellaneous class with an interface association: Windows binds the CDC pair by it
 const uint8_t usbd_device_desc[18] = {
     18, 1, U16(0x0201), 0xEF, 0x02, 0x01, USBD_MPS0, U16(USB_VID), U16(USB_PID), U16(0x0200), 1, 2, 3, 1,
@@ -35,22 +47,25 @@ const uint8_t usbd_config_desc[121] = {
     7, 5, USBD_EP_CDC, 2, U16(USBD_MPS_CDC_OUT), 0,
 };
 
+#endif
+
 // Platform capability for MS OS 2.0 (UUID D8DD60DF-4589-4CC7-9CD2-659D9E648A9F), Windows 8.1 and later
 const uint8_t usbd_bos_desc[33] = {
     5, 0x0F, U16(33), 1,
     28, 0x10, 0x05, 0,
     0xDF, 0x60, 0xDD, 0xD8, 0x89, 0x45, 0xC7, 0x4C, 0x9C, 0xD2, 0x65, 0x9D, 0x9E, 0x64, 0x8A, 0x9F,
     0x00, 0x00, 0x03, 0x06,  // Windows 8.1
-    U16(178), USBD_MS_VENDOR_CODE, 0,
+    U16(sizeof usbd_msos_desc), USBD_MS_VENDOR_CODE, 0,
 };
 
-// Set header, then a configuration subset and a function subset for interface 0: compatible ID WINUSB and the
-// DeviceInterfaceGUIDs property libusb needs. The other functions keep their class drivers.
+// Bind the entire single-function loader, but only interface 0 of the composite application.
 #define W(c) (c), 0
-const uint8_t usbd_msos_desc[178] = {
-    U16(10), U16(0x0000), 0x00, 0x00, 0x03, 0x06, U16(178),
+const uint8_t usbd_msos_desc[] = {
+    U16(10), U16(0x0000), 0x00, 0x00, 0x03, 0x06, U16(sizeof usbd_msos_desc),
+#ifndef FLASH_FOR_LOADER
     U16(8), U16(0x0001), 0, 0, U16(168),
     U16(8), U16(0x0002), USBD_IF_VENDOR, 0, U16(160),
+#endif
     U16(20), U16(0x0003), 'W', 'I', 'N', 'U', 'S', 'B', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     U16(132), U16(0x0004), U16(7), U16(42),
     W('D'), W('e'), W('v'), W('i'), W('c'), W('e'), W('I'), W('n'), W('t'), W('e'), W('r'), W('f'), W('a'), W('c'), W('e'),

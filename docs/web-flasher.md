@@ -120,11 +120,12 @@ spare slot*. The same path finds a scope already in the loader (a cut-short upda
 - Linux needs a udev rule giving the user 1209:0002; Windows needs the loader
   descriptors (below).
 
-## 2. Loader WinUSB descriptors (to do)
+## 2. Loader WinUSB descriptors (V29)
 
-`src/usb.c`: device descriptor `bcdUSB` 0x0201, a BOS with the Microsoft OS 2.0 platform capability, and the MS OS 2.0
-descriptor set for the one interface, copied from `usb_comp.c`. Bump `LOADER_VERSION`; the main image installs the new
-loader into the other slot by itself. Test on Windows before release.
+V29 advertises USB 2.01 and Microsoft OS 2.0 with device-wide WINUSB and DeviceInterfaceGUIDs. The main image scopes
+WinUSB to interface 0. Both modes share the serial number for WebUSB reconnection. The first update still runs through
+the installed loader. Give the app time to update the spare slot, then check INFO.TXT and reboot. On Windows, verify
+that repeated transitions restore the drive and CDC port and that the loader answers *IDN? without rebinding.
 
 ## 3. First install with a probe (built and tried 2026-12-07)
 
