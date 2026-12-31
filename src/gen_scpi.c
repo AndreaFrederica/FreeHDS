@@ -25,11 +25,9 @@ _Static_assert(sizeof shape_replies / sizeof shape_replies[0] == GEN_ARB + 1, "a
 
 // The library's words: genwave_names in capitals (genwave.h's order), then USER, the host's table
 static const char *const wave_words[] = {"STAIRUP", "STAIRDN", "STAIRUD", "EXPRISE", "EXPFALL", "LOG", "SINC", "GAUSS",
-                                         "LORENTZ", "HSINE", "AMPALT", "ATTALT", "BESSELJ", "BESSELY", "USER", NULL};
+                                         "LORENTZ", "HSINE", "AMPALT", "ATTALT", "BESSELJ", "BESSELY", "DMX", "DMXINV", "RDM", "USER", NULL};
 _Static_assert(sizeof wave_words / sizeof wave_words[0] == GENWAVE_COUNT + 2, "a word per library shape, and USER");
 _Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "SOUR:ARB:DATA? sends the codes as they lie in RAM");
-
-static bool user_plays(void) { return gen_shape_now() == GEN_ARB && gen_user(); }
 
 // A shape leaves the output as it is (OpenOSC; stock's :FUNCtion turned it on)
 static int s_shape(const scpi_req_t *req) {
@@ -48,6 +46,15 @@ static int q_shape(const scpi_req_t *req, scpi_out_t *out) {
     return SCPI_OK;
 }
 
+#ifdef WAVE_DISK
+#include "wave_disk.h"
+static int s_file(const scpi_req_t *req) {
+    const char *s = req->params;
+    if (*s < '0' || *s > '9' || s[1]) return ERR_RANGE;
+    if (!gen_present()) return ERR_HARDWARE;
+    return wave_disk_load(*s - '0') ? SCPI_OK : ERR_CONFLICT;
+}
+#endif
 static int s_wave(const scpi_req_t *req) {
     if (!req->params[0]) return SCPI_ERR_MISSING_PARAM;
     int c = scpi_param_choice(req->params, wave_words);
@@ -79,7 +86,7 @@ static int s_value(const scpi_req_t *req) {
 // Hz (the host's table: what it repeats at); Vpp and volts at the load (OUTP:LOAD)
 static int q_value(const scpi_req_t *req, scpi_out_t *out) {
     int what = (int)(intptr_t)req->ctx;
-    double f = user_plays() ? gen_out_freq() : gen_freq();
+    double f = gen_shape_now() == GEN_ARB ? gen_out_freq() : gen_freq();
     scpi_out_sci(out, what == G_FREQ ? f : (what == G_AMP ? gen_amplitude_mv() : gen_offset_mv()) * 1e-3, 6);
     return SCPI_OK;
 }
@@ -245,6 +252,9 @@ static int q_zt703s(const scpi_req_t *req, scpi_out_t *out) {
 static const scpi_cmd_t cmds[] = {
     {":SOURce:FUNCtion", s_shape, q_shape, NULL},
     {":SOURce:FUNCtion:MODE", s_zt703s, q_zt703s, NULL},
+#ifdef WAVE_DISK
+    {":SOURce:ARBitrary:FILE", s_file, NULL, NULL},
+#endif
     {":SOURce:ARBitrary:WAVE", s_wave, q_wave, NULL},
     {":SOURce:ARBitrary:DATA", s_data, q_data, NULL},
     {":SOURce:ARBitrary:SRATe", s_srate, q_srate, NULL},

@@ -1,6 +1,7 @@
-// USB mass storage, bulk-only transport and the SCSI subset a read-only drive needs (INQUIRY, TEST UNIT READY, REQUEST
+// USB mass storage. LUN 0 is read-only. LUN 1 optionally accepts WRITE(10) and SYNCHRONIZE CACHE.
+// Commands (INQUIRY, TEST UNIT READY, REQUEST
 // SENSE, READ CAPACITY(10), READ FORMAT CAPACITIES, READ(6) and READ(10), MODE SENSE(6) and (10), PREVENT ALLOW MEDIUM
-// REMOVAL, START STOP UNIT; every write is refused as write-protected). Hardware-free: usb_comp.c moves the packets
+// REMOVAL, START STOP UNIT; writes on LUN 0 report write protection). Hardware-free: usb_comp.c moves the packets
 // (msc_out and msc_in run in the interrupt, msc_poll in the main loop); tests/test_msc.c drives it as a host would.
 #ifndef MSC_H
 #define MSC_H
@@ -23,6 +24,8 @@ struct msc_ops {
 };
 
 void msc_init(const struct msc_ops *ops, uint8_t *buf);  // BUF: MSC_BUF bytes, in use only while msc_busy()
+// Optional second LUN. Only this volume accepts WRITE(10), synchronously in the main loop.
+void msc_wave_disk(const struct msc_ops *ops, bool (*write)(uint32_t lba, const uint8_t *sector));
 void msc_reset(void);  // bus reset, configuration and BOT reset recovery: back to waiting for a command block
 
 // Interrupt context. OUT packet from the host; the next IN packet (n = 0 is a zero-length packet), or -1 when none is due

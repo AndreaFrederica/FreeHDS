@@ -72,6 +72,7 @@ add_test(NAME meteralarm COMMAND test_meteralarm)
 # gen_scpi.c (OpenOSC's SOURce and OUTPut) against a fake gen.c in the test
 add_executable(test_gen_scpi test_gen_scpi.c ../src/gen_scpi.c ../src/genuser.c ../src/scpi_chan.c ../src/scpi.c
   ../src/oscfmt.c)
+target_compile_definitions(test_gen_scpi PRIVATE WAVE_DISK)
 target_include_directories(test_gen_scpi PRIVATE ../src)
 target_compile_options(test_gen_scpi PRIVATE -Wall -Wextra -Werror -fsanitize=address,undefined)
 target_link_options(test_gen_scpi PRIVATE -fsanitize=address,undefined)
@@ -652,11 +653,11 @@ set_target_properties(test_fonts PROPERTIES C_STANDARD 11)
 add_test(NAME fonts COMMAND test_fonts)
 
 add_custom_command(OUTPUT font_layout.h ui-font.bin
-  COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/../tools/fontpack.py ${CMAKE_CURRENT_BINARY_DIR}
-  DEPENDS ../tools/fontpack.py ../src/ui/hanzi.inc ../src/ui/fonts.c VERBATIM)
+  COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/../tools/fontpack.py ${CMAKE_CURRENT_BINARY_DIR} --external-index
+  DEPENDS ../tools/fontpack.py ../tools/translation_pool.py ../src/ui/zh_cn.inc ../src/ui/hanzi.inc ../src/ui/fonts.c VERBATIM)
 add_executable(test_fontstore test_fontstore.c font_layout.h ../src/fontstore.c ../src/dataflash.c
   ../src/dataflash_policy.c ../src/crc32.c ../src/ui/language.c)
-target_compile_definitions(test_fontstore PRIVATE EXTERNAL_FONTS)
+target_compile_definitions(test_fontstore PRIVATE EXTERNAL_FONTS FREEHDS_EXTERNAL_INDEX)
 target_include_directories(test_fontstore PRIVATE ../src ${CMAKE_CURRENT_BINARY_DIR})
 target_compile_options(test_fontstore PRIVATE ${HOST_FLAGS})
 target_link_options(test_fontstore PRIVATE -fsanitize=address,undefined)
@@ -696,6 +697,7 @@ endif()
 
 # power_ui.c and gen_ui.c: releasing the power key leaves a number edit on the generator screen open (C7)
 add_executable(test_power_ui test_power_ui.c ../src/power_ui.c ../src/gen_ui.c ../src/genuser.c ../src/frame.c ${UI_SOURCES})
+target_compile_definitions(test_power_ui PRIVATE WAVE_DISK)
 target_include_directories(test_power_ui PRIVATE ../src)
 target_compile_options(test_power_ui PRIVATE ${HOST_FLAGS})
 target_link_options(test_power_ui PRIVATE -fsanitize=address,undefined)
@@ -982,6 +984,11 @@ endif()
 # The composite USB device (docs/internals.md "Composite USB"): descriptors, FAT image, mass-storage state machine
 add_executable(test_usb_desc test_usb_desc.c ../src/usb_desc.c)
 add_executable(test_vfat test_vfat.c ../src/vfat.c ../src/clock.c)
+add_executable(test_wave_disk test_wave_disk.c ../src/wave_disk.c ../src/msc.c ../src/genuser.c ../src/crc32.c)
+target_include_directories(test_wave_disk PRIVATE ../src)
+target_compile_options(test_wave_disk PRIVATE -Wall -Wextra -Werror -UNDEBUG -fsanitize=address,undefined)
+target_link_options(test_wave_disk PRIVATE -fsanitize=address,undefined)
+add_test(NAME wave_disk COMMAND test_wave_disk)
 add_executable(test_msc test_msc.c ../src/msc.c)
 add_executable(test_usb_files test_usb_files.c ../src/usb_files.c ../src/vfat.c ../src/msc.c ../src/textwin.c ../src/log.c ../src/shots.c ../src/scrpng.c
   ../src/png_enc.c ../src/dataflash.c ../src/dataflash_policy.c ../src/settings_log.c ../src/crc32.c ../src/mlog.c ../src/waves.c

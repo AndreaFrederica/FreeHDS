@@ -86,6 +86,7 @@ Use a new directory or `cmake --fresh --preset full` to restore the defaults in 
 | CMake option | Default | Effect |
 | --- | --- | --- |
 | FREEHDS_CHINESE | ON | Set OFF to remove translations, Hanzi and both language selectors. |
+| FREEHDS_EXTERNAL_INDEX | ON with SPI0 and Chinese | Store the two-byte index per translated label in the font pack. Set OFF for an internal index on smaller profiles. |
 | FREEHDS_METER_DIGITS | BOTH | PLEX or SEGMENTS fixes the style and removes the menu and SCPI switch. |
 | FREEHDS_ANALYSIS | ON | Handheld plots, MATH overlay, Bode and analysis export. |
 | FREEHDS_SCPI_FFT | ON | Spectrum and distortion queries. Either this or handheld analysis retains the FFT engine. |
@@ -94,7 +95,7 @@ Use a new directory or `cmake --fresh --preset full` to restore the defaults in 
 | FREEHDS_PROBE_KEYS | ON | Meter CH1/2 shortcuts. Sensor settings remain available. |
 
 Language and digit preferences keep their settings slots across builds. Install the matching font pack
-when changing Chinese or Plex support. A build with neither uses a one-byte pack for the shared theme
+when changing Chinese, Plex, the translation index option or the external index contents. A build with neither uses a one-byte pack for the shared theme
 store ownership check. Smaller packs use the same reserved SPI0 partition.
 
 ### SPI0 fonts
@@ -114,8 +115,14 @@ uses English and scales the internal meter font. The selected language takes eff
 The last 16 KiB of the SPI0 data flash hold an ownership marker at 0x7FC000 and three sectors starting
 at 0x7FD000. The installer checks the region before first use, writes only the payload sectors after claiming
 it, and commits the 12-byte FNT1 header after readback. The previous pack is replaced in place. The app keeps
-Unicode codes, digit widths and offsets internally. Hanzi share the existing 22-byte output buffer and
+Unicode codes, digit widths and digit offsets internally. Hanzi share the existing 22-byte output buffer and
 meter outlines use a 48-byte stack window. Frame drawing waits for an active NOR erase to finish.
+
+The build encodes labels from zh_cn.inc as 9-bit symbols (ASCII and Hanzi glyph numbers) and shares
+substrings. Each index entry holds an 11-bit symbol offset and a 5-bit length. The default external
+index follows the glyph data under the same CRC. An English key match reads two bytes from SPI0.
+The symbol stream stays in MCU flash. Eight rotating UTF-8 buffers hold one full measurement row.
+Copy a translated label before keeping it across eight more translations.
 
 The SPI0 build keeps eight user palettes in an append-only journal at 0x7FC100–0x7FCFFF. Each distinct
 save appends a 32-byte entry (13 RGB565 words, slot number, CRC32). A torn or corrupt entry costs one

@@ -63,7 +63,7 @@ With Owon's FPGA design, as released:
 - **Meter:** voltage, current, resistance, continuity, diode, capacitance, frequency; hold, auto hold, relative,
   min/max/average, a trend from 10 s to 1 h, a 4-20 mA loop view, amperes from a current clamp, a limit alarm. Current is never selected unasked.
 - **Generator** (the S models): sine to 25 MHz, square and pulse to 10 MHz, ramp and triangle to 1 MHz; the output always starts off.
-- **Connectivity:** OpenOSC's SCPI over USB (also a read-only drive with screenshots and a serial port, for zoyi_gui)
+- **Connectivity:** OpenOSC's SCPI over USB (also a read-only screenshot drive, a writable AWG drive and a serial port, for zoyi_gui)
   and over BLE through an ESP32-C3 inside the case. Every setting has a command. Fyfar's
   [OpenOSC Panel](https://github.com/Fyfar/openosc-panel) works with it as built from the fork
   [jlpoltrack/openosc-panel](https://github.com/jlpoltrack/openosc-panel) ([docs/panel.md](docs/panel.md)).

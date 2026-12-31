@@ -4,6 +4,8 @@
 #include <string.h>
 
 #include "gen.h"
+#include "wave_disk.h"
+bool wave_disk_load(unsigned slot) { return slot == 4; }
 #include "gen_scpi.h"
 #include "genuser.h"
 #include "scpi.h"
@@ -51,7 +53,7 @@ static int arb;
 static bool user;
 static double srate = 1024000;
 bool gen_set_arb(int w) {
-    if (w < 0 || w > 13) return false;
+    if (w < 0 || w > 16) return false;
     arb = w;
     user = false;
     return true;
@@ -289,6 +291,9 @@ int main(void) {
     CHECK(expect("SOUR:ARB:WAVE?", "STAIRUP\n"));
     CHECK(err_of("SOUR:ARB:WAVE sinc") == 0 && arb == 6);
     CHECK(expect("SOURce:ARBitrary:WAVE?", "SINC\n"));
+    CHECK(err_of("SOUR:ARB:WAVE DMXINV") == 0 && arb == 15 && expect("SOUR:ARB:WAVE?", "DMXINV\n"));
+    CHECK(err_of("SOUR:ARB:WAVE RDM") == 0 && arb == 16);
+    CHECK(err_of("SOUR:ARB:FILE 4") == 0 && err_of("SOUR:ARB:FILE 5") == -221 && err_of("SOUR:ARB:FILE 10") == -222);
     CHECK(err_of("SOUR:ARB:WAVE BESSELY") == 0 && arb == 13);
     CHECK(err_of("SOUR:ARB:WAVE NOISE") == SCPI_ERR_ILLEGAL_VALUE && arb == 13);
     CHECK(err_of("SOUR:ARB:WAVE") == SCPI_ERR_MISSING_PARAM);

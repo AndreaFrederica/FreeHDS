@@ -16,6 +16,7 @@ static inline const char *ui_readout_label(const char *label) { return label; }
 static inline const char *ui_tr(const char *label) { return label; }
 static inline const char *ui_tr_value(const char *value) { return value; }
 #else
+// Translated strings survive the next seven successful lookups (one measurement row).
 const char *ui_readout_label(const char *label);
 const char *ui_tr_value(const char *value);
 const char *ui_tr(const char *label);

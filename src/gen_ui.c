@@ -34,16 +34,38 @@ static uint8_t sel;     // index into ui_gen_rows()
 static bool editing;
 static ui_numedit_t edit;
 
-// System opens the shared System page (the screen shows all the generator's own settings)
+#ifdef WAVE_DISK
+#include "wave_disk.h"
+static unsigned file_slot;
+static void toast(const char *a, const char *b, uint32_t now);
+#endif
 static int32_t sys_get(uint16_t id) {
+#ifdef WAVE_DISK
+    if (id == UI_FILE_SLOT) return file_slot;
+#endif
     int32_t v = 0;
     sysmenu_get(id, &v);
     return v;
 }
-static void sys_set(uint16_t id, int32_t v) { sysmenu_set(id, v); }
-static void sys_action(uint16_t id) { sysmenu_action(id); }
-static const ui_menu_ops_t menu_ops = {sys_get, sys_set, sys_action, NULL, NULL, NULL};
+static void sys_set(uint16_t id, int32_t v) {
+#ifdef WAVE_DISK
+    if (id == UI_FILE_SLOT && (unsigned)v < 10) { file_slot = (unsigned)v; return; }
+#endif
+    sysmenu_set(id, v);
+}
 static ui_menu_t menu;
+static void sys_action(uint16_t id) {
+#ifdef WAVE_DISK
+    if (id == UI_FILE_LOAD) {
+        bool ok = wave_disk_load(file_slot);
+        menu.depth = 0;
+        toast(ok ? "Loaded " : gen_is_on() ? "Output ON: " : "Check ", ui_awg_files[file_slot], board_millis());
+        return;
+    }
+#endif
+    sysmenu_action(id);
+}
+static const ui_menu_ops_t menu_ops = {sys_get, sys_set, sys_action, NULL, NULL, NULL};
 
 uint32_t gen_ui_state(void) { return ui_menu_state(&menu); }
 
@@ -65,7 +87,7 @@ static bool user_plays(void) { return gen_shape_now() == GEN_ARB && gen_user(); 
 
 int32_t gen_ui_value(uint8_t row) {
     switch (row) {
-    case UI_GEN_ROW_FREQ: return (int32_t)((user_plays() ? gen_out_freq() : gen_freq()) + 0.5);
+    case UI_GEN_ROW_FREQ: return (int32_t)((gen_shape_now() == GEN_ARB ? gen_out_freq() : gen_freq()) + 0.5);
     case UI_GEN_ROW_RATE: return (int32_t)gen_srate();
     case UI_GEN_ROW_AMP: return (int32_t)gen_amplitude_mv();
     case UI_GEN_ROW_OFFSET: return (int32_t)gen_offset_mv();
@@ -78,7 +100,7 @@ int32_t gen_ui_value(uint8_t row) {
 void gen_ui_apply(uint8_t row, int32_t v) {
     switch (row) {
     case UI_GEN_ROW_FREQ:  // the host's table (the scope's menu): the rate that repeats it at v
-        if (user_plays()) gen_set_out_freq((double)v);
+        if (gen_shape_now() == GEN_ARB) gen_set_out_freq((double)v);
         else gen_set_freq(gen_freq_clamp((double)v));
         break;
     case UI_GEN_ROW_RATE: gen_set_srate((double)v); break;
@@ -102,7 +124,7 @@ static void fill(ui_gen_view_t *v) {
     v->battery_low = powermgr_battery_low();
     v->battery_charging = battery_charging();
     v->shape = (uint8_t)gen_shape_now();
-    double hz = user_plays() ? gen_out_freq() : gen_freq();  // below 1 kHz to the millihertz, else to the hertz
+    double hz = gen_shape_now() == GEN_ARB ? gen_out_freq() : gen_freq();  // below 1 kHz to the millihertz, else to the hertz
     int64_t m = (int64_t)(hz * 1000.0 + 0.5);
     v->freq_hz = hz < 1000.0 ? (int32_t)(m / 1000) : (int32_t)(hz + 0.5);
     v->freq_mhz = hz < 1000.0 ? (uint16_t)(m % 1000) : 0;
@@ -112,6 +134,7 @@ static void fill(ui_gen_view_t *v) {
     v->symmetry = (uint8_t)gen_symmetry();
     v->arb = (uint8_t)gen_arb();
     if (user_plays()) {
+        v->file = (uint8_t)genuser_file();
         v->codes = genuser_codes();
         v->points = (uint16_t)genuser_points();
         v->codes_rev = genuser_revision();
@@ -211,7 +234,7 @@ void gen_ui_key(int key, uint32_t now) {
         return;
     }
     if (key == KEY_SYSTEM && !editing) {
-        ui_menu_open(&menu, &ui_system_menu, &menu_ops);
+        ui_menu_open(&menu, &ui_gen_settings, &menu_ops);
         return;
     }
     if (editing) {
@@ -221,6 +244,11 @@ void gen_ui_key(int key, uint32_t now) {
     uint8_t rows[UI_GEN_ROWS_MAX];
     int n = ui_gen_rows(&view, rows);
     uint8_t row = rows[sel < n ? sel : n - 1];
+    if (gen_shape_now() == GEN_ARB && !gen_user() && gen_arb() >= GENWAVE_DMX &&
+        (key == KEY_F2 || (row == UI_GEN_ROW_FREQ && key == KEY_RIGHT))) {
+        toast("250 kbaud", " 8N2", now);
+        return;
+    }
     switch (key) {
     case KEY_UP: sel = (uint8_t)((sel + n - 1) % n); break;
     case KEY_DOWN: sel = (uint8_t)((sel + 1) % n); break;
@@ -237,6 +265,12 @@ void gen_ui_key(int key, uint32_t now) {
         else if (row == UI_GEN_ROW_LOAD) load_toggle(now);
         break;
     case KEY_F1:
+        if (gen_shape_now() == GEN_ARB && !gen_user() && gen_arb() + 1 < GENWAVE_COUNT + (genuser_points() != 0)) {
+            wave_step(1);
+            select_row(UI_GEN_ROW_WAVE);
+            break;
+        }
+        if (gen_shape_now() == GEN_TRI) gen_set_arb(0);
         select_row(UI_GEN_ROW_SHAPE);
         shape_step(1);
         break;

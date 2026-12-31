@@ -6,6 +6,15 @@ History was squashed on 2026-11-30 and again on 2026-12-01 (the old commits: tag
 
 ## Unreleased
 
+- Pack translated labels as 9-bit symbols. The full build now requires its matching SPI0 font pack with the translation index.
+
+- Re-entering the meter after leaving it during the initial 500 ms restarts U15 correctly.
+
+- F1 cycles through the generator library including DMX, inverse DMX and RDM. A separate writable FAT12 USB drive stores AWG1 files for interpolated playback.
+- Meter Settings puts Temp sensor and Current clamp at the top level. Hold CH1/2 or HOR to open the corresponding menu. Temperature uses the main digits.
+
+- Meter remembers the trend graph selection across restarts. Warning LED controls high-voltage key flashes independently of the on-screen warning.
+
 - Share 8 KiB between decoding and signal analysis. Add differential FFT, smoothing, THD+N, SINAD and ENOB,
   selectable Bode density and reference, cursor differences and zoom. Export handheld analysis as CSV.
 - Add menu-first navigation, background meter hold, relative readings, limits and trend extrema. The SPI0

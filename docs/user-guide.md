@@ -47,7 +47,7 @@ The Play/Pause key's light is red unless the firmware pulls it green (`src/led.c
 | Screen | Pattern |
 | --- | --- |
 | Scope | Green while acquiring, red when stopped. Normal waiting for a trigger: red, a short green flash per trigger. Single armed: a slow blink (1 s, half green) until it fires |
-| Meter | Green while readings arrive (red after 2 s without: the meter chip has stopped answering). Held (Hold or auto hold): a double blip every 2 s, so a frozen reading is not taken for a live one. **Voltage warning: red and green alternating at 8 Hz** |
+| Meter | Green while readings arrive (red after 2 s without: the meter chip has stopped answering). Held (Hold or auto hold): a double blip every 2 s, so a frozen reading is not taken for a live one. **Voltage warning: red and green alternating at 8 Hz** when Warn LED is on |
 | Generator | Green while the output is on |
 | Any, low battery | Three short flashes of the other colour every 10 s |
 
@@ -539,6 +539,12 @@ falling envelope), BesselJ and BesselY (J0 and Y0 over about 30 radians). They a
 computed by the scope (our formulas, not stock's tables), up to 1 MHz as the ramp. Each fills the amplitude from its lowest
 to its highest point, so Offset sets the middle of those two, not the shape's zero (`SOUR:FUNC ARB`, `SOUR:ARB:WAVE`). Changing the shape leaves the output as it is, here, in Settings > Generator and with `SOUR:FUNC` (stock's `:FUNCtion` and its menu switched it on).
 
+F1 also reaches DMX, DMX Inv and RDM. These repeat every 8.192 ms with a 176 µs break, a 12 µs mark and 250 kbaud 8N2 data. DMX uses start code zero and 180 slots with the slot number as the value. RDM sends DISC_UNIQUE_BRANCH. These are bench waveforms on Gen Out. A physical DMX bus requires an appropriate differential transceiver.
+
+**File playback** uses the second USB drive, FREEHDS AWG. The original FREEHDS drive remains read-only. From the project directory run `python tools/awg_file.py E:/` with the AWG drive letter to create a 1 kHz sine. Add `--csv samples.csv --rate 1024000 --slot 1` for a custom period, one normalized amplitude from −1 to +1 per line, without a header or repeated endpoint. Eject the drive after writing. With generator output off, press System on the generator, choose WAVE0.AWG through WAVE9.AWG and select Load now. Review amplitude, offset and load before enabling output. The files survive shutdown. Load the desired file again after boot.
+
+Each file holds 2–1024 uniformly spaced 12-bit samples. The firmware linearly interpolates the period, including the wrap to its first point, into 8192 14-bit DDS entries. The repetition frequency is the file sample rate divided by the input point count. The SCPI block upload below retains step-and-hold playback.
+
 Arb also plays a **waveform of your own**, drawn or loaded in the Arbitrary workspace of Fyfar's OpenOSC Panel or sent
 with OpenOSC's `SOUR:ARB:DATA` ([scpi.md](scpi.md#arbitrary-waveform)): 2 to 1024 points, played over USB only (BLE
 can't carry the upload). It shows as Wave **User, N points**, the preview draws it, and the Frequency row becomes
@@ -552,7 +558,7 @@ restart Arb plays its library shape.
 | Up, Down | Select a row (a held arrow repeats; so do the arrows in the number editor) |
 | Right | Shape or Wave: next; Load: High-Z or 50 Ω; Output: on/off; a number: edit it in place (number editor as in the menus) |
 | Left | Shape or Wave: previous; Load: High-Z or 50 Ω |
-| F1 | Next shape |
+| F1 | Next shape, including each library waveform, then User if loaded |
 | F2, F3 | Edit frequency (a waveform of your own: its sample rate; Up/Down on the 1-2-...-9 grid, Left/Right a decade, F2 for digits: see Settings and menus), amplitude |
 | F4, Play/Pause, Auto | Output on / off |
 | Back | Clears the message |
@@ -712,14 +718,15 @@ F1 selects a voltage-output clamp on V, F2 on mV. Repeat for AC or DC. Set the c
 Settings > Meter > Current clamp. F3 selects PT100 or PT1000 on resistance, F4 cycles thermocouples
 K, J, T, E and N on DC mV. Check the probe type at the top before reading. Temperature replaces the
 main digits and statistics on this page, with the electrical reading in the state row when space permits.
-HOR switches to the trend. CH1/2 returns to the ordinary keys and turns off clamp conversion.
-The selected temperature sensor remains configured as a secondary reading.
+HOR switches to the trend. CH1/2 returns to the ordinary keys and turns off clamp and temperature conversion.
+Hold CH1/2 for **Temp sensor** or HOR for **Current clamp**. Both are also on the first Settings page.
+Choose a thermocouple type and run TC / DC mV (defaults to K). For PT100 or PT1000, disconnect all external voltage before choosing PT / Ohm (defaults to PT100). This action applies a resistance test current. Choose the probe type before activating it. Temperature becomes the main reading, with the electrical input shown when space allows. For a voltage-output clamp use the V and COM jacks, select the mV/A ratio, then run DC mV or AC mV. These actions enable the clamp. Switch Clamp off for normal voltage readings.
 
-**Settings > Meter > Sensor** adds a secondary reading. PT100 and PT1000 use resistance in ohms and IEC 60751.
+**Settings > Meter > Sensor** offers the same controls. PT100 and PT1000 use resistance in ohms and IEC 60751.
 K, J, T, E and N thermocouples use DC mV. Set the connector temperature manually in Celsius (0 to 50, default 25).
 Choose Celsius, Fahrenheit or kelvin for display. **Scale** computes gain times voltage in volts plus offset
-in DC V or DC mV. Settings are saved across power cycles. The main digits and high-voltage warning still use
-the electrical reading. The trend view shows converted Min/Avg/Max and a converted trace. The large view keeps
+in DC V or DC mV. Settings are saved across power cycles. For Scale the main digits and high-voltage warning still use
+the electrical reading. The trend view shows converted Min/Avg/Max and a converted trace. The large view for Scale keeps
 electrical statistics. Changing sensor settings starts a new trend. Voltage conversions also appear on the scope
 overlay. REL and current clamp suppress the auxiliary reading. Higher priority messages can take its place.
 
@@ -769,7 +776,7 @@ view is big; HOR shows the trend under smaller digits, with the unit beside them
 10 min or 1 h (Left/Right in this view; 1 min at first; 240 columns, each the lowest and highest reading of its slice of time, drawn
 as a bar, so a slow trend keeps its spikes; a very noisy one in wider bars; autoscaled, OL as orange marks along the top, gaps without a reading;
 frozen by hold, restarted by a function change, relative, the current clamp, Back or a change of span, but not by a change of range). The soft keys (cards, as on the scope) show each key's
-unit and group; the top bar names the function. System opens **Settings**: a Meter page (Log, Log interval, Trend span, Trend graph, Auto hold, Diode beep, dBm (OFF, 50 Ω, 600 Ω), 4-20mA loop, Voltage warning, Warn at DC, Warn at AC, Warning color, Debug line: frame and bad-frame counts, the last frame in hex, Current clamp, Limit alarm) and the System page the scope and generator share (Brightness, Colors, Dim after, Auto off, Wake on, Key beep, Restore defaults, About).
+unit and group; the top bar names the function. System opens **Settings**: a Meter page (Log, Log interval, Trend span, Trend graph, Auto hold, Diode beep, dBm (OFF, 50 Ω, 600 Ω), 4-20mA loop, Voltage warning, Warn LED, Warn at DC, Warn at AC, Warning color, Debug line: frame and bad-frame counts, the last frame in hex, Current clamp, Limit alarm) and the System page the scope and generator share (Brightness, Colors, Dim after, Auto off, Wake on, Key beep, Restore defaults, About).
 
 **Meter log.** Settings > Meter > **Log** On records the reading every **Log interval** (1 s, 2 s, 5 s, 10 s, 30 s, 1 min, 2 min,
 5 min or 10 min; kept over power-off) until you switch it Off, leave the meter screen, or it is full (about 400,000 readings:
@@ -782,6 +789,10 @@ the value in volts, amps, ohms, farads or hertz (the live reading, without relat
 range is `9.9E+37` and no reading (while the meter switches) `9.91E+37`. The drive shows the rows it had when the computer
 mounted it, and changes when a log starts or stops (on macOS: Eject and plug in again). Over SCPI: `SYST:DMM:CONT LOGSTART`
 starts a new log or stops the running one, `SYST:DMM:CONT LOGINTERVAL,<0-8>` sets the interval. A power cut keeps every reading written before it.
+
+**Trend graph** remembers the selection made with HOR, the menu or SCPI across power cycles. The trace starts fresh at power-on.
+
+**Warn LED** defaults to on. Turn it off to keep the on-screen voltage warning while the Play/Pause key shows its usual reading and hold status.
 
 **Voltage warning** (OpenOSC's rule, on by default): a yellow triangle with a bolt at the right of the state row while
 the live reading in V or mV reaches **Warn at DC** (60 V) or **Warn at AC** (30 V RMS), either sign, or reads OL (the
@@ -890,7 +901,7 @@ Commands for the meter are in [scpi.md](scpi.md#meter).
 
 Kept: the screen last shown, timebase, CH1 and CH2 V/div, both with their Fine switches and vertical positions, trace visibility, trigger source, edge, coupling, level (of the
 coupling in use) and sweep, Acquire's mode, averages, number of segments (not whether they are on) and record length (Hi-res, Average, segments and lengths other than 8K only with FreeHDS's FPGA design), the trigger type, its times, Level 2, Count, Noise reject and Holdoff (only with FreeHDS's FPGA design), Save on Single, the measurement strip's items and channel, Readouts, brightness, Dim after, Auto off, Wake on, the
-meter's function (never a current one), the colour scheme, the trend's span, the diode beep, the dBm reference, the current clamp's factor (not whether it is on), the limit alarm with its limits, the meter log's interval (a log itself stops at power-off), Persistence and Interpolation (only with FreeHDS's FPGA design), the voltage warning's settings, the generator's shape (and Arb's Wave), frequency, amplitude, offset, load, duty and symmetry (its
+meter's function (never a current one), the colour scheme, the trend's visibility and span, the diode beep, the dBm reference, the current clamp's factor (not whether it is on), the limit alarm with its limits, the meter log's interval (a log itself stops at power-off), Persistence and Interpolation (only with FreeHDS's FPGA design), the voltage warning's settings, the generator's shape (and Arb's Wave), frequency, amplitude, offset, load, duty and symmetry (its
 output always starts off), the decode protocol with its source, input, baud (CAN: bit rate) and format (the chosen protocol's; Restore defaults resets the others' input and rate too), the horizontal position, Trig point, and which reference waveforms show
 (the references themselves are kept apart, [below](#reference-waveforms)). Also kept, and not touched by
 Restore defaults: the unit's trims, the interleave trims (`:DEBug:ILV`, [internals.md](internals.md#interleave-correction)),

@@ -56,6 +56,7 @@ bool meter_diode_beep(void) { return diode_beep; }
 // meter_ui.c's loop rows, as its op_get/op_set make them
 static struct meterloop loop = METERLOOP_DEFAULT;
 static struct meteralarm alarm_cfg;
+static bool warning_led = true;
 static bool clamp_on, segments;
 static int32_t clamp_factor = METERCLAMP_DEFAULT;
 int32_t meter_ui_setting(uint16_t id) {
@@ -65,6 +66,7 @@ int32_t meter_ui_setting(uint16_t id) {
     case UI_METER_ALARM_UNIT: return alarm_cfg.unit;
     case UI_METER_ALARM_HIGH: return alarm_cfg.high;
     case UI_METER_ALARM_LOW: return alarm_cfg.low;
+    case UI_METER_HV_LED: return warning_led;
     case UI_METER_SEGMENTS: return segments;
     case UI_METER_CLAMP: return clamp_on;
     case UI_METER_CLAMP_PRESET: return meterclamp_preset(clamp_factor);
@@ -85,6 +87,7 @@ void meter_ui_set_setting(uint16_t id, int32_t v) {
     case UI_METER_ALARM_UNIT: alarm_cfg.unit = (uint8_t)v; break;
     case UI_METER_ALARM_HIGH: alarm_cfg.high = v; break;
     case UI_METER_ALARM_LOW: alarm_cfg.low = v; break;
+    case UI_METER_HV_LED: warning_led = v != 0; break;
     case UI_METER_SEGMENTS: segments = v; break;
     case UI_METER_CLAMP: clamp_on = v; break;
     case UI_METER_CLAMP_PRESET: clamp_factor = meterclamp_preset_factor((int)v); break;
@@ -526,6 +529,10 @@ int main(void) {
     q("SYST:DMM:CONT WARNING,OFF");
     CHECK(err() == 0 && !hv_on);
     CHECK(!strcmp(q("SYST:DMM:CONT? WARNDC"), "60") && !strcmp(q("SYST:DMM:CONT? warnac"), "30"));
+    q("SYST:DMM:CONT WARNLED,0");
+    CHECK(err() == 0 && !warning_led && !strncmp(q("SYST:DMM:CONT? WARNLED"), "0,", 2));
+    q("SYST:DMM:CONT WARNLED,1");
+    CHECK(err() == 0 && warning_led);
     q("SYST:DMM:CONT WARNDC,48");
     CHECK(err() == 0 && hv_v[0] == 48);
     q("SYST:DMM:CONT WARNAC,251");

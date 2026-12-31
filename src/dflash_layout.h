@@ -37,12 +37,16 @@
 #define DF_THEME_BASE (DF_FONT_MARK + DF_PAGE)
 
 // Our gateware's image for the FPGA (src/gwstore.c): a header sector, then room for the longest image (FF_SLOT), then
-// four marks of one sector each (gwstore.h); 0x1C5000-0x1FFFFF stays free
+// four marks of one sector each (gwstore.h); 0x1C5000-0x1C7FFF stays free
 #define DF_GW_BASE 0x100000U
 #define DF_GW_IMAGE (DF_GW_BASE + DF_SECTOR)
 #define DF_GW_IMAGE_MAX 0xC0000U
 #define DF_GW_MARKS (DF_GW_IMAGE + DF_GW_IMAGE_MAX)  // 0x1C1000
 #define DF_GW_END (DF_GW_MARKS + 4U * DF_SECTOR)     // 0x1C5000
+
+// AWG removable volume. Two erase units per seven logical sectors, leaving the gateware boundary unused.
+#define DF_AWG_BASE 0x1C8000U
+#define DF_AWG_END  0x200000U
 
 // The meter logs (src/mlog.c): a ring of sectors shared by up to 20 logs, each sector tagged first
 #define DF_MLOG_BASE 0x200000U

@@ -15,6 +15,7 @@ void ui_set_readout_language(int value) {
 
 #ifndef FREEHDS_NO_CHINESE
 #include "translation_pool.h"
+#include "hanzi.inc"
 
 static const char *const labels[] = {
 #define LABEL(en, zh) en,
@@ -22,6 +23,39 @@ static const char *const labels[] = {
 #undef LABEL
 };
 _Static_assert(TRANSLATION_COUNT == sizeof labels / sizeof labels[0], "translation count");
+
+static const char *decode_label(unsigned id, const char *fallback) {
+#ifdef FREEHDS_EXTERNAL_INDEX
+    _Static_assert(FONT_INDEX_OFFSET + 2 * TRANSLATION_COUNT == FONT_BYTES, "stale index");
+    uint16_t entry = 0;
+    fontstore_read(FONT_INDEX_OFFSET + 2 * id, (uint8_t *)&entry, sizeof entry);
+#else
+    uint16_t entry = offsets[id];
+#endif
+    unsigned start = entry & 2047, length = entry >> 11;
+    if (!length || (start + length) * 9 > sizeof chinese * 8) return fallback;
+    static char cache[8][TRANSLATION_CAPACITY];
+    static unsigned next;
+    char *result = cache[next++ % 8];
+    unsigned used = 0;
+    for (unsigned i = start; i < start + length; i++) {
+        const uint8_t *p = chinese + (9 * i) / 8;
+        unsigned symbol = ((p[0] | p[1] << 8) >> (i % 8)) & 511;
+        if (symbol < 96) {
+            if (used + 1 >= TRANSLATION_CAPACITY) return fallback;
+            result[used++] = (char)(32 + symbol);
+        } else {
+            if (symbol - 96 >= sizeof glyph_codes / sizeof *glyph_codes ||
+                used + 3 >= TRANSLATION_CAPACITY) return fallback;
+            unsigned code = glyph_codes[symbol - 96];
+            result[used++] = (char)(0xe0 | (code >> 12));
+            result[used++] = (char)(0x80 | ((code >> 6) & 63));
+            result[used++] = (char)(0x80 | (code & 63));
+        }
+    }
+    result[used] = 0;
+    return result;
+}
 
 static const char *chinese_label(const char *label) {
     if (!label || !*label) return label;
@@ -32,13 +66,7 @@ static const char *chinese_label(const char *label) {
     while (lo < hi) {
         int mid = (lo + hi) / 2;
         int cmp = strcmp(label, labels[mid]);
-        if (!cmp) {
-            unsigned bit = (unsigned)mid * TRANSLATION_BITS;
-            const uint8_t *p = offsets + bit / 8;
-            uint32_t word = p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16;
-            unsigned offset = (word >> (bit % 8)) & ((1U << TRANSLATION_BITS) - 1U);
-            return (const char *)chinese + offset;
-        }
+        if (!cmp) return decode_label((unsigned)mid, label);
         if (cmp < 0) hi = mid;
         else lo = mid + 1;
     }
@@ -63,8 +91,6 @@ const char *ui_tr_value(const char *value) {
     if (ui_language == UI_ZH_CN && value && !strcmp(value, "Log")) return ui_tr("Log wave");
     return ui_tr(value);
 }
-
-#include "hanzi.inc"
 
 const uint8_t *ui_hanzi(uint16_t code, uint8_t rows[22]) {
     int lo = 0, hi = sizeof glyph_codes / sizeof glyph_codes[0];

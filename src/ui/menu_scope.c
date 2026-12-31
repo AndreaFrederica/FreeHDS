@@ -490,6 +490,8 @@ static const ui_item_t clamp_items[] = {
     {"Clamp", UI_ITEM_TOGGLE, UI_METER_CLAMP, 0},
     {"Preset", UI_ITEM_CHOICE, UI_METER_CLAMP_PRESET, meterclamp_preset_names},
     {"Factor", UI_ITEM_NUMBER, UI_METER_CLAMP_FACTOR, &clamp_factor},
+    {"DC mV", UI_ITEM_ACTION, UI_BG_DCMV, 0},
+    {"AC mV", UI_ITEM_ACTION, UI_BG_ACMV, 0},
 };
 static PAGE(clamp_page, "Current clamp", clamp_items);
 
@@ -512,6 +514,8 @@ static const ui_num_t cold_c = {0, 50, 0, 2, "C", false};
 static const char *const temperature_units[] = {UI_DEGREE "C", UI_DEGREE "F", "K", 0};
 static const ui_item_t sensor_items[] = {
     {"Sensor", UI_ITEM_CHOICE, UI_SENSOR_KIND, ui_sensors},
+    {"TC / DC mV", UI_ITEM_ACTION, UI_USE_TC, 0},
+    {"PT / Ohm", UI_ITEM_ACTION, UI_USE_PT, 0},
     {"Temp unit", UI_ITEM_CHOICE, UI_SENSOR_TEMP, temperature_units},
     {"Cold junction", UI_ITEM_NUMBER, UI_SENSOR_COLD, &cold_c},
     {"Scale x V", UI_ITEM_NUMBER, UI_SENSOR_GAIN, &sensor_coeff},
@@ -533,6 +537,7 @@ static const ui_item_t meter_items[] = {
     {"dB", UI_ITEM_CHOICE, UI_METER_DBM, ui_dbm_refs},
     {"4-20mA loop", UI_ITEM_MENU, 0, &loop_page},
     {"Voltage warning", UI_ITEM_TOGGLE, UI_METER_HV, 0},
+    {"Warn LED", UI_ITEM_TOGGLE, UI_METER_HV_LED, 0},
     {"Warn at DC", UI_ITEM_NUMBER, UI_METER_HV_DC, &hv_volts},
     {"Warn at AC", UI_ITEM_NUMBER, UI_METER_HV_AC, &hv_volts},
     {"Warning color", UI_ITEM_CHOICE, UI_METER_HV_COLOUR, ui_warn_colours},
@@ -571,8 +576,19 @@ static const ui_item_t scope_meter_items[] = {
     {"More tests", UI_ITEM_MENU, 0, &background_page},
 };
 static PAGE(scope_meter_page, "Meter", scope_meter_items);
+const char *const ui_awg_files[] = {"WAVE0.AWG", "WAVE1.AWG", "WAVE2.AWG", "WAVE3.AWG", "WAVE4.AWG",
+                                    "WAVE5.AWG", "WAVE6.AWG", "WAVE7.AWG", "WAVE8.AWG", "WAVE9.AWG", NULL};
+static const ui_item_t gen_settings[] = {
+    {"AWG", UI_ITEM_CHOICE, UI_FILE_SLOT, ui_awg_files},
+    {"Load now", UI_ITEM_ACTION, UI_FILE_LOAD, NULL},
+    {"System", UI_ITEM_MENU, 0, &ui_system_menu},
+};
+PAGE(ui_gen_settings, "Generator", gen_settings);
+
 static const ui_item_t meter_root_items[] = {
     {"Meter", UI_ITEM_MENU, 0, &meter_page},
+    {"Temp sensor", UI_ITEM_MENU, 0, &sensor_page},
+    {"Current clamp", UI_ITEM_MENU, 0, &clamp_page},
     {"System", UI_ITEM_MENU, 0, &ui_system_menu},
 };
 const ui_page_t ui_meter_settings = {"Settings", meter_root_items, COUNT(meter_root_items), 0};

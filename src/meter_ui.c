@@ -47,6 +47,7 @@ static uint64_t shown;  // gfx_view_hash of the view last drawn
 static bool inited, force = true, debug, big = true;  // big: the view without the trend (default; HOR)
 static uint32_t last_draw, last_check, checked_seq;
 static uint32_t count, count_at;  // the N in the view, and since when
+static const ui_menu_ops_t menu_ops;
 static ui_menu_t menu;  // Settings (System key)
 static const ui_menu_ops_t menu_ops;
 
@@ -206,7 +207,7 @@ static void stat(char *out, size_t n, double value, const struct meter_session *
 }
 
 // The voltage warning: its settings (Settings > Meter, SYST:DMM:CONT WARNING...) and its state, moved per U15 frame
-static bool hv_on = true;
+static bool hv_on = true, hv_led = true;
 static struct meterfmt_hv hv_state = {false, METER_FUNC_COUNT + 1, 0};
 static uint8_t hv_dc = METER_HV_DC, hv_ac = METER_HV_AC, hv_colour;
 static uint8_t dbm_ref;  // Settings > Meter > dBm: 0 off, else meterfmt_dbm_ohms' index
@@ -438,7 +439,7 @@ static void fill(ui_meter_view_t *v, uint32_t now) {
         copy(v->func, sizeof v->func, t == METER_ACV || t == METER_ACMV ? "CLAMP AC" : "CLAMP DC");
         meterclamp_text(v->clamp, sizeof v->clamp, clamp_factor);
     }
-    bool temperature = probe_keys && sensor.kind != SENSOR_LINEAR && sensor_active(&s) && s.func == t;
+    bool temperature = sensor.kind != SENSOR_LINEAR && sensor_active(&s) && s.func == t;
     if (temperature) copy(v->func, sizeof v->func, ui_sensors[sensor.kind]);
     v->big = big;
     v->segments = segments;
@@ -681,7 +682,16 @@ static void autohold_toggle(const struct meter_session *s, uint32_t now) {
 }
 
 void meter_ui_hold(int key, uint32_t now) {
-    if (key != KEY_TRIG || ui_menu_is_open(&menu) || sysmenu_msg_shown()) return;
+    if (ui_menu_is_open(&menu) || sysmenu_msg_shown()) return;
+    if (key == KEY_CH12 || key == KEY_HOR) {
+        ui_menu_open(&menu, &ui_meter_settings, &menu_ops);
+        ui_menu_key(&menu, KEY_DOWN);
+        if (key == KEY_HOR) ui_menu_key(&menu, KEY_DOWN);
+        ui_menu_key(&menu, KEY_RIGHT);
+        force = true;
+        return;
+    }
+    if (key != KEY_TRIG) return;
     meter_autohold(trig_was_autohold);
     if (trig_was_hold) meter_hold(true);
     struct meter_session s;
@@ -744,7 +754,7 @@ void meter_ui_led(bool *hold, bool *warn, uint32_t *reading_ms) {
     struct meter_session s;
     meter_session(&s);
     *hold = s.hold || s.held;
-    *warn = hv_shown;
+    *warn = hv_shown && hv_led;
     *reading_ms = fed_ms;
 }
 
@@ -798,6 +808,7 @@ static int32_t op_get(uint16_t id) {
     case UI_METER_LOG: return logs_app_meter_log();
     case UI_METER_LOGINT: return (int32_t)logs_app_interval();
     case UI_METER_HV: return hv_on;
+    case UI_METER_HV_LED: return hv_led;
     case UI_METER_HV_DC: return hv_dc;
     case UI_METER_HV_AC: return hv_ac;
     case UI_METER_HV_COLOUR: return hv_colour;
@@ -873,10 +884,14 @@ static void op_set(uint16_t id, int32_t v) {
         break;
     case UI_METER_LOGINT: logs_app_set_interval((unsigned)v); break;  // for the next log
     case UI_METER_HV: hv_on = v != 0; break;
+    case UI_METER_HV_LED: hv_led = v != 0; break;
     case UI_METER_HV_DC: case UI_METER_HV_AC: meter_ui_set_hv_volts(id == UI_METER_HV_AC, (unsigned)v); break;
     case UI_METER_HV_COLOUR: meter_ui_set_hv_colour((unsigned)v); break;
     case UI_METER_DBM: meter_ui_set_dbm_ref((unsigned)v); break;
-    case UI_SENSOR_KIND: if (v >= 0 && v <= SENSOR_LINEAR) sensor.kind = (enum meter_sensor)v; break;
+    case UI_SENSOR_KIND:
+        if (v >= 0 && v <= SENSOR_LINEAR) sensor.kind = (enum meter_sensor)v;
+        if (sensor.kind != SENSOR_OFF) clamp_on = false;
+        break;
     case UI_SENSOR_GAIN: sensor.gain = v; break;
     case UI_SENSOR_OFFSET: sensor.offset = v; break;
     case UI_SENSOR_UNIT: if ((unsigned)v < SENSOR_UNITS) sensor.unit = (uint8_t)v; break;
@@ -908,7 +923,16 @@ static void op_set(uint16_t id, int32_t v) {
 }
 
 static void op_action(uint16_t id) {
-    if (id == UI_METER_LOOP_RESET) loop_cfg = (struct meterloop)METERLOOP_DEFAULT;  // OpenOSC's Reset to 0-100%
+    if (id == UI_BG_DCMV || id == UI_BG_ACMV || id == UI_USE_PT || id == UI_USE_TC) {
+        enum meter_func f = id == UI_USE_PT ? METER_OHM : id == UI_BG_ACMV ? METER_ACMV : METER_DCMV;
+        if (meter_select(f, false)) {
+            op_set(UI_METER_CLAMP, id == UI_BG_DCMV || id == UI_BG_ACMV);
+            if (id == UI_USE_PT && sensor.kind != SENSOR_PT1000) op_set(UI_SENSOR_KIND, SENSOR_PT100);
+            if (id == UI_USE_TC && (sensor.kind < SENSOR_K || sensor.kind > SENSOR_N)) op_set(UI_SENSOR_KIND, SENSOR_K);
+            loop_on = false;
+            menu.depth = 0;
+        } else meter_ui_toast("Busy, try again", board_millis());
+    } else if (id == UI_METER_LOOP_RESET) loop_cfg = (struct meterloop)METERLOOP_DEFAULT;  // OpenOSC's Reset to 0-100%
     else sysmenu_action(id);
 }
 
@@ -965,7 +989,10 @@ static void on_key(int key, uint32_t now) {
 #ifndef FREEHDS_NO_PROBE_KEYS
         case KEY_CH12:
             probe_keys = !probe_keys;
-            if (!probe_keys) clamp_on = false;
+            if (!probe_keys) {
+                clamp_on = false;
+                if (sensor.kind != SENSOR_LINEAR) op_set(UI_SENSOR_KIND, SENSOR_OFF);
+            }
             break;
 #endif
         case KEY_F1: case KEY_F2: case KEY_F3: case KEY_F4: {

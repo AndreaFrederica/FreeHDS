@@ -1,4 +1,5 @@
 #include "msc.h"
+#include "usb_desc.h"
 
 #include <string.h>
 
@@ -10,10 +11,13 @@
 
 enum { CSW_GOOD = 0, CSW_FAILED = 1, CSW_PHASE = 2 };
 enum { K_NONE = 0, K_NOT_READY = 2, K_MEDIUM = 3, K_ILLEGAL = 5, K_ATTENTION = 6, K_PROTECT = 7 };
-enum state { S_IDLE, S_CBW, S_DATA, S_CSW, S_DEAD };  // waiting for a block, got one, data to the host, status, reset needed
+enum state { S_IDLE, S_CBW, S_RECEIVE, S_DATA, S_CSW, S_DEAD };  // waiting for a block, got one, data to the host, status, reset needed
 
 static struct {
-    const struct msc_ops *ops;
+    const struct msc_ops *ops, *drive[2];
+    bool (*write)(uint32_t, const uint8_t *);
+    volatile uint16_t received;
+    unsigned lun;
     uint8_t *buf;
     volatile enum state st;
     uint8_t cbw[CBW_LEN];
@@ -26,16 +30,20 @@ static struct {
     uint32_t lba, sectors;             // the next sector of a read and how many follow
     uint32_t tag;
     uint8_t status;
-    bool ua;                       // a unit attention waits to be reported
-    uint8_t sk, asc, ascq;         // the sense data of the last failure
+    struct { bool ua; uint8_t sk, asc, ascq; } sense[2];
     uint32_t now, last_cmd, stamp; // main-loop time; last command; last progress
     uint16_t last_off;
 } M;
 
 void msc_init(const struct msc_ops *ops, uint8_t *buf) {
     memset(&M, 0, sizeof M);
-    M.ops = ops;
+    M.drive[0] = ops;
     M.buf = buf;
+}
+
+void msc_wave_disk(const struct msc_ops *ops, bool (*write)(uint32_t, const uint8_t *)) {
+    M.drive[1] = ops;
+    M.write = write;
 }
 
 void msc_reset(void) {
@@ -43,7 +51,7 @@ void msc_reset(void) {
     M.in_off = M.in_len = 0;
     M.csw_ready = false;
     M.halt_in = M.halt_out = false;
-    M.sk = K_NONE;
+    memset(M.sense, 0, sizeof M.sense);
 }
 
 // --- the endpoints' side ---------------------------------------------------------------------------------------
@@ -54,6 +62,14 @@ static void dead(void) {
 }
 
 void msc_out(const uint8_t *pkt, unsigned n) {
+    if (M.st == S_RECEIVE) {
+        unsigned offset = M.received;
+        if (n != USBD_MPS_MSC_OUT || offset > MSC_SECTOR - n) { dead(); return; }
+        memcpy(M.buf + offset, pkt, n);
+        __atomic_signal_fence(__ATOMIC_SEQ_CST);
+        M.received = (uint16_t)(offset + n);
+        return;
+    }
     if (M.st != S_IDLE || M.halt_out) return;
     if (n != CBW_LEN) {
         dead();
@@ -63,7 +79,7 @@ void msc_out(const uint8_t *pkt, unsigned n) {
     M.st = S_CBW;
 }
 
-bool msc_wants_out(void) { return M.st == S_IDLE && !M.halt_out; }
+bool msc_wants_out(void) { return !M.halt_out && (M.st == S_IDLE || (M.st == S_RECEIVE && M.received < MSC_SECTOR)); }
 bool msc_busy(void) { return M.st != S_IDLE; }
 bool msc_halt_in(void) { return M.halt_in; }
 bool msc_halt_out(void) { return M.halt_out; }
@@ -109,9 +125,9 @@ static void put_be32(uint8_t *p, uint32_t v) {
 
 static void fail(uint8_t sk, uint8_t asc, uint8_t ascq) {
     M.status = CSW_FAILED;
-    M.sk = sk;
-    M.asc = asc;
-    M.ascq = ascq;
+    M.sense[M.lun].sk = sk;
+    M.sense[M.lun].asc = asc;
+    M.sense[M.lun].ascq = ascq;
 }
 
 // A command that needs the medium: absent, or changed since the host last looked, fails it
@@ -121,9 +137,9 @@ static bool medium_ok(void) {
         fail(K_NOT_READY, 0x3A, 0x00);
         return false;
     }
-    if (m == MSC_CHANGED) M.ua = true;
-    if (M.ua) {
-        M.ua = false;
+    if (m == MSC_CHANGED) M.sense[M.lun].ua = true;
+    if (M.sense[M.lun].ua) {
+        M.sense[M.lun].ua = false;
         fail(K_ATTENTION, 0x28, 0x00);
         return false;
     }
@@ -143,15 +159,15 @@ static uint32_t scsi_data(const uint8_t *cb) {  // bytes now in buf for the host
         memset(M.buf, 0, 18);
         M.buf[0] = 0x70;
         M.buf[7] = 10;
-        if (M.sk == K_NONE && M.ua) {  // the attention nothing has reported yet
-            M.sk = K_ATTENTION;
-            M.asc = 0x28;
-            M.ua = false;
+        if (M.sense[M.lun].sk == K_NONE && M.sense[M.lun].ua) {  // the attention nothing has reported yet
+            M.sense[M.lun].sk = K_ATTENTION;
+            M.sense[M.lun].asc = 0x28;
+            M.sense[M.lun].ua = false;
         }
-        M.buf[2] = M.sk;
-        M.buf[12] = M.sk ? M.asc : 0;
-        M.buf[13] = M.sk ? M.ascq : 0;
-        M.sk = K_NONE;
+        M.buf[2] = M.sense[M.lun].sk;
+        M.buf[12] = M.sense[M.lun].sk ? M.sense[M.lun].asc : 0;
+        M.buf[13] = M.sense[M.lun].sk ? M.sense[M.lun].ascq : 0;
+        M.sense[M.lun].sk = K_NONE;
         return give(18, cb[4]);
     }
     case 0x12: {  // INQUIRY: standard data only
@@ -164,17 +180,18 @@ static uint32_t scsi_data(const uint8_t *cb) {  // bytes now in buf for the host
                                         'H', 'D', 'S', '2', '5', 'S', ' ', 'D', 'r', 'i', 'v', 'e', ' ', ' ', ' ', ' ',
                                         '1', '.', '0', '0'};
         memcpy(M.buf, inq, sizeof inq);
+        if (M.lun) memcpy(M.buf + 8, "FreeHDS Wave Files      ", 24);
         return give(sizeof inq, cb[4]);
     }
     case 0x1A:  // MODE SENSE(6): the header only, write protected
         memset(M.buf, 0, 4);
         M.buf[0] = 3;
-        M.buf[2] = 0x80;
+        M.buf[2] = M.lun ? 0 : 0x80;
         return give(4, cb[4]);
     case 0x5A:  // MODE SENSE(10)
         memset(M.buf, 0, 8);
         M.buf[1] = 6;
-        M.buf[3] = 0x80;
+        M.buf[3] = M.lun ? 0 : 0x80;
         alloc = (uint32_t)cb[7] << 8 | cb[8];
         return give(8, alloc);
     case 0x1E:  // PREVENT ALLOW MEDIUM REMOVAL: nothing to lock
@@ -211,11 +228,13 @@ static uint32_t scsi_run(const uint8_t *cb, uint32_t *read_bytes, bool *write) {
     M.sectors = 0;
     M.status = CSW_GOOD;
     uint8_t op = cb[0];
-    if (op != 0x03) M.sk = K_NONE;  // REQUEST SENSE reports the one before it
+    if (op != 0x03) M.sense[M.lun].sk = K_NONE;  // REQUEST SENSE reports the one before it
     if (is_simple(op)) return scsi_data(cb);
-    if (op == 0x28 || op == 0x08) {  // READ(10), READ(6)
-        uint32_t lba = op == 0x28 ? be32(cb + 2) : (uint32_t)(cb[1] & 0x1F) << 16 | (uint32_t)cb[2] << 8 | cb[3];
-        uint32_t n = op == 0x28 ? (uint32_t)cb[7] << 8 | cb[8] : (cb[4] ? cb[4] : 256U);
+    if (M.lun && op == 0x35) return 0;  // SYNCHRONIZE CACHE: writes complete before CSW
+    *write = M.lun && op == 0x2A;
+    if (*write || op == 0x28 || op == 0x08) {  // READ(10), READ(6)
+        uint32_t lba = op != 0x08 ? be32(cb + 2) : (uint32_t)(cb[1] & 0x1F) << 16 | (uint32_t)cb[2] << 8 | cb[3];
+        uint32_t n = op != 0x08 ? (uint32_t)cb[7] << 8 | cb[8] : (cb[4] ? cb[4] : 256U);
         if (!medium_ok()) return 0;
         uint32_t total = M.ops->sectors(M.ops->ctx);
         if (lba >= total || n > total - lba) {
@@ -288,16 +307,25 @@ static void execute(void) {
     M.host_len = le32(c + 8);
     M.sent = 0;
     bool in = c[12] & 0x80U;
-    if (le32(c) != CBW_SIG || (c[13] & 0x0F) != 0 || c[14] < 1 || c[14] > 16 || (c[12] & 0x7F)) {
+    if (le32(c) != CBW_SIG || c[13] > 1 || !M.drive[c[13]] || c[14] < 1 || c[14] > 16 || (c[12] & 0x7F)) {
         dead();
         return;
     }
+    M.lun = c[13];
+    M.ops = M.drive[M.lun];
     uint32_t stream;
     bool write;
     uint32_t len = scsi_run(c + 15, &stream, &write);
     uint32_t dev = len + stream;
     M.in_off = M.in_len = 0;
     M.to_send = 0;
+    if (write && M.status == CSW_GOOD && M.write && !in && stream && M.host_len == stream) {
+        M.received = M.last_off = 0;
+        M.stamp = M.now;
+        M.st = S_RECEIVE;
+        return;
+    }
+    if (write && M.status == CSW_GOOD && (stream || M.host_len)) M.status = CSW_PHASE;
     if (write) {  // the host's data is not wanted: stall the pipe it would send it on
         if (M.host_len) {
             if (in) M.status = CSW_PHASE;
@@ -339,6 +367,24 @@ bool msc_poll(uint32_t now, bool buffer_free) {
     case S_CBW:
         if (buffer_free) execute();
         break;
+    case S_RECEIVE:
+        if (M.received != M.last_off) M.stamp = M.now, M.last_off = M.received;
+        if (M.received == MSC_SECTOR) {
+            __atomic_signal_fence(__ATOMIC_SEQ_CST);
+            bool ok = M.write(M.lba, M.buf);
+            if (M.st != S_RECEIVE) break;  // reset during a flash operation
+            if (!ok) {
+                fail(K_MEDIUM, 0x0C, 0);
+                M.halt_out = M.sectors > 1;
+                make_csw();
+                break;
+            }
+            M.sent += MSC_SECTOR;
+            M.lba++;
+            if (!--M.sectors) make_csw();
+            else M.received = M.last_off = 0;
+        }
+        break;
     case S_DATA:
         if (M.in_off == M.in_len) {  // everything given to the interrupt has gone: the next piece, or the status
             M.sent += M.in_len;
@@ -359,7 +405,7 @@ bool msc_poll(uint32_t now, bool buffer_free) {
         break;
     default: break;
     }
-    if ((M.st == S_DATA || M.st == S_CSW) && now - M.stamp > STUCK_MS) {  // the host went away mid-transfer
+    if ((M.st == S_RECEIVE || M.st == S_DATA || M.st == S_CSW) && now - M.stamp > STUCK_MS) {  // the host went away mid-transfer
         msc_reset();
     }
     return !before && msc_in_ready();

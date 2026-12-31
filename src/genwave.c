@@ -7,10 +7,10 @@
 #include <string.h>
 
 const char *const genwave_names[] = {"StairUp", "StairDn", "StairUD", "ExpRise", "ExpFall", "Log", "Sinc", "Gauss",
-                                     "Lorentz", "HSine", "AmpALT", "AttALT", "BesselJ", "BesselY", 0};
+                                     "Lorentz", "HSine", "AmpALT", "AttALT", "BesselJ", "BesselY", "DMX", "DMX Inv", "RDM", 0};
 _Static_assert(sizeof genwave_names / sizeof genwave_names[0] == GENWAVE_COUNT + 1, "a name per shape");
 const char *const genwave_choices[] = {"StairUp", "StairDn", "StairUD", "ExpRise", "ExpFall", "Log", "Sinc", "Gauss",
-                                       "Lorentz", "HSine", "AmpALT", "AttALT", "BesselJ", "BesselY", "User", 0};
+                                       "Lorentz", "HSine", "AmpALT", "AttALT", "BesselJ", "BesselY", "DMX", "DMX Inv", "RDM", "User", 0};
 _Static_assert(sizeof genwave_choices / sizeof genwave_choices[0] == GENWAVE_USER + 2, "the names, then User");
 
 #define PI 3.14159265f
@@ -83,8 +83,21 @@ float genwave_y0(float x) {
     return bessel_large(x, true);
 }
 
+// At 1 MHz table rate: 176 us BREAK, 12 us mark, 250 kbaud 8N2. Slot k carries k.
+static bool dmx_level(unsigned t, bool discovery) {
+    // DISC_UNIQUE_BRANCH, broadcast, whole UID range, prototype controller. Last two bytes are the checksum.
+    static const uint8_t packet[] = {204, 1, 36, 255,255,255,255,255,255, 127,240,0,0,0,1,
+        0,1,0,0,0,16,0,1,12, 0,0,0,0,0,0, 255,255,255,255,255,255, 14, 115};
+    if (t < 188) return t >= 176;
+    unsigned slot = (t - 188) / 44, bit = (t - 188) % 44 / 4;
+    if (slot >= (discovery ? sizeof packet : 181U) || bit >= 9) return true;
+    return bit && ((discovery ? packet[slot] : slot) >> (bit - 1) & 1U);
+}
+
 float genwave_raw(int w, float p) {
     switch (w) {
+    case GENWAVE_DMX: case GENWAVE_DMX_INV: case GENWAVE_RDM:
+        return dmx_level((unsigned)(8192 * p), w == GENWAVE_RDM) != (w == GENWAVE_DMX_INV);
     case GENWAVE_STAIR_UP: return (float)(int)(p * 8) / 7;
     case GENWAVE_STAIR_DN: return 1 - (float)(int)(p * 8) / 7;
     case GENWAVE_STAIR_UD: {
@@ -133,6 +146,7 @@ const float genwave_range[GENWAVE_COUNT][2] = {
     [GENWAVE_AMP_ALT] = {-0.975f, 0.925f},
     [GENWAVE_ATT_ALT] = {-0.925f, 0.975f},
     [GENWAVE_BESSEL_J] = {-0.40275940f, 1},
+    [GENWAVE_DMX] = {0, 1}, [GENWAVE_DMX_INV] = {0, 1}, [GENWAVE_RDM] = {0, 1},
     [GENWAVE_BESSEL_Y] = {-1.08110532f, 0.52078641f},
 };
 

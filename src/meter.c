@@ -599,11 +599,13 @@ SLOW void meter_suspend(void) {
     if (!background) resume_func = resume_of(target);
     else meterfmt_session_restart(&session, METER_FUNC_COUNT);  // stop publishing the overlay reading immediately
     background = false;
-    if (state == ST_STARTING) write_aa(aa & ~1U);  // EE not sent yet: off now, so re-entry starts it afresh
+    bool interrupted = state == ST_STARTING;
     if (target != METER_DCV || cur_pattern != PAT_V) {
         target = METER_DCV;
         begin_switch();  // applies the volts lines at once
     }
+    // The volts pattern sets AA bit 0. Clear it last if EE was never sent, so resume restarts U15.
+    if (interrupted) write_aa(aa & ~1U);
     request = REQ_NONE;
     diode_cancel();
     NVIC_DisableIRQ(USART1_IRQn);

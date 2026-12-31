@@ -43,7 +43,7 @@
 
 #define SCOPE_POLL_MS 20U  // about stock's main-loop pass, which reads 0x3E and 0x3C once
 
-static int pending_scope_key;
+static int pending_key;
 static enum app_mode mode;
 static bool scope_wish = true;  // run state to return to (scope_init leaves it running)
 static bool led_on;
@@ -152,7 +152,7 @@ SLOW bool modes_set(enum app_mode m, uint32_t now) {
     log_printf("mode %s -> %s", modes_name(mode), modes_name(m));
     leave(mode);
     sysmenu_msg_close();  // shared by the meter and generator screens: never left open behind another
-    pending_scope_key = 0;
+    pending_key = 0;
     mode = m;
     enter(m, now);
     return true;
@@ -255,9 +255,10 @@ static void toast_shots(uint32_t now) {  // why a save did not start: Busy, No d
 
 // These keys have independent tap and hold actions. Only dispatch one per press.
 void modes_key(int key, uint32_t now) {
-    pending_scope_key = 0;
-    if (mode == MODE_SCOPE && (key == KEY_CH12 || key == KEY_HOR || key == KEY_TRIG || key == KEY_MEASURE)) {
-        pending_scope_key = key;
+    pending_key = 0;
+    if (((mode == MODE_SCOPE || mode == MODE_METER) && (key == KEY_CH12 || key == KEY_HOR)) ||
+        (mode == MODE_SCOPE && (key == KEY_TRIG || key == KEY_MEASURE))) {
+        pending_key = key;
         return;
     }
     if (key == KEY_MODE) return;  // a tap acts at its release, a hold at the hold (OpenOSC #293)
@@ -276,8 +277,11 @@ void modes_key(int key, uint32_t now) {
 
 // Mode tapped (released before its hold): scope and meter in turn; from the generator, the scope
 void modes_key_release(int key, unsigned holds, uint32_t now) {
-    if (mode == MODE_SCOPE && key == pending_scope_key && !holds) scope_ui_key(key, now);
-    pending_scope_key = 0;
+    if (key == pending_key && !holds) {
+        if (mode == MODE_SCOPE) scope_ui_key(key, now);
+        else if (mode == MODE_METER) meter_ui_key(key, now);
+    }
+    pending_key = 0;
     if (key == KEY_MODE && holds == 0) modes_set(mode == MODE_SCOPE ? MODE_METER : MODE_SCOPE, now);
 }
 

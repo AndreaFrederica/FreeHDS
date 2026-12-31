@@ -80,9 +80,20 @@ int main(int argc, char **argv) {
             CHECK(((rows[2 * (i / 11) + col / 8] >> (7 - col % 8)) & 1) == ((glyph_bits[bit / 8] >> (bit % 8)) & 1));
         }
     }
-    fd_poke(DF_FONT_BASE + 100, fd_mem[DF_FONT_BASE + 100] ^ 1);
-    boot();
     ui_language = UI_ZH_CN;
+    static const struct { const char *key, *text; } labels[] = {
+#define LABEL(en, zh) {en, zh},
+#include "ui/zh_cn.inc"
+#undef LABEL
+    };
+    for (unsigned i = 0; i < sizeof labels / sizeof labels[0]; i++) {
+        uint64_t before = fd.now_ns;
+        CHECK(!strcmp(ui_tr(labels[i].key), labels[i].text));
+        CHECK(fd.now_ns - before == 6 * FD_BYTE_NS);  // opcode, 24-bit address, two bytes
+    }
+    unsigned last = DF_FONT_BASE + 12 + FONT_BYTES - 1;
+    fd_poke(last, fd_mem[last] ^ 1);
+    boot();
     CHECK(!fontstore_ready() && !ui_hanzi(glyph_codes[0], rows) && !strcmp(ui_tr("ALARM"), "ALARM"));
     CHECK(fd_clean());
     printf("%u glyphs verified, upload replay, reboot and CRC fallback passed\n", count);

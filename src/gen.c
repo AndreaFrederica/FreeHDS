@@ -138,7 +138,12 @@ bool gen_present(void) { return !absent; }
 bool gen_can_play(void) { return !absent && !blocked; }
 
 static bool user_plays(void) { return shape == GEN_ARB && user && genuser_points(); }
-static double fnow(void) { return over > 0 ? over : user_plays() ? (double)srate / genuser_points() : freq; }
+static bool protocol_wave(void) { return shape == GEN_ARB && !user && arb >= GENWAVE_DMX; }
+static double fnow(void) {
+    if (over > 0) return over;
+    if (protocol_wave()) return 1000000.0 / TABLE_LEN;
+    return user_plays() ? (double)srate / genuser_points() : freq;
+}
 
 static void load_sine(void) {
     // Rotation recurrence instead of sin(): one step of 2*pi/8192, renormalised every 1024 points.
@@ -416,6 +421,7 @@ uint32_t gen_srate(void) { return srate; }
 
 // OpenOSC's SOUR:FREQ under AWG: the rate that repeats the table at HZ, round(hz x points)
 bool gen_set_out_freq(double hz) {
+    if (protocol_wave()) return false;
     if (!user_plays()) return gen_set_freq(hz);
     double r = hz * genuser_points();
     return r > 0 && r < 4294967295.0 && gen_set_srate((double)(uint32_t)(r + 0.5));

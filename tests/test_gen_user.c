@@ -53,6 +53,8 @@ int main(void) {
     CHECK(gen_set_freq(5000) && gen_set_arb(6) && gen_load(GEN_ARB, false), "a library shape at 5 kHz");
     CHECK(r48(0x80) == dds(5000) && regs[0x8B] == 0, "library: its frequency on the table engine");
 
+    CHECK(gen_set_arb(14) && r48(0x80) == dds(1000000.0 / 8192), "DMX table at one us per sample");
+    CHECK(!gen_set_out_freq(2000) && gen_set_arb(6) && gen_out_freq() == 5000, "fixed rate, user's frequency restored");
     // a table taken while Arb plays: it plays at once, at rate / points, the frequency setting kept
     upload(1024, 4095);
     CHECK(gen_user() && gen_shape_now() == GEN_ARB, "User selected by the upload");

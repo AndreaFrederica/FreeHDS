@@ -22,6 +22,7 @@ bool res_acq_may_hold(void);     // a host may keep the acquisition paused on it
 bool res_may_draw(void);  // the main loop may send a frame: no power box, read-back, USART0 reply or save
 
 // The data flash (and the CPU stall a write costs)
+bool res_wave_disk_may_write(void);  // MSC already owns the USB buffer
 bool res_flash_may_write(void);  // settings and loader slots: no reply, power box, Self calibration or flash work
 
 #endif

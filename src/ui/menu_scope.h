@@ -40,8 +40,9 @@ enum {
     UI_SEARCH_MODE = 0x110, UI_SEARCH_BYTE, UI_SEARCH_START,
     UI_SEARCH_PID, UI_SEARCH_UID_HI, UI_SEARCH_UID_LO,
     UI_BG_RES = 0x130, UI_BG_CONT, UI_BG_DIODE, UI_BG_CAP, UI_BG_HZ, UI_BG_DCV,
-    UI_BG_DCA, UI_BG_ACA, UI_BG_DCMA, UI_BG_ACMA,
-    UI_SENSOR_KIND = 0x120, UI_SENSOR_GAIN, UI_SENSOR_OFFSET, UI_SENSOR_UNIT, UI_SENSOR_COLD, UI_SENSOR_TEMP, UI_METER_SEGMENTS,
+    UI_BG_DCA, UI_BG_ACA, UI_BG_DCMA, UI_BG_ACMA, UI_BG_DCMV, UI_BG_ACMV, UI_USE_TC, UI_USE_PT,
+    UI_SENSOR_KIND = 0x120, UI_SENSOR_GAIN, UI_SENSOR_OFFSET, UI_SENSOR_UNIT, UI_SENSOR_COLD, UI_SENSOR_TEMP, UI_METER_SEGMENTS, UI_METER_HV_LED,
+    UI_FILE_SLOT = 0x160, UI_FILE_LOAD,
 };
 
 // Acquire's rows for the gateware in use, once at boot: what it lacks isn't shown
@@ -98,7 +99,8 @@ extern const char *const ui_math_scales[];
 extern const char *const ui_math_windows[];
 extern const char *const ui_sources[];
 extern const ui_page_t ui_analyze_menu;
-// The other screens' Settings: the meter's (Meter, System) and the shared System page (the generator opens it directly)
+extern const char *const ui_awg_files[];
+extern const ui_page_t ui_gen_settings;
 extern const ui_page_t ui_meter_settings, ui_system_menu, ui_calibration_menu;
 
 #endif

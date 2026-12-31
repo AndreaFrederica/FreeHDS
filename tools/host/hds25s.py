@@ -617,6 +617,12 @@ class HDS25S:
 
     # --- signal generator (OpenOSC's SOURce and OUTPut) --------------------------------------------------
 
+    def awg_load_file(self, slot: int):
+        """Load WAVE0.AWG through WAVE9.AWG from the device. Output must already be off."""
+        if type(slot) is not int or not 0 <= slot <= 9:
+            raise ValueError("AWG slot must be 0 through 9")
+        self.write(f"SOUR:ARB:FILE {slot}")
+
     def awg_get(self) -> dict:
         """Settings in SI units: shape, output, frequency, amplitude (Vpp at a High-Z load), offset."""
         mode = self.query("SOUR:FUNC?")

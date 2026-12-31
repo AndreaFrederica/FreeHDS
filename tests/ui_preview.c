@@ -221,6 +221,7 @@ static const ui_menu_ops_t ops = {get, set, 0, enabled, NULL, text};
 static void defaults(void) {
     store[UI_CH1_ON] = 1;
     store[UI_METER_HV & 0xFF] = 1;  // the voltage warning's defaults
+    store[UI_METER_HV_LED & 0xFF] = 1;
     store[UI_METER_HV_DC & 0xFF] = 60;
     store[UI_METER_HV_AC & 0xFF] = 30;
     store[UI_CH1_VDIV] = 6;  // 1V
@@ -373,6 +374,34 @@ static void meter_screens(const char *dir) {
         ui_meter_draw(&mv);
         ui_menu_draw(&m);
         save(dir, "meter-settings");
+        for (int i = 0; i < m.stack[m.depth - 1].page->count && ui_menu_item(&m)->id != UI_METER_HV_LED; i++)
+            ui_menu_key(&m, KEY_DOWN);
+        int32_t prior = get(UI_METER_HV_LED);
+        set(UI_METER_HV_LED, 0);
+        ui_meter_draw(&mv);
+        ui_menu_draw(&m);
+        save(dir, "meter-warning-led");
+        set(UI_SYS_LANGUAGE, UI_ZH_CN);
+        ui_meter_draw(&mv);
+        ui_menu_draw(&m);
+        save(dir, "meter-warning-led-zh");
+        ui_menu_open(&m, &ui_meter_settings, &ops);
+        ui_menu_key(&m, KEY_DOWN);
+        ui_meter_draw(&mv);
+        ui_menu_draw(&m);
+        save(dir, "meter-inputs-zh");
+        ui_menu_key(&m, KEY_RIGHT);
+        ui_meter_draw(&mv);
+        ui_menu_draw(&m);
+        save(dir, "meter-temperature-zh");
+        ui_menu_key(&m, KEY_BACK);
+        ui_menu_key(&m, KEY_DOWN);
+        ui_menu_key(&m, KEY_RIGHT);
+        ui_meter_draw(&mv);
+        ui_menu_draw(&m);
+        save(dir, "meter-clamp-zh");
+        set(UI_SYS_LANGUAGE, UI_EN);
+        set(UI_METER_HV_LED, prior);
     }
 
     mv.debug = false;  // a longer span: each column is the lowest and highest reading of 2.5 s (10 min)
@@ -500,7 +529,7 @@ static void meter_screens(const char *dir) {
         ui_menu_t m;
         ui_menu_open(&m, &ui_meter_settings, &ops);
         ui_menu_key(&m, KEY_RIGHT);
-        for (int i = 0; i < 7; i++) ui_menu_key(&m, KEY_DOWN);
+        for (int i = 0; i < 8; i++) ui_menu_key(&m, KEY_DOWN);
         ui_menu_key(&m, KEY_RIGHT);
         ui_meter_draw(&mv);
         ui_menu_draw(&m);
@@ -526,7 +555,7 @@ static void meter_screens(const char *dir) {
         ui_menu_t m;
         ui_menu_open(&m, &ui_meter_settings, &ops);
         ui_menu_key(&m, KEY_RIGHT);
-        for (int i = 0; i < 13; i++) ui_menu_key(&m, KEY_DOWN);
+        for (int i = 0; i < 15; i++) ui_menu_key(&m, KEY_DOWN);
         store[UI_METER_CLAMP] = 1, store[UI_METER_CLAMP_FACTOR] = 6670;
         ui_menu_key(&m, KEY_RIGHT);
         ui_meter_draw(&mv);
@@ -760,6 +789,17 @@ static void gen_screens(const char *dir) {
     g.sel = 1;
     ui_gen_draw(&g);
     save(dir, "gen");
+    {
+        ui_menu_t m;
+        set(UI_SYS_LANGUAGE, UI_ZH_CN);
+        ui_menu_open(&m, &ui_gen_settings, &ops);
+        g.on = false;
+        ui_gen_draw(&g);
+        ui_menu_draw(&m);
+        save(dir, "gen-files-zh");
+        g.on = true;
+        set(UI_SYS_LANGUAGE, UI_EN);
+    }
     g.lent_mv = 3300;
     ui_gen_draw(&g);
     save(dir, "gen-lent");

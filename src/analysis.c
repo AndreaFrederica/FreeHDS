@@ -1059,6 +1059,15 @@ static void math_curve(bool fft, int baseline, int scale) {
     }
 }
 
+static int math_scale_label(int x, int y, int scale) {
+    char text[20];
+    if (plot.mode != ANALYSIS_FFT)
+        return label(x, y, ui_fmt_si_short(text, plot.volts_div / scale, "V/div"), UI_VIOLET);
+    x = number(x, y, 20 / scale, 0, "dB/div");
+    x = label(x, y, "0-", UI_MUTED);
+    return label(x, y, ui_fmt_si_short(text, plot.rate / 2, "Hz"), UI_VIOLET);
+}
+
 CODE_PATH(HOT) void analysis_math_draw(void) {
     if (!plot.overlay) return;
     const int scale = 1 << analysis_math_get(UI_MATH_SCALE);
@@ -1079,29 +1088,19 @@ CODE_PATH(HOT) void analysis_math_draw(void) {
         label(x, y, ui_tr(plot.error ? plot.error : "Waiting for record"), UI_ACCENT);
         return;
     }
-    char text[20];
-    if (fft) {
-        x = number(x, y, 20 / scale, 0, "dB/div");
-        x = label(x, y, "0-", UI_MUTED);
-        x = label(x, y, ui_fmt_si_short(text, plot.rate / 2, "Hz"), UI_VIOLET);
-        if (plot.tone.peaks[0]) {
-            x = label(x + 3, y, "Pk", UI_MUTED);
-            label(x, y, ui_fmt_si_short(text, plot.tone.bin * plot.rate / N, "Hz"), UI_VIOLET);
-        }
-    } else label(x, y, ui_fmt_si_short(text, plot.volts_div / scale, "V/div"), UI_VIOLET);
+    x = math_scale_label(x, y, scale);
+    if (fft && plot.tone.peaks[0]) {
+        char text[20];
+        x = label(x + 3, y, "Pk", UI_MUTED);
+        label(x, y, ui_fmt_si_short(text, plot.tone.bin * plot.rate / N, "Hz"), UI_VIOLET);
+    }
 
     // The normal waveform page also needs a legend for the overlaid M trace.
     // Keep it above the soft-key row so the units remain visible with cards or measurements open.
     const int footer = UI_KEYS_Y - 17;
     gfx_fill(UI_GRID_X + 2, footer - 2, UI_GRID_W - 4, 14, UI_BG);
     x = label(UI_GRID_X + 4, footer, "M", UI_VIOLET);
-    if (fft) {
-        x = number(x + 5, footer, 20 / scale, 0, "dB/div");
-        x = label(x + 7, footer, "0-", UI_MUTED);
-        label(x, footer, ui_fmt_si_short(text, plot.rate / 2, "Hz"), UI_VIOLET);
-    } else {
-        label(x + 5, footer, ui_fmt_si_short(text, plot.volts_div / scale, "V/div"), UI_VIOLET);
-    }
+    math_scale_label(x + 5, footer, scale);
 }
 
 static void fft_wave(void) {
@@ -1126,13 +1125,11 @@ static void fft_wave(void) {
     char text[20];
     label(32, 88, ui_fmt_si_short(text, N / plot.rate, "s"), colour);
     label(118, 88, ui_fmt_si_short(text, 2 * plot.volts_div, "V/div"), UI_MUTED);
-    label(217, 88, ui_fmt_si_short(text, plot.rate / 2, "Hz"), UI_CH2);
 }
 
 static void spectrum(void) {
     const float *p = scope_work.fft.power;
-    static const int scales[] = {20, 10, 5};
-    int db = scales[plot.scale];
+    int db = 20 >> plot.scale;
     if (plot.details) {
         for (int i = 0; i < 5 && plot.tone.peaks[i]; i++) {
             int k = plot.tone.peaks[i], y = 29 + 21 * i;
@@ -1173,15 +1170,15 @@ static void spectrum(void) {
         gfx_vline(32 + x, top, bar ? 185 - top : 1, UI_CH2);
     }
     for (int y = 0; y <= 4; y++) number(3, start - 5 + step * y, (float)(-db * y), 0, "");
-    // Keep the frequency scale visible at the lower edge of the spectrum.
-    // The marker readout remains on the line below so its unit cannot be mistaken for an axis label.
+    // Two 13-pixel rows between the spectrum (through y=184) and the keys at y=211.
+    enum { AXIS_Y = 185, READOUT_Y = 198 };
+    number(split ? 217 : 134, split ? 88 : AXIS_Y, db, 0, "dB/div");
     char axis[20];
-    gfx_fill(32, 186, 300, 13, UI_BG);
-    label(32, 190, ui_fmt_si_short(axis, 0, "Hz"), UI_MUTED);
+    label(32, AXIS_Y, ui_fmt_si_short(axis, 0, "Hz"), UI_MUTED);
     const char *edge = ui_fmt_si_short(axis, plot.rate / 2, "Hz");
-    label(332 - gfx_text_width(edge, &font_small), 190, edge, UI_MUTED);
+    label(32 + COLS - gfx_text_width(edge, &font_small), AXIS_Y, edge, UI_MUTED);
     if (!plot.tone.peaks[0]) {
-        label(32, 204, ui_tr("No signal"), UI_ACCENT);
+        label(32, READOUT_Y, ui_tr("No signal"), UI_ACCENT);
         return;
     }
     int marker = 32 + plot.cursor / 2;
@@ -1190,14 +1187,14 @@ static void spectrum(void) {
         for (int y = start; y <= 184; y += 4) gfx_pixel(marker, y, UI_PINK);
     } else gfx_vline(marker, start, 185 - start, UI_PINK);
     float bin = plot.marker ? (float)plot.cursor : plot.tone.bin;
-    int x = frequency(12, 204, bin * plot.rate / N);
-    x = number(x + 4, 204, p[plot.cursor], 1, "dBFS");
+    int x = frequency(12, READOUT_Y, bin * plot.rate / N);
+    x = number(x + 4, READOUT_Y, p[plot.cursor], 1, "dBFS");
     if (plot.mode == ANALYSIS_GAIN) {
-        x = number(x + 4, 204, plot.transfer.gain_db, 2, "dB");
-        number(x, 204, plot.transfer.phase_deg, 1, UI_DEGREE);
+        x = number(x + 4, READOUT_Y, plot.transfer.gain_db, 2, "dB");
+        number(x, READOUT_Y, plot.transfer.phase_deg, 1, UI_DEGREE);
     } else if (plot.tone.thd >= 0) {
-        x = label(x + 8, 204, "THD", UI_MUTED);
-        number(x, 204, plot.tone.thd, 2, "%");
+        x = label(x + 8, READOUT_Y, "THD", UI_MUTED);
+        number(x, READOUT_Y, plot.tone.thd, 2, "%");
     }
 }
 

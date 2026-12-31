@@ -70,6 +70,27 @@ static void test_ranges(void) {
 int main(void) {
     test_maths();
     test_ranges();
+    for (unsigned i = 0; i < 8192; i++) {
+        float p = i / 8192.0f;
+        float v = genwave_value(GENWAVE_DMX, p);
+        CHECK(v + genwave_value(GENWAVE_DMX_INV, p) == 1, "complement %u", i);
+        if (i < 188 || i >= 8152) CHECK(v == (i >= 176), "break, mark, idle %u", i);
+    }
+    for (int w = GENWAVE_DMX; w <= GENWAVE_RDM; w += 2) {
+        unsigned sum = 0, check = 0;
+        for (int k = 0; k < (w == GENWAVE_DMX ? 181 : 38); k++) {
+            unsigned byte = 0;
+            for (int bit = 0; bit < 11; bit++) {
+                unsigned v = (unsigned)genwave_value(w, (190 + k * 44 + bit * 4) / 8192.0f);
+                if (bit == 0 || bit > 8) CHECK(v == (unsigned)(bit != 0), "8N2 bit %d", bit);
+                else byte |= v << (bit - 1);
+            }
+            if (w == GENWAVE_DMX) CHECK(byte == (unsigned)k, "DMX slot %d", k);
+            else if (k < 36) sum += byte;
+            else check = (check << 8) | byte;
+        }
+        if (w == GENWAVE_RDM) CHECK(sum == check, "RDM checksum %u/%u", sum, check);
+    }
     printf("genwave: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

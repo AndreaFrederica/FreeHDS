@@ -449,7 +449,7 @@ static uint8_t measured_channel(void) {
 
 static bool meter_row(uint16_t id) {
     if (id == UI_DMM_HOLD || id == UI_DMM_REL) return true;
-    if (id >= UI_SENSOR_KIND && id <= UI_METER_SEGMENTS) return true;
+    if (id >= UI_SENSOR_KIND && id <= UI_METER_HV_LED) return true;
     return (id >= UI_METER_LOOP_PRESET && id <= UI_METER_CLAMP_FACTOR) ||
            (id >= UI_METER_SPAN && id <= UI_METER_ALARM_LOW);
 }
@@ -835,6 +835,24 @@ SLOW static void op_action(uint16_t id) {
                      "Check red lead and fuse.\nConnect in series only.\nF3: enable current", current_keys);
         return;
     }
+    if (id == UI_USE_TC || id == UI_USE_PT) {
+        if (meter_display && meter_select_background(id == UI_USE_PT ? METER_OHM : METER_DCMV)) {
+            int kind = meter_ui_setting(UI_SENSOR_KIND);
+            meter_ui_set_setting(UI_METER_CLAMP, 0);
+            if (id == UI_USE_PT && kind != SENSOR_PT1000) meter_ui_set_setting(UI_SENSOR_KIND, SENSOR_PT100);
+            if (id == UI_USE_TC && (kind < SENSOR_K || kind > SENSOR_N)) meter_ui_set_setting(UI_SENSOR_KIND, SENSOR_K);
+            menu.depth = 0;
+        } else toast("Busy, try again", "", board_millis());
+        return;
+    }
+    if (id == UI_BG_DCMV || id == UI_BG_ACMV) {
+        if (meter_display && meter_select_background(id == UI_BG_DCMV ? METER_DCMV : METER_ACMV)) {
+            meter_ui_set_setting(UI_METER_CLAMP, 1);
+            menu.depth = 0;
+        }
+        else toast("Busy, try again", "", board_millis());
+        return;
+    }
     if (id >= UI_BG_RES && id <= UI_BG_DCV) {
         static const enum meter_func tests[] = {METER_OHM, METER_CONT, METER_DIODE, METER_CAP, METER_FREQ, METER_DCV};
         if (meter_display && meter_select_background(tests[id - UI_BG_RES])) menu.depth = 0;
@@ -900,6 +918,7 @@ static bool op_enabled(uint16_t id) {
         return mode != 0;
     }
 #endif
+    if (id == UI_GEN_FREQ && gen_shape_now() == GEN_ARB && !gen_user() && gen_arb() >= GENWAVE_DMX) return false;
     if (id == UI_SEARCH_MODE) return !search.proto;
     if (id == UI_SEARCH_BYTE) return search.mode == MATCH_BYTE;
     if (id == UI_SEARCH_PID) return search.mode == MATCH_PID;
@@ -913,6 +932,7 @@ static bool op_enabled(uint16_t id) {
 #endif
     if (id >= UI_DMM_HOLD && id <= UI_DMM_RESET) return meter_display && !meter_busy();
     if (meter_row(id)) return id != UI_METER_LOG;  // logging requires the foreground meter
+    if (id >= UI_BG_DCMV && id <= UI_USE_PT) return meter_display && !meter_busy();
     if (id >= UI_BG_DCA && id <= UI_BG_ACMA) return meter_display && !meter_busy();
     if (id >= UI_BG_RES && id <= UI_BG_DCV)
         return meter_display && (id != UI_BG_HZ || METER_FREQ_ENABLE);

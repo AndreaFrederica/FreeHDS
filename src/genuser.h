@@ -1,5 +1,5 @@
 // The arbitrary waveform a host loads (OpenOSC's SOURce:ARBitrary:DATA, its docs/AWG.md): codes 0-4095, staged by one
-// owner at a time and checked whole before they replace the table in force. RAM only. Hardware-free (test_genuser.c).
+// owner at a time and checked whole before they replace the table in force. File imports use the same banks. Hardware-free (test_genuser.c).
 #ifndef GENUSER_H
 #define GENUSER_H
 
@@ -17,7 +17,7 @@
 #define GENUSER_RATE_DEFAULT 1024000UL  // OpenOSC's: 1024 points repeat at 1 kHz
 #define GENUSER_TABLE_LEN 8192U         // the DDS table's entries
 
-enum genuser_source { GENUSER_NONE, GENUSER_FILE, GENUSER_REMOTE };  // OpenOSC's NONE, FILE, REM (no files here)
+enum genuser_source { GENUSER_NONE, GENUSER_FILE, GENUSER_REMOTE };  // OpenOSC's NONE, FILE, REM
 
 // A block of BYTES announced by OWNER: 0, -223 (odd, or fewer or more points than allowed) or -200 (another owner's
 // block is being staged). Its bytes follow in order (little-endian int16 codes); end() after the last one.
@@ -30,9 +30,12 @@ void genuser_abort(const void *owner);  // cut short: the old table stays
 unsigned genuser_points(void);           // of the table in force, 0: none
 const uint16_t *genuser_codes(void);     // its codes as loaded (NULL: none); valid until the next end()
 uint32_t genuser_revision(void);         // moves with every table taken
+void genuser_mark_file(unsigned slot);
+unsigned genuser_file(void);  // 1..10 for WAVE0..9, zero for a remote table
 enum genuser_source genuser_source(void);
 bool genuser_rate_ok(double sps);        // whole S/s from GENUSER_RATE_MIN to GENUSER_RATE_MAX
 
+// File tables use periodic linear interpolation. Remote tables retain step and hold.
 // DDS table entry I (of GENUSER_TABLE_LEN, 14-bit) for N codes: each code held for its share of the period (step and
 // hold, as OpenOSC's DAC plays one code a sample), 0 -> 0 and 4095 -> 0x3FFF
 uint16_t genuser_entry(const uint16_t *codes, unsigned n, unsigned i);

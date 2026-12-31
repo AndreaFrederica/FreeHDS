@@ -5,6 +5,8 @@
 
 #include "battery.h"
 #include "gen.h"
+#include "genwave.h"
+#include "wave_disk.h"
 #include "gen_ui.h"
 #include "sysmenu.h"
 #include "keys.h"
@@ -72,7 +74,11 @@ void meter_ui_redraw(void) { meter_redraws++; }
 bool gen_is_on(void) { return false; }
 int gen_lent(void) { return 0; }
 bool gen_present(void) { return true; }
-enum gen_shape gen_shape_now(void) { return GEN_SINE; }
+static unsigned file_loaded;
+static enum gen_shape shape;
+static int wave;
+bool wave_disk_load(unsigned slot) { file_loaded = slot + 1; return true; }
+enum gen_shape gen_shape_now(void) { return shape; }
 double gen_freq(void) { return freq; }
 long gen_amplitude_mv(void) { return 1000; }
 long gen_offset_mv(void) { return 0; }
@@ -88,8 +94,8 @@ bool gen_set_freq(double hz) {
 bool gen_set_amplitude(long mv) { return (void)mv, true; }
 bool gen_set_offset(long mv) { return (void)mv, true; }
 bool gen_set_load(unsigned ohm) { return (void)ohm, true; }
-bool gen_set_arb(int w) { return (void)w, true; }
-int gen_arb(void) { return 0; }
+bool gen_set_arb(int w) { wave = w; return true; }
+int gen_arb(void) { return wave; }
 bool gen_set_user(void) { return false; }  // no host table here (genuser.c linked, empty)
 bool gen_user(void) { return false; }
 double gen_out_freq(void) { return freq; }
@@ -102,7 +108,7 @@ long gen_offset_max_mv(void) { return GEN_OFFSET_MAX_MV; }
 bool gen_set_duty(int d) { return (void)d, true; }
 bool gen_set_symmetry(int s) { return (void)s, true; }
 void gen_output(bool on) { (void)on; }
-bool gen_load(enum gen_shape s, bool out) { return (void)s, (void)out, true; }
+bool gen_load(enum gen_shape s, bool out) { shape = s; return (void)out, true; }
 
 int main(void) {
     static uint8_t screen[GFX_FRAME_BYTES];
@@ -130,6 +136,21 @@ int main(void) {
     before = freq_sets;
     gen_ui_key(KEY_UP, t);
     CHECK(freq_sets == before + 1, "the edit is still open after the release (Up changed the frequency, did not move a row)");
+
+    gen_ui_enter();
+    gen_ui_key(KEY_SYSTEM, t);
+    gen_ui_key(KEY_RIGHT, t);
+    gen_ui_key(KEY_DOWN, t);
+    gen_ui_key(KEY_RIGHT, t);
+    CHECK(file_loaded == 2, "generator menu loads WAVE1.AWG");
+    for (int i = 0; i < GEN_ARB; i++) gen_ui_key(KEY_F1, t);
+    CHECK(shape == GEN_ARB && wave == 0, "F1 enters library at start");
+    for (int i = 1; i < GENWAVE_COUNT; i++) {
+        gen_ui_key(KEY_F1, t);
+        CHECK(shape == GEN_ARB && wave == i, "F1 selects each library wave");
+    }
+    gen_ui_key(KEY_F1, t);
+    CHECK(shape == GEN_SINE, "F1 wraps to sine");
 
     // the other screens still just redraw
     mode = MODE_SCOPE;

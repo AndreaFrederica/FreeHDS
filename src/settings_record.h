@@ -134,7 +134,9 @@ struct settings {
     int32_t loop_low, loop_high;    // tenths at the span's bottom, and at 20 mA less SETTINGS_LOOP_HIGH
     uint8_t loop_unit, loop_flags;  // meterloop.h's unit index and METERLOOP_F_*
     uint8_t meter_segments;       // formerly spare: 1 selects the seven-segment display
-    uint8_t spare_loop[5];          // zero, any content accepted: for later fields of this block
+    uint8_t hv_led_off;            // 1 suppresses only the warning flashes, old records default to enabled
+    uint8_t meter_trend;           // 1 restores the graph, zero selects big digits
+    uint8_t spare_loop[3];          // zero, any content accepted: for later fields of this block
     // Offset 248 (2026-12-14, here since 2026-12-20): switches, a block of its own; zeros are the defaults
     uint8_t gen_tri;         // 1: Triangle is the shape while gen_shape holds the ramp, which older builds play
     uint8_t dec_ascii;       // 1: Decode > Format ASCII

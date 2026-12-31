@@ -205,6 +205,7 @@ bool deep_hold(void) { return scope_pause(true); }
 void deep_resume(bool held) { if (held) scope_pause(false); }
 static bool metric_fixture, pulse_fixture;
 int deep_read_at(int ch, int8_t *dst, uint32_t first, unsigned n) {
+    analysis_reads++;
     if (pulse_fixture) {
         memset(dst, -50, n);
         memset(dst + 8, 50, 3);
@@ -216,7 +217,6 @@ int deep_read_at(int ch, int8_t *dst, uint32_t first, unsigned n) {
         for (unsigned i = 0; i < n; i++) dst[i] = (first + i + (ch == 1 ? 10U : 0U)) % 100U < 50U ? 50 : -50;
         return (int)n;
     }
-    analysis_reads++;
     if (gen_sweeping()) {
         struct scope_window w;
         scope_window(&w);
@@ -326,7 +326,7 @@ bool usb_configured(void) { return false; }
 bool uart_scpi_host_recent(uint32_t now_ms) { return (void)now_ms, false; }
 static enum meter_func voltage_mode;
 static int range_requests, auto_requests;
-static int32_t meter_values[UI_METER_SEGMENTS + 1];
+static int32_t meter_values[UI_METER_HV_LED + 1];
 enum meter_func meter_target(void) { return voltage_mode; }
 bool meter_busy(void) { return false; }
 bool meter_confirm_current(enum meter_func f) { voltage_mode = f; return true; }
@@ -1294,6 +1294,18 @@ static void test_fine_vdiv(void) {
     ours = false;
 }
 
+static void check_spectrum_footer(void) {
+    int edge_ink = 0, marker_ink = 0;
+    for (int y = 185; y < 198; y++) {
+        for (int x = 32 + ANALYSIS_COLS - 6; x < 32 + ANALYSIS_COLS; x++)
+            edge_ink += gfx_get(x, y) == UI_MUTED;
+    }
+    for (int y = 198; y < 204; y++) {
+        for (int x = 12; x < 60; x++) marker_ink += gfx_get(x, y) == UI_WHITE;
+    }
+    CHECK(edge_ink && marker_ink, "frequency axis ends at plot edge, marker fits above soft keys");
+}
+
 static void test_analysis(void) {
     ours = true;
     scope_init();
@@ -1421,12 +1433,16 @@ static void test_analysis(void) {
     for (int mode = 0; mode < ANALYSIS_BODE; mode++) {
         analysis_open((enum analysis_mode)mode, 1);
         analysis_reads = 0;
+        // A gain measurement needs a coherent tone on both inputs. Independent noise can give a level error.
+        metric_fixture = mode == ANALYSIS_GAIN;
         CHECK(analysis_update(clock_ms) && analysis_reads, "mode %d reads a stopped record", mode);
+        metric_fixture = false;
         for (int lang = UI_EN; lang <= UI_ZH_CN; lang++) {
             ui_language = (enum ui_language)lang;
             analysis_draw();
             int end, runs = lcd_runs(pixels, &end);
             CHECK(runs <= LCD_RUNS_MAX, "mode %d uses %d runs", mode, runs);
+            if (mode == ANALYSIS_FFT || mode == ANALYSIS_GAIN) check_spectrum_footer();
         }
         if (mode == ANALYSIS_FFT) {
             struct scope_window w;
@@ -1444,6 +1460,7 @@ static void test_analysis(void) {
             }
             analysis_key(KEY_AUTO);
             analysis_draw();
+            check_spectrum_footer();
             CHECK(gfx_get(32, 56) != UI_CH1, "full spectrum hides waveform");
             analysis_key(KEY_AUTO);
             CHECK(analysis_reads == 1, "layout change reuses FFT capture");

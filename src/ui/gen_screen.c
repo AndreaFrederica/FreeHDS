@@ -1,4 +1,5 @@
 #include "gen_screen.h"
+
 #include "language.h"
 
 #include <string.h>
@@ -131,6 +132,15 @@ static int code_y(const ui_gen_view_t *v, unsigned code, int32_t full) {  // 0 t
 // draws a record, so a table of many points (one bounce a point) shows its envelope
 static __attribute__((noinline)) void user_wave(const ui_gen_view_t *v, int32_t full, uint8_t c) {
     uint32_t n = v->points, span = 2U * n;
+    if (v->file && span < PLOT_W) {
+        int y = code_y(v, v->codes[0], full);
+        for (unsigned i = 1; i <= span; i++) {
+            int next = code_y(v, v->codes[i % n], full);
+            gfx_line(PLOT_X + (i - 1) * (PLOT_W - 1) / span, y, PLOT_X + i * (PLOT_W - 1) / span, next, c);
+            y = next;
+        }
+        return;
+    }
     int last = 0;
     for (int i = 0; i < PLOT_W; i++) {
         uint32_t j0 = (uint32_t)i * span / PLOT_W, j1 = (uint32_t)(i + 1) * span / PLOT_W;
@@ -241,6 +251,7 @@ static const char *row_value(const ui_gen_view_t *v, uint8_t row, char *buf) {
     switch (row) {
     case UI_GEN_ROW_SHAPE: return ui_shape_names[v->shape < UI_GEN_SHAPES ? v->shape : 0];
     case UI_GEN_ROW_WAVE:
+        if (v->file && v->file <= 10) return ui_awg_files[v->file - 1];
         if (!v->codes) return genwave_names[v->arb < GENWAVE_COUNT ? v->arb : 0];
         ui_fmt_fixed(buf + 6, v->points, 0);  // "User, 1024 points"
         copy_at(buf, 0, "User, ");

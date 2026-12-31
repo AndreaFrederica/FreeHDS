@@ -8,6 +8,7 @@
 #include "hot.h"
 #include "hw.h"
 #include "msc.h"
+#include "wave_disk.h"
 #include "reply_rd.h"
 #include "scpi.h"
 #include "scpi_chan.h"
@@ -305,6 +306,7 @@ static void configure(bool on) {
     msc_endpoints_reset();
     msc_reset();
     usbfs_reset();
+    wave_disk_reset();
     need_flush = true;  // usb_poll empties the line buffers and arms the OUT endpoints
 }
 
@@ -416,7 +418,7 @@ static bool class_request(uint8_t rt, uint8_t req, uint16_t wvalue, uint16_t win
     if ((rt & 0x1FU) != 1) return false;  // interface recipient only
     if (windex == USBD_IF_MSC) {
         if (req == 0xFE && (rt & 0x80U)) {  // GET MAX LUN
-            ctl_buf[0] = 0;
+            ctl_buf[0] = 1;
             ctl_send(ctl_buf, 1, wlength);
             return true;
         }
@@ -624,6 +626,7 @@ SLOW void usb_composite_files(const struct usbfs_cfg *cfg) {
     chan_init(&cdc.c, cdc_rx, sizeof cdc_rx, USBD_MPS_CDC_OUT);
     usbfs_init(cfg);
     msc_init(usbfs_ops(), (uint8_t *)uart_scpi_reply_buf());
+    msc_wave_disk(&wave_disk_ops, wave_disk_write);
 }
 
 SLOW bool usb_init(void) {

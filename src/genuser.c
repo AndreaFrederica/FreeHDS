@@ -9,6 +9,7 @@ static unsigned points;    // its points, 0: none
 static uint32_t revision;
 static const void *stager;  // the owner of the block being staged, NULL: none
 static uint32_t staged, expected;  // bytes so far and announced
+static unsigned from_file;
 static bool bad;            // a staged code out of range
 
 SLOW int genuser_begin(const void *owner, uint32_t bytes) {
@@ -45,6 +46,7 @@ SLOW int genuser_end(const void *owner) {
     }
     in_force ^= 1U;
     points = expected / 2U;
+    from_file = false;
     revision++;
     return 0;
 }
@@ -56,14 +58,25 @@ void genuser_abort(const void *owner) {
 unsigned genuser_points(void) { return points; }
 const uint16_t *genuser_codes(void) { return points ? bank[in_force] : NULL; }
 uint32_t genuser_revision(void) { return revision; }
-enum genuser_source genuser_source(void) { return points ? GENUSER_REMOTE : GENUSER_NONE; }
+void genuser_mark_file(unsigned slot) { from_file = slot + 1; }
+unsigned genuser_file(void) { return from_file; }
+enum genuser_source genuser_source(void) { return !points ? GENUSER_NONE : from_file ? GENUSER_FILE : GENUSER_REMOTE; }
 
 bool genuser_rate_ok(double sps) {
     return sps >= (double)GENUSER_RATE_MIN && sps <= (double)GENUSER_RATE_MAX && sps == (double)(uint32_t)sps;
 }
 
 uint16_t genuser_entry(const uint16_t *codes, unsigned n, unsigned i) {
-    unsigned c = codes[(uint32_t)i * n / GENUSER_TABLE_LEN];
+    unsigned phase = i * n, k = phase / GENUSER_TABLE_LEN;
+    unsigned c = codes[k];
+    if (from_file && codes == genuser_codes() && n == points) {
+        // Periodic linear interpolation to the 8192-entry DDS. Keep fractional precision to 14 bits.
+        unsigned frac = phase % GENUSER_TABLE_LEN;
+        unsigned next = codes[k + 1 == n ? 0 : k + 1];
+        unsigned weighted = (GENUSER_TABLE_LEN - frac) * c + frac * next;
+        const uint32_t divisor = GENUSER_CODE_MAX * GENUSER_TABLE_LEN;
+        return (uint16_t)(((uint64_t)weighted * 16383 + divisor / 2) / divisor);
+    }
     if (c > GENUSER_CODE_MAX) c = GENUSER_CODE_MAX;
     return (uint16_t)((c * 0x3FFFU + GENUSER_CODE_MAX / 2U) / GENUSER_CODE_MAX);
 }

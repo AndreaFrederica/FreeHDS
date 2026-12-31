@@ -14,6 +14,12 @@ endif()
 
 set(app_feature_defs)
 set(fontpack_args)
+cmake_dependent_option(FREEHDS_EXTERNAL_INDEX "Append translation index to SPI0 fonts" ON
+  "EXTERNAL_FONTS;FREEHDS_CHINESE" OFF)
+if(FREEHDS_EXTERNAL_INDEX)
+  list(APPEND fontpack_args --external-index)
+  list(APPEND app_feature_defs FREEHDS_EXTERNAL_INDEX)
+endif()
 foreach(feature CHINESE ANALYSIS SCPI_FFT PROBE_KEYS RECORD KEYPAD)
   if(NOT FREEHDS_${feature})
     list(APPEND app_feature_defs FREEHDS_NO_${feature})

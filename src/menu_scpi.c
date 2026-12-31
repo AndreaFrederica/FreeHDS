@@ -390,6 +390,7 @@ static const struct cont dmm_rows[] = {
     {"LOGSTART", ROW_METER_LOG, NULL, 0, 0},  // starts the meter log, or stops the one running (OpenOSC's action)
     {"LOGINTERVAL", ROW_METER_LOGINT, log_intervals, 0, 0},
     {"WARNING", ROW_METER_WARN, off_on, 0, 0},  // the voltage warning (OpenOSC #327)
+    {"WARNLED", UI_METER_HV_LED, off_on, 0, 0},
     {"WARNDC", ROW_METER_WARNDC, NULL, METER_HV_MIN, METER_HV_MAX},
     {"WARNAC", ROW_METER_WARNAC, NULL, METER_HV_MIN, METER_HV_MAX},
     {"WARNCOLOR", ROW_METER_WARNCOLOR, ui_warn_colours, 0, 0},
@@ -464,7 +465,7 @@ static int reply_nan(scpi_out_t *out, int e) {
 
 // Rows meter_ui.c sets by their menu ids: the loop, the clamp and the limit alarm
 static bool meter_ui_row(uint16_t id) {
-    if (id >= UI_SENSOR_KIND && id <= UI_METER_SEGMENTS) return true;
+    if (id >= UI_SENSOR_KIND && id <= UI_METER_HV_LED) return true;
     return (id >= UI_METER_LOOP_PRESET && id <= UI_METER_CLAMP_FACTOR) || (id >= UI_METER_ALARM && id <= UI_METER_ALARM_LOW);
 }
 

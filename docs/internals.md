@@ -739,7 +739,7 @@ FreeHDS never takes OpenOSC's identity (owner, 2026-12-11; [panel.md](panel.md))
 | Interface | Endpoints | Use |
 |---|---|---|
 | 0 vendor (class 0xFF) | `0x81` IN 64, `0x01` OUT 64 | SCPI as before (`hds25s.py` opens interface 0 alt 0) |
-| 1 mass storage (8/6/0x50) | `0x82` IN 64, `0x02` OUT 32 | a read-only FAT16 drive, below |
+| 1 mass storage (8/6/0x50) | `0x82` IN 64, `0x02` OUT 32 | read-only FAT16 exports and a separate writable FAT12 AWG drive |
 | 2 + 3 CDC-ACM (IAD, class 2/2/0 and 0x0A) | `0x83` IN 64, `0x03` OUT 32, `0x84` IN interrupt 8 (never used) | the same SCPI as a serial port |
 
 *Packet memory.* The USBD buffers live in 512 bytes shared with CAN (User Manual 24.6.1, "total capacity 1 KB, but USBD uses
@@ -760,7 +760,9 @@ platform capability (vendor code `0x4D`): a function subset for interface 0 with
 the serial port keep Windows' class drivers. bcdDevice is 0x0200 (the loader's 0x0100), so Windows treats the composite as a new
 device. Untested on Windows.
 
-*The drive* (`msc.c`, `vfat.c`, `usb_files.c`; host tests `test_msc`, `test_vfat` + `test_vfat.py`, `test_usb_files`). Bulk-only
+*AWG drive, LUN 1* (wave_disk.c, test_wave_disk). Only this drive accepts WRITE(10). The main loop receives each 512-byte sector as sixteen 32-byte OUT packets and acknowledges it after programming and verification. The FAT12 volume has 196 logical sectors. Each group of seven uses two alternating 4 KiB erase sectors from 0x1C8000 to 0x1FFFFF inclusive. The sequence header commits last. Each sector write is independent, so an interrupted file copy can leave an incomplete file. The loader checks its length, chain, sample codes and CRC before replacing the active table. The volume stays absent unless the SPI flash is ready and the stock FAT marks the area free.
+
+*Export drive, LUN 0* (`msc.c`, `vfat.c`, `usb_files.c`; host tests `test_msc`, `test_vfat` + `test_vfat.py`, `test_usb_files`). Bulk-only
 transport with INQUIRY, TEST UNIT READY, REQUEST SENSE, READ CAPACITY(10), READ FORMAT CAPACITIES, READ(6) and READ(10), MODE SENSE
 (6) and (10) (write protected), PREVENT ALLOW MEDIUM REMOVAL, START STOP UNIT; WRITE is refused with DATA PROTECT 07/27/00 and the
 output pipe stalled. The volume is FAT16, 8 KB clusters, 638,481 sectors, about 327 MB (boot, two FATs of 156 sectors, 128

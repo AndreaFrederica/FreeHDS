@@ -53,6 +53,10 @@ bool res_may_draw(void) {
 
 // A flash write stalls the CPU (an erase up to 800 ms); Self calibration's temporary settings are never stored
 bool res_flash_may_write(void) {
-    return !res_replying() && !power_ui_shown() && !selfcal_active() && !shots_active() && !refs_active() && !waves_active() &&
+    return !usb_tx_busy() && res_wave_disk_may_write();
+}
+
+bool res_wave_disk_may_write(void) {
+    return !uart_scpi_busy() && !power_ui_shown() && !selfcal_active() && !shots_active() && !refs_active() && !waves_active() &&
            !mlog_active();
 }

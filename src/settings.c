@@ -277,6 +277,7 @@ static void collect(struct settings *s) {
     bool own = scope_own_trims();  // each gateware's trims in their own place, the other's as they were stored
     s->ilv = own ? other_trims : *scope_ilv();
     settings_set_own_trims(s, own ? scope_ilv() : &other_trims);
+    s->meter_trend = meter_ui_trend_shown();
     s->trend_span = meter_ui_trend_span();
     s->hv_off = !meter_ui_hv_on();
     s->hv_dc = (uint8_t)(meter_ui_hv_volts(false) == METER_HV_DC ? 0U : meter_ui_hv_volts(false));  // 0: the default
@@ -284,6 +285,7 @@ static void collect(struct settings *s) {
     s->hv_colour = (uint8_t)meter_ui_hv_colour();
     s->meter_dbm = (uint8_t)meter_ui_dbm_ref();
     s->meter_diode = meter_diode_beep();
+    s->hv_led_off = !meter_ui_setting(UI_METER_HV_LED);
     s->meter_segments = meter_ui_setting(UI_METER_SEGMENTS);
     const struct meterloop *lp = meter_ui_loop_settings();
     s->loop_low = lp->low;
@@ -483,9 +485,11 @@ CODE_PATH(COLD) void settings_text(struct tw *w) {
         {"meter_function", offsetof(struct settings, meter_func)},
         {"scope_meter_display", offsetof(struct settings, ext.meter_display)},
         {"meter_segments", offsetof(struct settings, meter_segments)},
+        {"meter_trend", offsetof(struct settings, meter_trend)},
         {"meter_trend_span", offsetof(struct settings, trend_span)},
     };
     text_bytes(w, &s, generator_meter, sizeof generator_meter / sizeof generator_meter[0]);
+    tw_kvu(w, "meter_warning_led", !s.hv_led_off);
     tw_kvu(w, "meter_warning", !s.hv_off);
     tw_kvu(w, "meter_warning_dc_v", s.hv_dc ? s.hv_dc : METER_HV_DC);
     tw_kvu(w, "meter_warning_ac_v", s.hv_ac ? s.hv_ac : METER_HV_AC);
@@ -699,6 +703,7 @@ CODE_PATH(COLD) static void apply(const struct settings *s) {
     const struct ilv_cal *now = scope_own_trims() ? &ours : &s->ilv;
     other_trims = scope_own_trims() ? s->ilv : ours;
     if (memcmp(now, scope_ilv(), sizeof *now)) scope_set_ilv(now);
+    meter_ui_show_trend(s->meter_trend == 1);
     meter_ui_set_trend_span(s->trend_span);
     meter_ui_set_hv_on(!s->hv_off);
     meter_ui_set_hv_volts(false, s->hv_dc ? s->hv_dc : METER_HV_DC);
@@ -706,6 +711,7 @@ CODE_PATH(COLD) static void apply(const struct settings *s) {
     meter_ui_set_hv_colour(s->hv_colour);
     if (!meter_ui_set_dbm_ref(s->meter_dbm)) meter_ui_set_dbm_ref(0);
     meter_set_diode_beep(s->meter_diode == 1);
+    meter_ui_set_setting(UI_METER_HV_LED, s->hv_led_off != 1);
     meter_ui_set_setting(UI_METER_SEGMENTS, s->meter_segments == 1);
     meter_ui_set_loop_settings(&(struct meterloop){s->loop_low, s->loop_high + SETTINGS_LOOP_HIGH, s->loop_unit, s->loop_flags});
     meter_ui_set_clamp(false);  // volts at power-on: amperes only when asked for
@@ -764,6 +770,8 @@ CODE_PATH(COLD) static enum app_mode load_settings(enum app_mode boot) {
     collect(&defaults);  // the modules' boot state
     defaults.boot_mode = (uint8_t)boot;
     defaults.meter_func = METER_DCV;
+    defaults.meter_trend = 0;
+    defaults.hv_led_off = 0;
     defaults.meter_segments = 0;  // records before the loop block use the smooth digits
     defaults.thin = 1;  // since 0.26.0 (owner); a record without it was made while Off was the default, and stays Off
     struct settings s;
