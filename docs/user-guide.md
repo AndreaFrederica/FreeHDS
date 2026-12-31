@@ -173,6 +173,7 @@ the scope* (host tests only). `:SYSTem:KEY` sends them: `F2,1200` is a hold, `RI
 | AUTO | **Auto Setup**; tapped again, or Back, cancels it | - |
 | Back | Closes what is open, innermost first: a running Auto Setup (settings back), the decode table (Decode > View back to Strip, the waveform shown), the cursors (the arrows return to the mode before), a toast. In a menu: leaves it | - |
 | Measure | Measure menu | - |
+| Meter volts | Off, DC V, AC V, DC mV or AC mV. The selected voltage is shown beside the scope trace and is sampled by the meter chip. | |
 | System | Settings | - |
 | Play/Pause | Run / stop | Generator output on / off |
 | CH1/2 | CH2 on / off (turning it off while selected selects CH1) | - |

@@ -1135,6 +1135,10 @@ int main(int argc, char **argv) {
     view.cards = false;
     scope_screen();
     save(argv[1], "scope-quiet");
+    strcpy(view.volts, "DC 3.310V");
+    scope_screen();
+    save(argv[1], "scope-volts");
+    view.volts[0] = 0;
     view.cards = true;
 
     ui_menu_t m;
@@ -1155,6 +1159,11 @@ int main(int argc, char **argv) {
     press(&m, to_meas, 9);
     ui_scope_draw(&view, &m);
     save(argv[1], "menu-measure");
+    ui_menu_key(&m, KEY_DOWN);
+    ui_menu_key(&m, KEY_DOWN);
+    ui_menu_key(&m, KEY_RIGHT);
+    ui_scope_draw(&view, &m);
+    save(argv[1], "menu-volts");
 
     ui_menu_open(&m, &ui_settings_menu, &ops);
     ui_scope_draw(&view, &m);

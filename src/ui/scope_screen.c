@@ -521,6 +521,8 @@ void ui_scope_draw(const ui_scope_view_t *v, const ui_menu_t *menu) {
         ui_tag(UI_GRID_X + UI_GRID_W - 3 - (gfx_text_width("CAL", &font_small) + 6), UI_GRID_Y + 3, 11, "CAL", &font_small,
                UI_RED, UI_WHITE);
     }
+    if (strips && v->volts[0])
+        ui_tag(UI_GRID_X + 3, UI_GRID_Y + (v->seg[0] ? 17 : 3), 13, v->volts, &font_small, UI_BG, UI_GREEN);
     if (v->seg[0]) ui_tag(UI_GRID_X + 3, UI_GRID_Y + 3, 11, v->seg, &font_small, UI_PANEL, UI_TEXT);
     if (v->decode[0] && v->dec_table) decode_table(v);
     else if (v->decode[0]) decode_strip(v, dec_y);

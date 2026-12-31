@@ -1145,7 +1145,7 @@ static void test_menu(void) {
     }
     ui_menu_key(&m, KEY_RIGHT);
     ui_menu_key(&m, KEY_UP);  // wraps to the last row
-    CHECK(!strcmp(ui_menu_item(&m)->name, "Duty") && m.stack[1].top > 0);
+    CHECK(!strcmp(ui_menu_item(&m)->name, "Meter volts") && m.stack[1].top > 0);
     CHECK(m.stack[1].sel - m.stack[1].top < (UI_MENU_H - 18) / UI_MENU_ROW);
     ui_menu_key(&m, KEY_DOWN);
     CHECK(m.stack[1].sel == 0 && m.stack[1].top == 0);

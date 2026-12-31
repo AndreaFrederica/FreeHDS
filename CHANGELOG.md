@@ -6,6 +6,7 @@ History was squashed on 2026-11-30 and again on 2026-12-01 (the old commits: tag
 
 ## Unreleased
 
+- **Meter volts on the scope screen:** Measure > Meter volts can show the live DC V, AC V, DC mV or AC mV reading beside the trace. It is off by default, has no current ranges or trend, and the meter screen keeps its previously selected function when the overlay is disabled.
 - **New arrow keys on the meter screen:** HOR changes between the big and the trend view; Up and Down take the next higher or lower range (Measure still steps, Auto goes back to autorange); Left and Right set the
   trend's span in the trend view only, with a toast ([user guide](docs/user-guide.md)). Down and Up showed and hid the trend before.
 - **Capacitance has no ranges to choose any more:** the meter chip ignores the command there. Measure does nothing, and for hosts `RANG` and `AUTO OFF` answer `-221` at once, not after 4 s in vain; `SYST:DMM:RANG:LIST?` is `0`.
