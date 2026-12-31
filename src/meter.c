@@ -507,11 +507,12 @@ static enum meter_func resume_of(enum meter_func f) { return f == METER_FREQ ? M
 SLOW void meter_suspend(void) {
     if (suspended) return;
     resume_func = resume_of(target);
-    if (state == ST_STARTING) write_aa(aa & ~1U);  // EE not sent yet: off now, so re-entry starts it afresh
+    bool unstarted = state == ST_STARTING;  // EE not sent yet; begin_switch changes the state
     if (target != METER_DCV || cur_pattern != PAT_V) {
         target = METER_DCV;
         begin_switch();  // applies the volts lines at once
     }
+    if (unstarted) write_aa(aa & ~1U);  // off after the volts lines, whose write turns U15 on: re-entry starts it afresh
     request = REQ_NONE;
     diode_cancel();
     NVIC_DisableIRQ(USART1_IRQn);

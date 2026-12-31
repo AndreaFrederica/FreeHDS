@@ -70,11 +70,13 @@ static struct {
     bool automatic;
     int ignore;       // bytes it will not take
     int steps, autos;  // 0x03 and 0x06 seen
+    int starts;        // 0xEE seen
 } u15;
 
 static void u15_byte(uint8_t b) {
     if (b == CMD_RANGE) u15.steps++;
     if (b == CMD_AUTO) u15.autos++;
+    if (b == CMD_START) u15.starts++;
     if (u15.ignore) {
         u15.ignore--;
         return;
@@ -133,8 +135,36 @@ static uint32_t nudge(bool up, uint8_t want) {  // one press, followed to its en
     return t;
 }
 
+// Left before EE went out: U15 off with the lines in volts, so coming back starts it afresh, EE included
+static void test_left_while_starting(enum meter_func f) {
+    memset(&u15, 0, sizeof u15);
+    u15.fn = meterfmt_func_fn(f), u15.automatic = true;
+    meter_init(true);
+    if (f != METER_DCV) CHECK(meter_select(f, false));
+    pass(100);
+    CHECK(state == ST_STARTING && !u15.starts);
+    meter_suspend();
+    CHECK(!(aa & 1U) && cur_pattern == PAT_V && !u15.starts);
+    pass(100);
+    meter_resume();
+    CHECK(state == ST_STARTING && (aa & 1U) && meter_target() == f);
+    until_idle();
+    CHECK(u15.starts == 1 && !meter_failed());
+    // Left once it runs: U15 stays on, and coming back sends no second EE
+    pass(1000);
+    meter_suspend();
+    CHECK((aa & 1U) && cur_pattern == PAT_V);
+    pass(100);
+    meter_resume();
+    until_idle();
+    CHECK(u15.starts == 1 && !meter_failed());
+}
+
 int main(void) {
     USART_STAT0(USART1) = USART_STAT0_TBE;
+    test_left_while_starting(METER_DCV);
+    test_left_while_starting(METER_OHM);
+    memset(&u15, 0, sizeof u15);
     meter_init(true);
     u15.fn = 0x3, u15.lo = 1, u15.hi = 4, u15.range = u15.natural = 2, u15.automatic = true;
     CHECK(meter_range_nudge(true, &label) == METER_NUDGE_BUSY && !label);  // U15 not up yet

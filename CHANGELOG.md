@@ -19,6 +19,7 @@ History was squashed on 2026-11-30 and again on 2026-12-01 (the old commits: tag
   row and N is gone; the trend view keeps N, `123k` from 100,000. A value from a much higher range than the reading's is shortened (`4.71MΩ`).
 - **For hosts: the current clamp's command is OpenOSC's now.** `SYST:DMM:CONT CLAMP` takes `1` 100 mV/A, `2` 10 mV/A, `3` 1 mV/A (`1` was On with the factor set, which is `4` now), and while it is on `MEAS?`, `READ?`,
   `FUNC?` and `SYST:DMM:RES?`, `STAT?` and `RANG:LIST?` answer in amperes, not volts ([scpi.md](docs/scpi.md#meter)). The menu is unchanged.
+- **Fixed:** the meter left within half a second of its start and entered again soon after didn't start its chip properly: the start command was never sent. Found by AndreaFrederica (#17).
 - **Fixed:** a low battery's red icon couldn't be seen on the red bar of the current functions.
 - **Fixed:** F4's label in the current functions was cut off at its right edge: it reads `DC/AC/4-20` now, not `DC/AC/Loop`.
 - **After a finished Single, Auto or Normal chosen in the Trigger menu's Sweep starts capturing at once**, as OpenOSC; F3 and `TRIG:SWE` still keep the record until Run.
