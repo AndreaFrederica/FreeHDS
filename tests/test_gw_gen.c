@@ -58,7 +58,7 @@ static void full(const char *what, bool loaded) {
 }
 
 static void upload(unsigned n) {  // a host table of n points, 0 to 4095
-    static uint8_t b[2048];
+    static uint8_t b[2 * GENUSER_POINTS_MAX];
     for (unsigned i = 0; i < n; i++) b[2 * i] = (uint8_t)(i * 4095 / (n - 1)), b[2 * i + 1] = (uint8_t)(i * 4095 / (n - 1) >> 8);
     static const int owner = 1;
     CHECK(genuser_begin(&owner, 2 * n) == 0);
@@ -88,6 +88,18 @@ static void tables(void) {
     upload(1000);
     CHECK(gen_user());
     full("user table", gen_load(GEN_ARB, false));
+    upload(8192);
+    full("direct points", gen_load(GEN_ARB, false));
+    fpga_write(0x83, 1);
+    for (unsigned i = 0; i < 8192; i++) {
+        unsigned code = i * 4095 / 8191;
+        unsigned got = fpga_read(0x84);
+        if (got != (code * 16383 + 2047) / 4095) {
+            printf("direct table mismatch at %u: %u\n", i, got);
+            CHECK(false);
+            break;
+        }
+    }
     CHECK(gen_set_freq(10e3));
     full("square, the pulse table", gen_load(GEN_SQUARE, false));
 }
@@ -115,11 +127,73 @@ static void triangle(void) {
     gen_output(false);
 }
 
+// Read the actual DAC pins, including adjacent one-tick runs at the fastest sample rate.
+static void runs(void) {
+    boot();
+    CHECK(gen_runs_supported());
+    static const uint8_t pairs[] = {255,15,0,0, 0,0,0,0, 255,15,1,0, 0,0,3,0};
+    CHECK(genuser_begin(pairs, sizeof pairs) == 0);
+    genuser_data(pairs, pairs, sizeof pairs);
+    CHECK(genuser_end(pairs) == 0);
+    genuser_mark_file(0, false);
+    genuser_mark_runs();
+    gen_user_loaded();
+    CHECK(gen_set_srate(20000000) && gen_set_amplitude(2000));
+    CHECK(gen_load(GEN_ARB, true));
+    CHECK(entries == 8 && fpga_read(0x8B) == 6 && gen_out_freq() == 2500000);
+    unsigned edges = 0, previous = 0;
+    int last = -1;
+    const unsigned ticks[] = {1,1,2,4};
+    for (unsigned i = 0; i < 2048; i++) {
+        gw_run_clocks(1);
+        struct gw_pins pins;
+        gw_get_pins(&pins);
+        int high = pins.dac > 8192;
+        if (high == last) continue;
+        if (last == -1 && !high) continue;
+        if (edges > 0) {
+            unsigned width = i - previous;
+            unsigned quarters = 25 * ticks[(edges - 1) % 4];
+            CHECK(width == quarters / 4 || width == (quarters + 3) / 4);
+        }
+        previous = i;
+        last = high;
+        edges++;
+    }
+    CHECK(edges >= 160);
+    gen_output(false);
+    // One maximum-length high run followed by one low tick. The loop must restart from pair zero.
+    static const uint8_t plateau[] = {255,15,255,15, 0,0,0,0};
+    CHECK(genuser_begin(plateau, sizeof plateau) == 0);
+    genuser_data(plateau, plateau, sizeof plateau);
+    CHECK(genuser_end(plateau) == 0);
+    genuser_mark_file(0, false);
+    genuser_mark_runs();
+    gen_user_loaded();
+    CHECK(genuser_ticks() == 4097 && gen_set_srate(15625000));
+    gen_output(true);
+    gw_run_clocks(100);
+    int low = 0;
+    for (unsigned i = 0; i < 4097 * 8; i++) {
+        struct gw_pins pins;
+        gw_get_pins(&pins);
+        if (pins.dac < 8192) low++;
+        gw_run_clocks(1);
+    }
+    CHECK(low == 8);
+    CHECK(gen_set_arb(0) && gen_is_on() && fpga_read(0x8B) == 0);
+    CHECK(gen_set_user() && gen_is_on() && fpga_read(0x8B) == 6);
+    gen_output(false);
+    CHECK(!gen_is_on());
+    CHECK(gen_load(GEN_SINE, true) && fpga_read(0x8B) == 0);
+    gen_output(false);
+}
+
 int main(int argc, char **argv) {
     static const struct {
         const char *name;
         void (*run)(void);
-    } parts[] = {{"tables", tables}, {"triangle", triangle}};
+    } parts[] = {{"tables", tables}, {"triangle", triangle}, {"runs", runs}};
     unsigned ran = 0;
     for (unsigned i = 0; i < sizeof parts / sizeof parts[0]; i++) {
         bool want = argc < 2;

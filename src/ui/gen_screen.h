@@ -27,6 +27,7 @@ typedef struct {
     uint8_t arb;            // the library shape (genwave.h) Arb plays
     const uint16_t *codes;  // Arb plays the host's table instead: its codes, 0-4095 (NULL: the library shape)
     uint8_t file;           // 1..10 for a file, zero for a remote table
+    bool linear;            // legacy AWG1 file
     uint16_t points;        // their count
     uint32_t rate;          // their samples a second; freq_hz is then what the table repeats at
     uint32_t codes_rev;     // moves with every table loaded, so the view's hash sees a new one

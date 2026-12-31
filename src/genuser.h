@@ -7,10 +7,15 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// OpenOSC's ZT703S table (2-1024 points): 8 DDS entries a point at 1024. Rate: every point at least 6 DAC clocks
+// Full uses up to 8192 direct points. At 20 MS/s an 8192-point table gives at least 6 DAC clocks per entry
 // (125 MHz), and 2 points repeat at 10 MHz, the square's limit (gen.h). docs/scpi.md "Arbitrary waveform".
 #define GENUSER_POINTS_MIN 2U
-#define GENUSER_POINTS_MAX 1024U
+#define GENUSER_RAM_POINTS 1024U
+#ifdef LONG_AWG
+#define GENUSER_POINTS_MAX GENUSER_TABLE_LEN
+#else
+#define GENUSER_POINTS_MAX GENUSER_RAM_POINTS
+#endif
 #define GENUSER_CODE_MAX 4095U
 #define GENUSER_RATE_MIN 1UL
 #define GENUSER_RATE_MAX 20000000UL
@@ -28,14 +33,25 @@ int genuser_end(const void *owner);
 void genuser_abort(const void *owner);  // cut short: the old table stays
 
 unsigned genuser_points(void);           // of the table in force, 0: none
-const uint16_t *genuser_codes(void);     // its codes as loaded (NULL: none); valid until the next end()
+// Short records reside in RAM. Long records keep 512 min/max pairs there for the UI.
+const uint16_t *genuser_codes(void);
+#ifdef LONG_AWG
+void genuser_read(unsigned offset, void *dst, unsigned bytes);
+#endif
 uint32_t genuser_revision(void);         // moves with every table taken
-void genuser_mark_file(unsigned slot);
+void genuser_mark_file(unsigned slot, bool interpolate);
+bool genuser_linear(void);
+// AWG3 stores pairs of {12-bit code, duration minus one}. Points counts stored words.
+void genuser_mark_runs(void);
+unsigned genuser_ticks(void);
+bool genuser_runs(void);
+const uint16_t *genuser_preview(uint16_t *count);
 unsigned genuser_file(void);  // 1..10 for WAVE0..9, zero for a remote table
 enum genuser_source genuser_source(void);
 bool genuser_rate_ok(double sps);        // whole S/s from GENUSER_RATE_MIN to GENUSER_RATE_MAX
 
-// File tables use periodic linear interpolation. Remote tables retain step and hold.
+// AWG3 emits level/count pairs in the first N entries. Other formats fill the table.
+// AWG1 uses periodic linear interpolation. AWG2 and remote tables hold each point.
 // DDS table entry I (of GENUSER_TABLE_LEN, 14-bit) for N codes: each code held for its share of the period (step and
 // hold, as OpenOSC's DAC plays one code a sample), 0 -> 0 and 4095 -> 0x3FFF
 uint16_t genuser_entry(const uint16_t *codes, unsigned n, unsigned i);

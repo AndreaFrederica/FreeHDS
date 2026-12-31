@@ -181,6 +181,7 @@ static void policy(void) {
     for (uint32_t s = 0; s < DF_SIZE / DF_SECTOR; s++) {
         uint32_t a = s * DF_SECTOR;
         bool in = (a >= DF_SUPER_BASE && a < DF_RING_END) || a == DF_TEST_BASE || (a >= DF_SHOT_BASE && a < DF_SHOT_END) || (a >= DF_REF_BASE && a < DF_REF_END) ||
+                  (a >= DF_ARB_BASE && a < DF_ARB_END) ||
                   (a >= DF_MLOG_BASE && a < DF_MLOG_END) || (a >= DF_WAVE_BASE && a < DF_WAVE_END) ||
                   (a >= DF_GW_BASE && a < DF_GW_END) || (a >= DF_AWG_BASE && a < DF_AWG_END);
         CHECK(dataflash_policy_write(a, 1) == in);
@@ -190,7 +191,8 @@ static void policy(void) {
         wr += dataflash_policy_write(a, 1);
         er += dataflash_policy_erase(a);
     }
-    CHECK(wr == 18 + 210 + 8 + 1175 + 105 + 197 + 56 && er == 18 + 210 + 8 + 1175 + 105 + 197 + 56);
+    CHECK(wr == 18 + 210 + 8 + 1175 + 105 + 197 + 56 + 8 && er == 18 + 210 + 8 + 1175 + 105 + 197 + 56 + 8);
+    CHECK(!dataflash_policy_write(DF_ARB_BASE - 1, 2) && !dataflash_policy_write(DF_ARB_END - 1, 2));
     CHECK(DF_REF_BASE == DF_SHOT_END && DF_REF_END == 0x7EC000U && DF_REF_END <= DF_RAW_BASE + DF_RAW_SIZE);
     CHECK(DF_SHOT_END == 0x7E4000U && DF_SHOT_END <= DF_RAW_BASE + DF_RAW_SIZE && DF_SHOT_BASE == 0x712000U);
     CHECK(!dataflash_policy_write(DF_SUPER_BASE, 0));
@@ -218,12 +220,13 @@ static void policy(void) {
     for (uint32_t s = 0; s < DF_SIZE / DF_SECTOR; s++) {
         uint32_t a = s * DF_SECTOR;
         if ((a >= DF_SUPER_BASE && a < DF_RING_END) || a == DF_TEST_BASE || (a >= DF_SHOT_BASE && a < DF_SHOT_END) || (a >= DF_REF_BASE && a < DF_REF_END) ||
+                  (a >= DF_ARB_BASE && a < DF_ARB_END) ||
                   (a >= DF_MLOG_BASE && a < DF_MLOG_END) || (a >= DF_WAVE_BASE && a < DF_WAVE_END) ||
                   (a >= DF_GW_BASE && a < DF_GW_END) || (a >= DF_AWG_BASE && a < DF_AWG_END)) continue;
         CHECK(!df_program(a, &b, 1) && !df_erase(a) && !df_erase_start(a));
     }
     CHECK(fd.progs + fd.erases == before && fd_clean());
-    CHECK(df_info()->refused >= 3U * (2048U - 18U - 210U - 8U - 1175U - 105U - 197U - 56U));
+    CHECK(df_info()->refused >= 3U * (2048U - 18U - 210U - 8U - 1175U - 105U - 197U - 56U - 8U));
 }
 
 int main(void) {

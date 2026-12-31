@@ -122,14 +122,56 @@ module gen #(
         end
     end
 
+    // Engine 6: successive pairs in the same RAM are {level, ticks minus one}.
+    // Fetch the next pair while this level plays. The registered address and two
+    // RAM stages cost three clocks. Even at 20 MS/s we have at least six clocks.
+    wire packed_play = engine == 4'd6;
+    reg [11:0] fetch_run, ticks_left;
+    reg [2:0] fetch_age;
+    reg [13:0] next_level, level;
+    reg [11:0] next_ticks;
+    reg primed, first_run, prev_msb;
+    wire [12:0] fetch_addr = {fetch_run, fetch_age != 3'd0};
+    initial begin
+        {fetch_run, ticks_left, next_ticks} = 36'd0;
+        fetch_age = 3'd0;
+        {level, next_level} = {MID, MID};
+        {primed, first_run, prev_msb} = 3'd0;
+    end
+
     // The phase rests at 0 while not playing. Square (engine 1): at 0 and at a half it stops for HIGH or LOW + 1 clocks
     reg  [47:0] p, hold;
     wire [47:0] n = p + step;
     wire        square = engine == 4'd1;
     reg         holds;                              // hold is not 0, found a clock ahead (timing)
+    // In this engine the phase wraps once per sample tick, not once per table.
+    wire tick = prev_msb && !p[47];
+    always @(posedge clk) begin
+        prev_msb <= p[47];
+        if (!run || !packed_play) begin
+            primed <= 1'b0;
+            first_run <= 1'b0;
+            fetch_run <= 12'd0;
+            fetch_age <= 3'd0;
+            level <= MID;
+        end else begin
+            if (fetch_age != 3'd5) fetch_age <= fetch_age + 3'd1;
+            if (fetch_age == 3'd3) next_level <= q;
+            if (fetch_age == 3'd4) next_ticks <= q[11:0];
+            if (fetch_age == 3'd5 && (!primed || (tick && ticks_left == 0))) begin
+                level <= next_level;
+                ticks_left <= next_ticks;
+                first_run <= fetch_run == 0;
+                fetch_run <= fetch_run == duty[11:0] ? 12'd0 : fetch_run + 12'd1;
+                fetch_age <= 3'd0;
+                primed <= 1'b1;
+            end else if (primed && tick) ticks_left <= ticks_left - 12'd1;
+        end
+    end
+
     initial {p, hold, holds} = 97'd0;
     always @(posedge clk)
-        if (!run) begin
+        if (!run || (packed_play && !primed && fetch_age != 3'd5)) begin
             p    <= 48'd0;
             {hold, holds} <= {half_lo, any_lo};
         end else if (!square) begin                 // no hold left over for a later change to square
@@ -156,13 +198,13 @@ module gen #(
     initial {hi1, hi2, hi3, cmp1, cmp2, cmp3, play, smp, ma, mb, m1, m2, o1, o2, o3} =
             {6'd0, 7'd0, 14'd0, 14'd0, 16'd0, 60'd0, 39'd0};
     always @(posedge clk) begin
-        addr <= run ? p[47:35] : pos;
+        addr <= !run ? pos : packed_play ? fetch_addr : p[47:35];
         {hi1, hi2, hi3} <= {p[47:32] < duty, ext2 ? ext1 : hi1, hi2};
         {ext1, ext2} <= {pulse, engine == 4'd5};
         {cmp1, cmp2, cmp3} <= {engine == 4'd4 || engine == 4'd5, cmp1, cmp2};
-        ph    <= {ph[2:0], !p[47]};
-        cycle <= play[3] && live && (by_phase ? ph[3] : smp[13]);
-        smp  <= cmp3 ? {14{hi3}} : q;
+        ph    <= {ph[2:0], packed_play ? first_run : !p[47]};
+        cycle <= play[3] && live && (by_phase ? (packed_play ? ph[0] : ph[3]) : smp[13]);
+        smp  <= packed_play ? level : cmp3 ? {14{hi3}} : q;
         ma   <= smp;
         mb   <= amp;
         o1   <= less[15:3];

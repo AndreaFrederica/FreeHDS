@@ -16,6 +16,7 @@ enum {
     GEN_TABLE_RST = 0x83,
     GEN_TABLE = 0x84,     // 14-bit unsigned values, 8192 of them
     GEN_ENGINE = 0x8B,    // 0 table, 1 square, 2 ramp, 3 pulse
+    GEN_LAST_RUN = 0x8F,  // engine 6 only: final pair index
     GEN_ON = 0x90,
     GEN_OFF = 0xB8,       // always the complement of GEN_ON
     GEN_RANGE = 0x54,
@@ -137,12 +138,19 @@ void gen_recover(void) {
 bool gen_present(void) { return !absent; }
 bool gen_can_play(void) { return !absent && !blocked; }
 
+bool gen_runs_supported(void) {
+    if (!group || blocked || absent) return false;
+    uint16_t features = fpga_read(0x0F);
+    return features != 0xFFFF && (features & 0x8000U);
+}
+
 static bool user_plays(void) { return shape == GEN_ARB && user && genuser_points(); }
+static bool playing_runs(void) { return user_plays() && genuser_runs(); }
 static bool protocol_wave(void) { return shape == GEN_ARB && !user && arb >= GENWAVE_DMX; }
 static double fnow(void) {
     if (over > 0) return over;
     if (protocol_wave()) return 1000000.0 / TABLE_LEN;
-    return user_plays() ? (double)srate / genuser_points() : freq;
+    return user_plays() ? (double)srate / genuser_ticks() : freq;
 }
 
 static void load_sine(void) {
@@ -221,7 +229,9 @@ static void load_user(void) {
     const uint16_t *c = genuser_codes();
     unsigned n = genuser_points();
     table_start();
-    for (unsigned i = 0; i < TABLE_LEN; i++) table_put(genuser_entry(c, n, i));
+    unsigned words = genuser_runs() ? n : TABLE_LEN;
+    for (unsigned i = 0; i < words; i++) table_put(genuser_entry(c, n, i));
+    if (genuser_runs()) fpga_write(GEN_LAST_RUN, n / 2 - 1);
     for (int r = 0x8C; r <= 0x8E; r++) fpga_write((uint8_t)r, 0);
     loaded = true;
 }
@@ -242,6 +252,7 @@ static void load_shape(void) {
 }
 
 static uint16_t engine(void) {  // 0 table, 1 square, 2 ramp, 3 pulse
+    if (playing_runs()) return 6;
     return square_by_table() ? 3 : shape == GEN_ARB ? 0 : shape == GEN_TRI ? 2 : (uint16_t)shape;
 }
 
@@ -262,7 +273,8 @@ static void write_step(void) {
         write48(0x88, (uint64_t)half);
         return;
     }
-    write48(GEN_STEP, (uint64_t)(fnow() * 2251799.8136852480 + 0.5));  // 2^48 / 125e6
+    double phase_rate = playing_runs() ? srate : fnow();
+    write48(GEN_STEP, (uint64_t)(phase_rate * 2251799.8136852480 + 0.5));  // 2^48 / 125e6
 }
 
 // Stock's one writer of 54, 5B, 56 (0801E554); 56 holds the 0 V code while the output is off. Returns 56's
@@ -284,6 +296,7 @@ static uint16_t write_levels(bool out_on) {
 }
 
 static void write_output(bool want) {
+    if (want && !lent && playing_runs() && !gen_runs_supported()) want = false;
     if (want && blocked) log_printf("gen: output kept off: this build or gateware can't open the generator's group");
     if (absent || blocked) want = false;
     fpga_write(GEN_ON, want ? 1 : 0);
@@ -314,6 +327,7 @@ bool gen_load(enum gen_shape s, bool out) {
         return true;
     }
     if (out) group_open();
+    if (on && group && (playing_runs() || fpga_read(GEN_ENGINE) == 6)) write_output(false);
     load_shape();
     write_step();
     write_levels(out);
@@ -343,6 +357,7 @@ bool gen_uart(const char *text, long baud) {
     double f = (double)baud / bits;
     if (f > GEN_FREQ_MAX_HZ) return false;
     group_open();
+    if (on && playing_runs()) write_output(false);
     table_start();
     for (int i = 0; i < TABLE_LEN; i++) {
         int bit = i * bits / TABLE_LEN, ch = bit / 10, pos = bit % 10, level = 1;
@@ -375,10 +390,13 @@ int gen_duty(void) { return duty; }
 // GEN_ARB's table again, with its frequency and the levels' flatness at it
 static void reload_arb(void) {
     if (!loaded || shape != GEN_ARB) return;
+    bool restart = on && (playing_runs() || (group && fpga_read(GEN_ENGINE) == 6));
+    if (restart) write_output(false);
     load_shape();
     write_step();
     write_levels(on);
-    fpga_write(GEN_ENGINE, 0);  // as the ramp's reload
+    fpga_write(GEN_ENGINE, engine());
+    if (restart) gen_output(true);
     if (user_plays()) log_printf("gen: user table, %u points at %lu S/s", genuser_points(), (unsigned long)srate);
     else log_printf("gen: library shape %s", genwave_names[arb]);
 }
@@ -423,7 +441,7 @@ uint32_t gen_srate(void) { return srate; }
 bool gen_set_out_freq(double hz) {
     if (protocol_wave()) return false;
     if (!user_plays()) return gen_set_freq(hz);
-    double r = hz * genuser_points();
+    double r = hz * genuser_ticks();
     return r > 0 && r < 4294967295.0 && gen_set_srate((double)(uint32_t)(r + 0.5));
 }
 

@@ -99,9 +99,37 @@ static int s_data(const scpi_req_t *req) {
     return p[0] == '#' && p[1] >= '0' && p[1] <= '9' ? CHAN_ERR_BLOCK_NOT_ALLOWED : SCPI_ERR_DATA_TYPE;
 }
 
+#ifdef LONG_AWG
+#include <string.h>
+static unsigned sent, total;
+static uint8_t chunk[512];
+
+static size_t table_more(const uint8_t *rest, size_t left, const uint8_t **next) {
+    if (!next || sent == total) return left;
+    if (left) memmove(chunk, rest, left);
+    unsigned n = total - sent;
+    if (n > sizeof chunk - left) n = sizeof chunk - left;
+    genuser_read(sent, chunk + left, n);
+    sent += n;
+    *next = chunk;
+    return left + n;
+}
+#endif
+
 // The table as loaded, the same block (#10: none)
 static int q_data(const scpi_req_t *req, scpi_out_t *out) {
     (void)req;
+#ifdef LONG_AWG
+    if (genuser_points() > GENUSER_RAM_POINTS) {
+        total = genuser_points() * 2U;
+        sent = 0;
+        scpi_out_str(out, total >= 10000 ? "#5" : "#4");
+        scpi_out_int(out, total);
+        out->ext_len = table_more(NULL, 0, &out->ext);
+        out->more = table_more;
+        return SCPI_OK;
+    }
+#endif
     if (genuser_points()) scpi_out_block(out, genuser_codes(), genuser_points() * 2U);
     else scpi_out_str(out, "#10");
     return SCPI_OK;
@@ -110,6 +138,12 @@ static int q_data(const scpi_req_t *req, scpi_out_t *out) {
 static int q_points(const scpi_req_t *req, scpi_out_t *out) {
     (void)req;
     scpi_out_int(out, (long)genuser_points());
+    return SCPI_OK;
+}
+
+static int q_ticks(const scpi_req_t *req, scpi_out_t *out) {
+    (void)req;
+    scpi_out_int(out, genuser_runs() ? (long)genuser_ticks() : 0);
     return SCPI_OK;
 }
 
@@ -258,6 +292,7 @@ static const scpi_cmd_t cmds[] = {
     {":SOURce:ARBitrary:WAVE", s_wave, q_wave, NULL},
     {":SOURce:ARBitrary:DATA", s_data, q_data, NULL},
     {":SOURce:ARBitrary:SRATe", s_srate, q_srate, NULL},
+    {":SOURce:ARBitrary:TICKs", NULL, q_ticks, NULL},
     {":SOURce:ARBitrary:POINts", NULL, q_points, NULL},  // queries only: the set form is -113, as OpenOSC
     {":SOURce:ARBitrary:SOURce", NULL, q_source, NULL},
     {":SOURce:FREQuency", s_value, q_value, (void *)(intptr_t)G_FREQ},

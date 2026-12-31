@@ -25,10 +25,15 @@
 #define DF_SHOT_SLOTS 21U
 #define DF_SHOT_END (DF_SHOT_BASE + DF_SHOT_SLOTS * DF_SHOT_SLOT_BYTES)  // 0x7E4000
 
-// Reference waveforms (src/refs.c): 4, each in two sectors used in turn; 0x7EC000-0x7FBFFF stays reserved
+// Reference waveforms (src/refs.c): 4, each in two sectors used in turn
 #define DF_REF_BASE DF_SHOT_END
 #define DF_REF_SLOTS 4U
 #define DF_REF_END (DF_REF_BASE + 2U * DF_REF_SLOTS * DF_SECTOR)  // 0x7EC000
+
+// Two volatile snapshots of long generator tables. Only the bank selected in RAM is live.
+#define DF_ARB_BASE (DF_REF_END + DF_SECTOR)
+#define DF_ARB_BYTES (4U * DF_SECTOR)
+#define DF_ARB_END (DF_ARB_BASE + 2U * DF_ARB_BYTES)
 
 // Dedicated ownership marker, then three sectors with a commit header and font data.
 #define DF_FONT_MARK (DF_SIZE - 4U * DF_SECTOR)

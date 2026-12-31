@@ -1,4 +1,5 @@
 #include "gen_screen.h"
+#include "genuser.h"
 
 #include "language.h"
 
@@ -131,8 +132,9 @@ static int code_y(const ui_gen_view_t *v, unsigned code, int32_t full) {  // 0 t
 // The host's table, two periods: each column a line over the codes it spans and from the column before, as a scope
 // draws a record, so a table of many points (one bounce a point) shows its envelope
 static __attribute__((noinline)) void user_wave(const ui_gen_view_t *v, int32_t full, uint8_t c) {
-    uint32_t n = v->points, span = 2U * n;
-    if (v->file && span < PLOT_W) {
+    uint32_t n = v->points > GENUSER_RAM_POINTS ? GENUSER_RAM_POINTS : v->points;
+    uint32_t span = 2U * n;
+    if (v->linear && span < PLOT_W) {
         int y = code_y(v, v->codes[0], full);
         for (unsigned i = 1; i <= span; i++) {
             int next = code_y(v, v->codes[i % n], full);

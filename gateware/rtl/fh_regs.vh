@@ -172,9 +172,9 @@
 // the measurements; bit 4 TRACE_PERSIST; bit 5 the segments; bit 6 a
 // frame's last capture bright, its others dim; bit 7 averaging;
 // bit 8 trigger out, the generator as the trigger's source; bit 9 TRACE_INTERP; bit 10 serial
-// triggers, UART; bit 11 TRACE_INTERP's thin pen; bit 13 I2C; bit 14 CIC2 (12 is the HDS2202S's image, on
+// triggers, UART; bit 11 TRACE_INTERP's thin pen; bit 13 I2C; bit 14 CIC2; bit 15 generator runs (12 is the HDS2202S's image, on
 // its branch). The firmware logs what it misses (src/scope_hw_fh.c)
-`define FH_FEATURES   (16'h0FFF | (`FH_I2C != 0 ? 16'h2000 : 16'h0000) | ((`FH_HIRES_ORDERS & 2) != 0 ? 16'h4000 : 16'h0000))
+`define FH_FEATURES   (16'h8FFF | (`FH_I2C != 0 ? 16'h2000 : 16'h0000) | ((`FH_HIRES_ORDERS & 2) != 0 ? 16'h4000 : 16'h0000))
 `define FH_UNLOCK_HIGH 8'h5A  // the unlock key's high byte; the low one is the map's version
 
 // What the generator's shut group holds from configuration on, until the MCU gives the unit's own: 56's code for 0 V

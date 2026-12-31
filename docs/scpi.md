@@ -136,7 +136,7 @@ Errors, as OpenOSC's: an unknown path or a name not offered `-224`, a number not
 | Command | Reply / effect |
 |---|---|
 | `SOUR:FUNC SIN\|SQU\|RAMP\|PULS\|TRI\|ARB`, `?` | The shape; it leaves the output as it is (stock's `:FUNCtion` turned it on). `PULS` is ours; `TRI` (2026-12-14) is a triangle whatever `SOUR:RAMP:SYMM` says; `ARB` plays the host's table (`SOUR:ARB:DATA`) once one is loaded, else the library shape `SOUR:ARB:WAVE` picks; OpenOSC's `HALF`, `POS` are `-241` |
-| `SOUR:ARB:DATA #<n><len><data>`, `?` | OpenOSC's arbitrary waveform ([below](#arbitrary-waveform)): 2-1024 points, each a little-endian int16 code 0-4095, over USB only. Taking it selects it for `ARB` (`SOUR:ARB:WAVE?` `USER`). `?` replies the table as a block, `#10` while none |
+| `SOUR:ARB:DATA #<n><len><data>`, `?` | OpenOSC's arbitrary waveform ([below](#arbitrary-waveform)): 2-8192 points in Full, each a little-endian int16 code 0-4095, over USB only. Taking it selects it for `ARB` (`SOUR:ARB:WAVE?` `USER`). `?` replies the table as a block, `#10` while none |
 | `SOUR:ARB:SRAT <S/s>`, `?` | OpenOSC's: the table's sample rate, a whole number 1-20,000,000 (`-222` otherwise); 1,024,000 at power-up |
 | `SOUR:ARB:POIN?` | OpenOSC's: the table's points, `0` while none |
 | `SOUR:ARB:SOUR?` | Table source, `NONE`, `REM` or `FILE` |
@@ -161,21 +161,26 @@ OpenOSC's AWG (its `docs/AWG.md`, `src/scpi/arbitrary.cpp`), so Fyfar's OpenOSC 
 `test_gen_scpi.c`, `test_scpi_chan.c`). The panel sends, in one write: `*CLS`, `OUTP OFF`, `SOUR:ARB:SRAT <n>`,
 `SOUR:ARB:DATA #<n><len><bytes>`, `SOUR:FUNC ARBitrary`, `SYST:ERR?`.
 
-- *Limits (HDS25S).* 2-1024 points (OpenOSC's ZT703S; its ZT706S 20-255), codes 0-4095, 1 S/s to 20 MS/s. The DDS
+- *Limits (HDS25S).* 2-8192 points in Full (1024 in RAM-only builds), codes 0-4095, 1 S/s to 20 MS/s. The DDS
   table has 8192 entries, so 1024 points hold 8 each; at 20 MS/s a point lasts 6.25 of the DAC's 125 MHz clocks and two
   points repeat at 10 MHz, the square's limit. The panel's model for the HDS25S should carry `minPts 2, maxPts 1024,
   maxRate 20e6`.
 - *Levels.* Code 0 is the low level (offset - amplitude/2), 4095 the high one: `SOUR:VOLT` and `SOUR:VOLT:OFFS` scale
   the table as they do the other shapes, at the load (`OUTP:LOAD`). The table isn't stretched to its own range.
+- *AWG3.* Load a run file with `SOUR:ARB:FILE n`. `SOUR:ARB:TICK?` returns the total number of time steps
+  in the loaded run table or zero for other formats. `POIN?` counts encoded words. `DATA?` returns the file
+  payload as little-endian pairs (code, ticks minus one). The standard DATA upload accepts direct points only.
+  The sample rate clocks individual ticks. The repetition frequency is rate / total ticks.
 - *Playing.* Each point is held for its share of the table (step and hold, as OpenOSC's DAC), so a staircase stays
   square and the DDS repeats the table at rate / points, to its 48-bit step.
-- *Errors* (OpenOSC's): `-223` an odd length or a count outside 2-1024; `-222` a code above 4095 (or negative) or a rate
+- *Errors* (OpenOSC's): `-223` an odd length or a count outside the supported range; `-222` a code above 4095 (or negative) or a rate
   out of range; `-161` a block marked `#0`, a malformed length, a byte between the block and its line end, or 3 s
   without a byte mid-block; `-168` a block sent to another command, or `SOUR:ARB:DATA` over USART0; `-108` a block to
   the query; `-104` another argument beside it; `-200` while the other USB link is mid-block; `-221` `SOUR:ARB:WAVE
   USER` with no table. Any failure keeps the old table (a new one is staged whole, then swapped). Commands before the
   block on its line (`OUTP OFF;:SOUR:ARB:DATA #...`) run first; the line ends with LF after the block (CRs skipped).
-- *Kept.* The table and rate live in RAM until power-off and are never saved; a stored `ARB` starts with its library
+- *Kept.* Full stages tables over 1024 points in alternating 16 KiB snapshots on data flash. A busy or
+  unavailable store can return -200. Playback uses the FPGA table. The active selection and rate expire at power-off; a stored `ARB` starts with its library
   shape, and the output starts off as always. Another shape and back plays the table again.
 - *USB only.* Both USB links (vendor and CDC) take the block as it streams; it never passes the 256-byte line buffer.
   USART0 reads lines, so over BLE the block is refused: a short one gives `-168`, a longer one `-363` (dropped line)

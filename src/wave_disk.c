@@ -78,7 +78,7 @@ bool wave_disk_write(uint32_t lba, const uint8_t *p) {
 static unsigned word(const uint8_t *p) { return p[0] | p[1] << 8; }
 // WAVE0.AWG ... WAVE9.AWG. Root entries and FAT are untrusted. Limit traversal by file length.
 bool wave_disk_load(unsigned slot) {
-    if (slot > 9 || gen_is_on() || gen_lent() || msc_busy() || !available()) return false;
+    if (!res_flash_may_write() || slot > 9 || gen_is_on() || gen_lent() || msc_busy() || !available()) return false;
     char name[] = "WAVE0   AWG";
     name[4] += slot;
     unsigned cluster = 0, size = 0;
@@ -94,12 +94,17 @@ bool wave_disk_load(unsigned slot) {
         }
     }
     if (size < 16 || genuser_begin(scratch, size - 12)) return false;
+    bool linear = false, runs = false;
     uint32_t crc = 0, rate = 0, expected = 0;
     for (unsigned done = 0; done < size; done += 512) {
         if (cluster < 2 || cluster >= BLOCKS - DATA + 2 || !read_block(NULL, DATA + cluster - 2, scratch)) goto bad;
         unsigned n = size - done < 512 ? size - done : 512;
         if (!done) {
-            if (memcmp(scratch, "AWG1", 4)) goto bad;
+            linear = !memcmp(scratch, "AWG1", 4);
+            if (linear && size > 12 + 2 * GENUSER_RAM_POINTS) goto bad;
+            runs = !memcmp(scratch, "AWG3", 4);
+            if (runs && ((size & 3U) || !gen_runs_supported())) goto bad;
+            if (!linear && !runs && memcmp(scratch, "AWG2", 4)) goto bad;
             memcpy(&rate, scratch + 4, 4);
             memcpy(&expected, scratch + 8, 4);
             if (!genuser_rate_ok(rate)) goto bad;
@@ -114,7 +119,8 @@ bool wave_disk_load(unsigned slot) {
     }
     if (cluster < 0xff8 || crc != expected) goto bad;
     if (genuser_end(scratch)) return false;
-    genuser_mark_file(slot);
+    genuser_mark_file(slot, linear);
+    if (runs) genuser_mark_runs();
     gen_set_srate(rate);
     gen_user_loaded();
     return gen_load(GEN_ARB, false);

@@ -70,9 +70,9 @@ set_target_properties(test_meteralarm PROPERTIES C_STANDARD 11)
 add_test(NAME meteralarm COMMAND test_meteralarm)
 
 # gen_scpi.c (OpenOSC's SOURce and OUTPut) against a fake gen.c in the test
-add_executable(test_gen_scpi test_gen_scpi.c ../src/gen_scpi.c ../src/genuser.c ../src/scpi_chan.c ../src/scpi.c
+add_executable(test_gen_scpi test_gen_scpi.c fake_arb_flash.c ../src/gen_scpi.c ../src/genuser.c ../src/scpi_chan.c ../src/scpi.c
   ../src/oscfmt.c)
-target_compile_definitions(test_gen_scpi PRIVATE WAVE_DISK)
+target_compile_definitions(test_gen_scpi PRIVATE WAVE_DISK LONG_AWG)
 target_include_directories(test_gen_scpi PRIVATE ../src)
 target_compile_options(test_gen_scpi PRIVATE -Wall -Wextra -Werror -fsanitize=address,undefined)
 target_link_options(test_gen_scpi PRIVATE -fsanitize=address,undefined)
@@ -247,7 +247,7 @@ set(gw_sources_gw_trgout ../src/trigout.c ../src/gen.c ../src/genuser.c ../src/g
   ../src/zoyi_scpi.c ../src/spectrum.c ../src/genwave.c ../src/osc_scpi.c ../src/scpi.c ../src/oscfmt.c)
 set(gw_sources_gw_serial ../src/sertrig.c ../src/decode_scpi.c ../src/zoyi_scpi.c ../src/spectrum.c ../src/genwave.c ../src/osc_scpi.c ../src/scpi.c ../src/oscfmt.c ${DECODE_SOURCES})
 set(gw_sources_gw_i2c ${gw_sources_gw_serial} ../src/autoset.c ../src/scope_keys.c ${UI_SOURCES})
-set(gw_sources_gw_gen ../src/gen.c ../src/genuser.c ../src/genwave.c ../src/model.c)
+set(gw_sources_gw_gen fake_arb_flash.c ../src/gen.c ../src/genuser.c ../src/genwave.c ../src/model.c)
 set(gw_sources_gw_refs ../src/refs_app.c ../src/frame.c ../src/scope_keys.c ../src/oscfmt.c ../src/scpi.c ${UI_SOURCES})
 # The long ones in parts that run side by side, each a run of its own: every function the test's table names, a+b two in
 # one run, "older" first an image without FEATURES' REPEAT (each capture started by the MCU). "all": the whole program
@@ -269,7 +269,7 @@ set(gw_quick_gw_trgout terminal gen_out source+older bench)
 set(gw_quick_gw_serial data errors automatic interleaved refused words)
 set(gw_quick_gw_hires levels edges tones noise limits without)
 set(gw_quick_gw_i2c events patterns lines settings idle refused words)
-set(gw_quick_gw_gen tables triangle)
+set(gw_quick_gw_gen tables triangle runs)
 set(gw_quick_gw_seg single ring reads shown+older modes)
 set(gw_quick_gw_scpi interleave mdep_told after_change view_window view_curve fine_vdiv steady_origin points_long between_channels)
 set(gw_quick_gw_zoom zoom tref move clipped formats roll sweep fine fine_vdiv none_yet)
@@ -294,6 +294,9 @@ foreach(t gw_harness gw_scope gw_fast gw_zoom gw_curve gw_fpga_bench gw_display 
       set(gw_lib gw_model_quick)
     endif()
     gw_executable(${gw_exe} ${gw_lib} test_${t}.c ${gw_sources_${t}})
+    if(t STREQUAL gw_gen)
+      target_compile_definitions(${gw_exe} PRIVATE LONG_AWG)
+    endif()
     if(t STREQUAL gw_scpi OR t STREQUAL gw_trgout OR t STREQUAL gw_serial OR t STREQUAL gw_i2c)
       target_compile_definitions(${gw_exe} PRIVATE FLASH_FOR_APP)  # scpi.c's set hook, as the main image builds it
     endif()
@@ -985,6 +988,7 @@ endif()
 add_executable(test_usb_desc test_usb_desc.c ../src/usb_desc.c)
 add_executable(test_vfat test_vfat.c ../src/vfat.c ../src/clock.c)
 add_executable(test_wave_disk test_wave_disk.c ../src/wave_disk.c ../src/msc.c ../src/genuser.c ../src/crc32.c)
+target_compile_definitions(test_wave_disk PRIVATE LONG_AWG)
 target_include_directories(test_wave_disk PRIVATE ../src)
 target_compile_options(test_wave_disk PRIVATE -Wall -Wextra -Werror -UNDEBUG -fsanitize=address,undefined)
 target_link_options(test_wave_disk PRIVATE -fsanitize=address,undefined)

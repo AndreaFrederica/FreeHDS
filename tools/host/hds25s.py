@@ -623,6 +623,26 @@ class HDS25S:
             raise ValueError("AWG slot must be 0 through 9")
         self.write(f"SOUR:ARB:FILE {slot}")
 
+    def awg_upload_points(self, codes, rate: int):
+        """Upload 2..8192 direct DAC codes over USB and verify the active table. Output must be off."""
+        values = np.asarray(codes)
+        if values.ndim != 1 or not 2 <= values.size <= 8192 or values.dtype.kind not in 'iu':
+            raise ValueError("expected 2..8192 integer samples")
+        if values.min() < 0 or values.max() > 4095 or type(rate) is not int or not 1 <= rate <= 20_000_000:
+            raise ValueError("expected codes 0..4095 and rate 1..20000000 Sa/s")
+        if not self.link.binary or self.query("OUTP?") != "0":
+            raise HDS25SError("use USB and turn the generator output off before uploading")
+        data = values.astype('<u2').tobytes()
+        size = str(len(data))
+        header = f"SOUR:ARB:DATA #{len(size)}{size}".encode('ascii')
+        self.link.write(header + data + b"\n", max(5000, self.timeout_ms), response=False)
+        if self.query_ieee("SOUR:ARB:DATA?", 5000) != data or self.query("SOUR:ARB:SOUR?") != "REM":
+            raise HDS25SError("AWG readback mismatch, check firmware support and SYST:ERR?")
+        self.write(f"SOUR:ARB:SRAT {rate}")
+        self.write("SOUR:FUNC ARB")
+        if self.query("SOUR:ARB:SRAT?") != str(rate) or self.query("SOUR:FUNC?") != "ARB":
+            raise HDS25SError("AWG rate or shape mismatch")
+
     def awg_get(self) -> dict:
         """Settings in SI units: shape, output, frequency, amplitude (Vpp at a High-Z load), offset."""
         mode = self.query("SOUR:FUNC?")

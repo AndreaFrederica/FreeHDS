@@ -148,7 +148,7 @@ static int err_of(const char *line) {
 
 static uint8_t chan_buf[SCPI_LINE_MAX + 64];
 static struct scpi_chan ch;
-static uint8_t replies[8][2200];
+static uint8_t replies[8][16500];
 static size_t reply_len[8];
 static unsigned nreplies;
 
@@ -160,6 +160,13 @@ static void take_reply(void) {
     if (out.ext) {
         memcpy(r + n, out.ext, out.ext_len);
         n += out.ext_len;
+        while (out.more) {
+            const uint8_t *next;
+            size_t got = out.more(NULL, 0, &next);
+            if (!got) break;
+            memcpy(r + n, next, got);
+            n += got;
+        }
         if (out.tail_nl) r[n++] = '\n';
     }
     reply_len[nreplies++] = n;
@@ -185,7 +192,7 @@ static void usb_send(const void *s, size_t n) {
 }
 
 static size_t block_line(uint8_t *b, const char *head, const unsigned *codes, unsigned n) {
-    size_t at = (size_t)snprintf((char *)b, 64, "%s #%u%u", head, n * 2 >= 1000 ? 4U : n * 2 >= 100 ? 3U : n * 2 >= 10 ? 2U : 1U, n * 2);
+    size_t at = (size_t)snprintf((char *)b, 64, "%s #%u%u", head, n * 2 >= 10000 ? 5U : n * 2 >= 1000 ? 4U : n * 2 >= 100 ? 3U : n * 2 >= 10 ? 2U : 1U, n * 2);
     for (unsigned i = 0; i < n; i++) {
         b[at++] = (uint8_t)codes[i];
         b[at++] = (uint8_t)(codes[i] >> 8);
@@ -215,7 +222,7 @@ static void arbitrary(void) {
     CHECK(err_of("SOUR:ARB:DATA 5") == SCPI_ERR_DATA_TYPE && err_of("SOUR:ARB:DATA") == SCPI_ERR_MISSING_PARAM);
 
     // the panel's upload (openosc-panel uploadArb, ctl): one write, the block among the lines
-    static uint8_t msg[2400];
+    static uint8_t msg[16500];
     unsigned ramp[20];
     for (unsigned i = 0; i < 20; i++) ramp[i] = (i * 4095 + 9) / 19;
     shape = GEN_SINE;
@@ -249,13 +256,13 @@ static void arbitrary(void) {
     memcpy(msg + n, "SYST:ERR?\n", 10);
     usb_send(msg, n + 10);
     CHECK(nreplies == 1 && memcmp(replies[0], "-222,", 5) == 0 && genuser_points() == 20);
-    static unsigned many[1025];
-    n = block_line(msg, "SOUR:ARB:DATA", many, 1025);
+    static unsigned many[8193];
+    n = block_line(msg, "SOUR:ARB:DATA", many, 8193);
     memcpy(msg + n, "SYST:ERR?\n", 10);
     usb_send(msg, n + 10);
     CHECK(nreplies == 1 && memcmp(replies[0], "-223,", 5) == 0 && genuser_points() == 20);
 
-    // 1024 points, the most: DATA? sends them from where they lie (2048 bytes, more than the reply buffer)
+    // 1024 points, the RAM limit: DATA? sends them from where they lie (2048 bytes, more than the reply buffer)
     for (unsigned i = 0; i < 1024; i++) many[i] = i * 4;
     n = block_line(msg, ":SOURce:ARBitrary:DATA", many, 1024);
     memcpy(msg + n, "SOUR:ARB:POIN?\n", 15);
@@ -268,6 +275,22 @@ static void arbitrary(void) {
     // the library again by its name; the table stays for User
     CHECK(err_of("SOUR:ARB:WAVE SINC") == 0 && !user && arb == 6 && expect("SOUR:FREQ?", "2.000000e+06\n"));
     CHECK(err_of("SOUR:ARB:WAVE USER") == 0 && user && genuser_points() == 1024);
+    const unsigned sizes[] = {1025, 8192};
+    for (unsigned k = 0; k < sizeof sizes / sizeof sizes[0]; k++) {
+        unsigned count = sizes[k];
+        for (unsigned i = 0; i < count; i++) many[i] = (i * 13) % 4096;
+        n = block_line(msg, "SOUR:ARB:DATA", many, count);
+        usb_send(msg, n);
+        CHECK(genuser_points() == count);
+        usb_send("SOUR:ARB:DATA?\n", 15);
+        unsigned header = count == 8192 ? 7 : 6;
+        CHECK(nreplies == 1 && reply_len[0] == header + count * 2 + 1);
+        CHECK(!memcmp(replies[0], msg + 14, header + count * 2 + 1));
+    }
+    CHECK(expect("SOUR:ARB:TICK?", "0\n"));
+    genuser_mark_file(0, false);
+    genuser_mark_runs();
+    CHECK(expect("SOUR:ARB:TICK?", "8392704\n"));
     chan_block_cmd(NULL);
 }
 

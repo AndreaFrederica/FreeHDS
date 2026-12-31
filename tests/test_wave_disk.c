@@ -10,6 +10,7 @@
 #include "genuser.h"
 #include "crc32.h"
 #include "res.h"
+static uint8_t snapshots[DF_ARB_END - DF_ARB_BASE];
 static uint8_t flash[DF_AWG_END - DF_AWG_BASE], buf[512], block[512];
 static bool live, claimed, cut, busy;
 static unsigned loaded, speed;
@@ -20,8 +21,10 @@ enum stockfat stockfat_range(uint32_t from, uint32_t to) {
     assert(from == DF_AWG_BASE && to == DF_AWG_END);
     return claimed ? SF_USED : SF_FREE;
 }
+bool res_flash_may_write(void) { return !busy; }
 bool res_wave_disk_may_write(void) { return !busy; }
 static uint8_t *at(uint32_t a, size_t n) {
+    if (a >= DF_ARB_BASE && a + n <= DF_ARB_END) return snapshots + (a - DF_ARB_BASE);
     assert(a >= DF_AWG_BASE && a < DF_AWG_END && n <= DF_AWG_END - a);
     return flash + a - DF_AWG_BASE;
 }
@@ -32,6 +35,8 @@ bool df_program(uint32_t a, const void *p, size_t n) {
     memcpy(at(a,n), p, n);
     return true;
 }
+static bool has_runs;
+bool gen_runs_supported(void) { return has_runs; }
 bool gen_is_on(void) { return live; }
 int gen_lent(void) { return 0; }
 bool gen_set_srate(double r) { speed = (unsigned)r; return true; }
@@ -98,5 +103,45 @@ int main(int argc, char **argv) {
     assert(!wave_disk_write(196,block) && !wave_disk_write(UINT32_MAX,block));
     file[16] ^= 1; transfer(7,1,file,true);
     assert(!wave_disk_load(0) && loaded == 1 && genuser_codes()[1] == 4095);
+    // A full 8192-point AWG2 occupies 33 clusters, including a partial final cluster.
+    static uint8_t direct[33 * 512] = {'A','W','G','2',0,0,1};
+    for (unsigned i = 0; i < 8192; i++) {
+        direct[12 + 2*i] = i & 255;
+        direct[13 + 2*i] = (i >> 8) & 15;
+    }
+    checksum = crc32(crc32(0, direct, 8), direct + 12, 16384);
+    memcpy(direct + 8, &checksum, 4);
+    memset(fat + 3, 0, 509);
+    for (unsigned i = 2; i <= 34; i++) {
+        unsigned value = i == 34 ? 4095 : i + 1, off = i * 3 / 2;
+        if (i & 1) value <<= 4;
+        fat[off] |= value;
+        fat[off + 1] |= value >> 8;
+    }
+    memcpy(fat + 512, fat, 512);
+    transfer(1,2,fat,true);
+    transfer(3,1,block,false);
+    block[61] = 64;
+    transfer(3,1,block,true);
+    transfer(7,33,direct,true);
+    assert(wave_disk_load(0) && genuser_points() == 8192 && !genuser_linear());
+    for (unsigned i = 0; i < 8192; i++)
+        assert(genuser_entry(genuser_codes(),8192,i) == ((i % 4096) * 16383 + 2047) / 4095);
+    direct[12] ^= 1;
+    transfer(7,1,direct,true);
+    assert(!wave_disk_load(0));
+    uint8_t first;
+    genuser_read(0, &first, 1);
+    assert(!first && genuser_points() == 8192);
+    direct[3] = '3';
+    direct[12] ^= 1;
+    checksum = crc32(crc32(0, direct, 8), direct + 12, 16384);
+    memcpy(direct + 8, &checksum, 4);
+    transfer(7,1,direct,true);
+    assert(!wave_disk_load(0) && !genuser_runs());
+    has_runs = true;
+    assert(wave_disk_load(0) && genuser_runs());
+    assert(genuser_ticks() == 2U * 2048 * 2049);
+    assert(genuser_entry(genuser_codes(),8192,8191) == 4095);
     puts("AWG disk OK");
 }

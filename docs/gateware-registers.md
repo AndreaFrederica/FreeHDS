@@ -31,7 +31,7 @@ value in each ("each"), or one value split across them, low word first; "20 ms" 
 | `0C` | UNLOCK | read, write | 0 | Writing `5A01` unlocks what drives hardware, any other value locks it; the low byte is VERSION's. Reads 1 when unlocked |
 | `0D` | OPEN | read, write (locked) | 0 | Opens the outputs group by group, after UNLOCK: bit 1 the ADC (shut, its clocks stop and its phase stays where it is), bit 2 the front end's lines, bit 3 the attenuators, bit 4 the generator (shutting it turns its output off and holds 0 V: GEN_ON 0, GEN_OFF 1, GEN_OFFSET GEN_ZERO's code). Locking closes all. The other groups of the plan come with their blocks |
 | `0E` | RESET_KEY | write | | `FA17` puts our reset on for 0.5 ms, as a lost PLL lock does: READY 0, then every register at its start value (but METER and the two a row below names), and locked. The FPGA loads nothing again. Any other value does nothing. Taken only while unlocked. For testing the firmware's recovery (`:DEBug:GATEware:FAULt RESet`). Reads 0 |
-| `0F` | FEATURES | read | `6FFF` | What this image has beyond the first ones of VERSION `0001`, which read 0 here. Bit 0: GEN_ZERO (`57`), held while the generator's group is shut. Bit 1: RESET_KEY (`0E`). Bit 2: captures that follow by themselves (ACQ_MODE bit 7, ACQ_RECORDS, ACQ_PLACE, TRACE_CTRL bit 7). Bit 3: FMAX and FMIN among the measurements. Bit 4: TRACE_PERSIST (`DC`). Bit 5: segments (ACQ_MODE bit 8, `23`-`2B`, RD_POS bit 15, TRACE_CTRL bit 8). Bit 6: two levels of brightness in a LIVE picture ([below](#two-levels-of-brightness)); no register goes with it. Bit 7: averaging (ACQ_MODE bit 9, `28`, `29`). Bit 8: [trigger out](#trigger-out-and-the-generator-as-source) (`3C`-`3E`, TRG_MODE bit 3, engine 5). Bit 9: TRACE_INTERP (`DD`). Bit 10: [serial triggers](#serial-triggers), UART (`3F`, trigger kind 7). Bit 11: TRACE_INTERP's thin pen (`DD` bit 1). Bit 12 is taken: the HDS2202S's image. Bit 13: [I2C](#serial-triggers-i2c) for the serial triggers. Bit 14: high resolution's second filter, CIC2 (ACQ_SHIFT bits 9:8). The firmware logs what it misses |
+| `0F` | FEATURES | read | `EFFF` | What this image has beyond the first ones of VERSION `0001`, which read 0 here. Bit 0: GEN_ZERO (`57`), held while the generator's group is shut. Bit 1: RESET_KEY (`0E`). Bit 2: captures that follow by themselves (ACQ_MODE bit 7, ACQ_RECORDS, ACQ_PLACE, TRACE_CTRL bit 7). Bit 3: FMAX and FMIN among the measurements. Bit 4: TRACE_PERSIST (`DC`). Bit 5: segments (ACQ_MODE bit 8, `23`-`2B`, RD_POS bit 15, TRACE_CTRL bit 8). Bit 6: two levels of brightness in a LIVE picture ([below](#two-levels-of-brightness)); no register goes with it. Bit 7: averaging (ACQ_MODE bit 9, `28`, `29`). Bit 8: [trigger out](#trigger-out-and-the-generator-as-source) (`3C`-`3E`, TRG_MODE bit 3, engine 5). Bit 9: TRACE_INTERP (`DD`). Bit 10: [serial triggers](#serial-triggers), UART (`3F`, trigger kind 7). Bit 11: TRACE_INTERP's thin pen (`DD` bit 1). Bit 12 is taken: the HDS2202S's image. Bit 13: [I2C](#serial-triggers-i2c) for the serial triggers. Bit 14: high resolution's second filter, CIC2 (ACQ_SHIFT bits 9:8). Bit 15 enables generator engine 6 (run lengths). The firmware logs what it misses |
 | `10` | ACQ_CMD | write | | Bit 0 starts a capture with the settings as they stand, also while one runs; bit 1 stops one; bit 2 triggers now, or as soon as the pre-trigger words are in |
 | `11` | ACQ_MODE | read, write | 0 | Bits 1:0: 0 two channels, 1 one channel, 2 one channel interleaved (250 MS/s at DIV 1). Bit 2: peak detect. Bit 3: the channel for 1 (0 is A). Bit 4: auto, so WAIT counts. Bit 5: high resolution. Bit 6: roll. Bit 7: REPEAT, each complete record starts the next capture ("Captures that repeat" below). Bit 8: [segments](#segments). Bit 9: [averaging](#averaging) |
 | `12`, `13` | ACQ_DIV | read, write | 1 | One sample every so many clocks of 8 ns, 24 bits |
@@ -91,8 +91,8 @@ value in each ("each"), or one value split across them, low word first; "20 ms" 
 | `84` | GEN_TABLE | read, write (group 4) | | Stock's: a write stores bits 13:0 into the next entry (8192, offset binary, `2000` the middle). While the output is off a read gives the next entry and moves on; while it plays, reads give 0 and stay |
 | `85`-`87` | GEN_HIGH | read, write (group 4) | 0 | Stock's square engine: clocks held at the half, less 1, 48 bits; taken whole with `87` |
 | `88`-`8A` | GEN_LOW | read, write (group 4) | 0 | The same at 0, taken with `8A`. Stock's firmware writes both alike |
-| `8B` | GEN_ENGINE | read, write (group 4) | 0 | Bits 3:0, stock's: 0 the table, 1 stock's square engine, 2 ramp and 3 pulse (both play the whole table, as in stock's traced logic, `tools/re/fabric/stockgen.py`: stock's firmware writes 8,191 ramp entries, leaving the last table's 8,192nd, which `gen.c` fills since 2026-12-20); ours: 4 pulse by comparison, 5 trigger out's pulse (`3FFF` in it, else 0); others play the table |
-| `8F` | GEN_DUTY | read, write (group 4) | `8000` | Ours: engine 4 gives `3FFF` while the phase's top 16 bits are below this, else 0 |
+| `8B` | GEN_ENGINE | read, write (group 4) | 0 | Bits 3:0, stock's: 0 the table, 1 stock's square engine, 2 ramp and 3 pulse (both play the whole table, as in stock's traced logic, `tools/re/fabric/stockgen.py`: stock's firmware writes 8,191 ramp entries, leaving the last table's 8,192nd, which `gen.c` fills since 2026-12-20); ours: 4 pulse by comparison, 5 trigger out's pulse (`3FFF` in it, else 0); 6 run-length playback (FEATURES bit 15), others play the table |
+| `8F` | GEN_DUTY | read, write (group 4) | `8000` | Ours: engine 4 gives `3FFF` while the phase's top 16 bits are below this, else 0. Engine 6 uses bits 11:0 as the last run index |
 | `90` | GEN_ON | read, write (group 4) | 0 | Bit 0: the output plays. Off, the DAC's code is `2000` |
 | `91` | MEAS_SEQ | read | 0 | Counts the measurement sets published, one with each shown trace pass ("Measurements" below; LIVE: one a picture, the last pass's but for FMAX and FMIN), wrapping; it moves in the clock the screen's columns and points change |
 | `92` | MEAS_IDX | read, write | 0 | Bits 6:0: the word MEAS_DATA gives next (the map below) |
@@ -484,6 +484,14 @@ clocks in either case. PRE, POST and DELAY count its words. They must be even, P
 - **A stop** drops the capture under way; an average being formed is finished first, up to 0.2 ms later. ACQ_STATUS bit 3 is 1 only once nothing more comes.
 - **Refused** (ACQ_STATUS bit 5): log2 N 0, 6 or 7, peak, high resolution, roll, REPEAT, segments, interleaved at another DIV than 1, and the above.
 
+### Generator run-length playback
+
+Engine 6 is advertised by FEATURES bit 15. With the output off, reset the write pointer with 83 and write
+1–4096 pairs to 84. Each pair is a 14-bit DAC level followed by a 12-bit duration minus one. Set 8F to the
+last pair index and 80–82 to round(rate × 2^48 / 125 MHz). Select engine 6 and enable output. A phase wrap
+advances one duration tick. The engine prefetches the next pair from the existing table within six clocks,
+including at the 20 MS/s limit. The phase marker is high during the first run. Stop before replacing a table.
+
 ### Trigger out, and the generator as source
 
 **The pulse** starts for each real or forced trigger a capture takes, REPEAT's, segments' and averaging's too, not for Auto's own. It comes on the terminal
@@ -492,7 +500,7 @@ inverted; the terminal falls at once but rises some 1.35 us after E4 falls, and 
 everything that holds for the others: GEN_AMP, GEN_OFFSET, GEN_ON, GEN_OFF and the group's lock.
 
 **The generator's cycle** is high while the table's sample is at or above its middle, before GEN_AMP; with TRIG_OUT bit 3 in the first half of the
-phase, one rise a period whatever the table holds. Low while the generator doesn't play.
+phase. Engine 6 uses the first run for this marker, so a one-run constant has no repeated edge. Low while the generator doesn't play.
 
 **As the trigger's source** (TRG_MODE bit 3) it is watched as a signal of 64 and -64 counts, so TRG_LEVEL must be near 0: write 0. Only the edge (kind 0)
 and the Nth edge (6) without AC coupling are taken, others refused at the start. ACQ_FRAC is then a constant half sample. TRG_GEN_DELAY is for the way

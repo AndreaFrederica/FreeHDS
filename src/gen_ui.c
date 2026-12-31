@@ -135,8 +135,8 @@ static void fill(ui_gen_view_t *v) {
     v->arb = (uint8_t)gen_arb();
     if (user_plays()) {
         v->file = (uint8_t)genuser_file();
-        v->codes = genuser_codes();
-        v->points = (uint16_t)genuser_points();
+        v->codes = genuser_preview(&v->points);
+        v->linear = genuser_linear();
         v->codes_rev = genuser_revision();
     }
     v->rate = gen_srate();

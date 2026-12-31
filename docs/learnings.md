@@ -10,6 +10,10 @@ reason no longer holds.
 - **An emulated count that contradicts a host test may be Unicorn's** (scope: profiling with `UC_HOOK_MEM_READ`, as `tools/zoneprof.py`; 2026-12-25): a memory-read hook over the
   slow flash, where `meter_ui.c` runs, left stale IT state: `Invalid instruction` at a plain `beq`, a `cbz` with its register 0 not taken, and a meter screen
   redrawn 20 times a second that wasn't. Without the hook both were gone. Reason: *likely* the hook's state sync inside an IT block. Count calls and frames without memory-read hooks.
+- **Generator run playback needs a six-clock prefetch budget** (scope: `gen.v` engine 6 and `genuser.h`):
+  at 20 MS/s, 125 MHz gives intervals of six or seven clocks. Address registration and both RAM stages take
+  three clocks. Fetch the next pair while the current one plays. `gw_gen_runs` checks the DAC pins for
+  adjacent one-tick runs and wrap after a 4096-tick run. Recheck this before increasing the rate limit.
 - **One TD build's slack is one sample, not the design's** (scope: gateware timing, `tools/gw_build.py`, TD 2026.2
   SP1; 2026-12-18): place seeds 0-2 of one design spread up to 0.4 ns, and the build ID alone (a constant in the
   design, `--commit`) moved it as much: 1ae19d28 gave +0.19, +0.14 and +0.12 ns with ID 0000000, +0.34, +0.11 and

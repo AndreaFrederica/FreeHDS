@@ -541,12 +541,29 @@ to its highest point, so Offset sets the middle of those two, not the shape's ze
 
 F1 also reaches DMX, DMX Inv and RDM. These repeat every 8.192 ms with a 176 µs break, a 12 µs mark and 250 kbaud 8N2 data. DMX uses start code zero and 180 slots with the slot number as the value. RDM sends DISC_UNIQUE_BRANCH. These are bench waveforms on Gen Out. A physical DMX bus requires an appropriate differential transceiver.
 
+**Draw samples** with [the offline editor](../tools/awg_draw.html) or pass --direct to tools/awg_file.py.
+AWG2 holds each point until the next point. Choose 8192 points for one DAC table entry per point. With fewer
+points each receives floor or ceil of 8192 / count entries. Legacy AWG1 files use periodic linear interpolation
+and have a 1024-point limit. Full accepts up to 8192 direct points. Each file uses 12 + 2 × points bytes.
+
+**Compressed steps (AWG3)** need FreeHDS gateware with FEATURES bit 15. Image `88F7B640` supports
+AWG2 with this firmware and refuses AWG3. In the editor choose AWG3, draw up to 65536 points, and set
+how many sample intervals to hold each point. Shift-drag draws a plateau. The editor merges adjacent equal
+codes and reports how many of the 4096 runs are needed. Every run lasts 1–4096 ticks. A tick is one
+interval at the selected sample rate. The period is the sum of all durations divided by this rate.
+
+For sequences use `python tools/awg_file.py E:/ --sequence steps.csv --rate 100000 --slot 2`.
+Each CSV row holds `code,ticks` or `start_code,ticks,end_code,repeat` (repeat defaults to 1).
+Codes are integers from 0 to 4095. For example, `2048,10000` holds midscale for 100 ms and
+`0,100,4095,3` plays three 1 ms rising ramps. Ramps include both endpoints. The tool compiles
+ramps and repeats to discrete runs before export. A highly varying trace may fit AWG2 better.
+
 **File playback** uses the second USB drive, FREEHDS AWG. The original FREEHDS drive remains read-only. From the project directory run `python tools/awg_file.py E:/` with the AWG drive letter to create a 1 kHz sine. Add `--csv samples.csv --rate 1024000 --slot 1` for a custom period, one normalized amplitude from −1 to +1 per line, without a header or repeated endpoint. Eject the drive after writing. With generator output off, press System on the generator, choose WAVE0.AWG through WAVE9.AWG and select Load now. Review amplitude, offset and load before enabling output. The files survive shutdown. Load the desired file again after boot.
 
 Each file holds 2–1024 uniformly spaced 12-bit samples. The firmware linearly interpolates the period, including the wrap to its first point, into 8192 14-bit DDS entries. The repetition frequency is the file sample rate divided by the input point count. The SCPI block upload below retains step-and-hold playback.
 
 Arb also plays a **waveform of your own**, drawn or loaded in the Arbitrary workspace of Fyfar's OpenOSC Panel or sent
-with OpenOSC's `SOUR:ARB:DATA` ([scpi.md](scpi.md#arbitrary-waveform)): 2 to 1024 points, played over USB only (BLE
+with OpenOSC's `SOUR:ARB:DATA` ([scpi.md](scpi.md#arbitrary-waveform)): 2 to 8192 points in Full, uploaded over USB only (BLE
 can't carry the upload). It shows as Wave **User, N points**, the preview draws it, and the Frequency row becomes
 **Sample rate** (1 S/s to 20 MS/s; F2 edits it): the waveform repeats at the rate divided by its points. Point value 0
 is the low level and 4095 the high one, so Amplitude and Offset work as for the other shapes. Left/Right on the Wave row

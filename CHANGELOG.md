@@ -6,6 +6,8 @@ History was squashed on 2026-11-30 and again on 2026-12-01 (the old commits: tag
 
 ## Unreleased
 
+- Full supports 8192 direct points (AWG2) and up to 4096 timed steps (AWG3) with the offline waveform editor.
+  AWG3 playback requires FreeHDS gateware with FEATURES bit 15.
 - Pack translated labels as 9-bit symbols. The full build now requires its matching SPI0 font pack with the translation index.
 
 - Re-entering the meter after leaving it during the initial 500 ms restarts U15 correctly.
