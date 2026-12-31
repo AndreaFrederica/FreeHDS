@@ -214,6 +214,42 @@ One concern is the AT32 ROM bootloader. The application can use PA2/PA3 for the 
 
 Has anyone tested a swap or XMC timing on this board? Board revisions, part numbers and startup observations would help. The upstream 1 MiB HDS242S is a useful reference. [Upstream model notes](https://github.com/jlpoltrack/FreeHDS/blob/1b0f85d375b50e0bbad68727f338a3c22a30d537/docs/models.md#the-1-mb-boards)
 
+### A. Could an AT32 feed the original LCD through a short FPGA FIFO?
+
+The current MCU renders five 48-row bands through a 7.5 KiB buffer. The EG4X20 holds one 320 × 240 × 4-bit UI frame (37.5 KiB) and combines it with the traces. That frame takes 38 of the 64 ERAM9K blocks. The current design budgets all 64, plus all 16 ERAM32K blocks for acquisition. [MCU renderer](https://github.com/AndreaFrederica/FreeHDS/blob/791078354e4f473387893e45b170f03dcd93b9ad/src/frame.c) · [FPGA memory budget](https://github.com/AndreaFrederica/FreeHDS/blob/791078354e4f473387893e45b170f03dcd93b9ad/docs/gateware-plan.md#L42)
+
+![Current and proposed HDS272S display paths](images/at32-display.png)
+
+I would keep the mainboard, EG4X20 and LCD. With the AT32 in 224 KiB mode, the MCU could render into a back buffer while DMA feeds the front buffer to a new FPGA FIFO over XMC. The FPGA would keep panel timing and trace composition. This requires continuous scanout even for a static menu, frame-boundary swaps, and a replacement for the existing screenshot reader's random access to the stored UI frame. [Screen readback](https://github.com/AndreaFrederica/FreeHDS/blob/791078354e4f473387893e45b170f03dcd93b9ad/gateware/rtl/shot.v)
+
+| Illustrative AT32 SRAM allocation | KiB |
+| --- | ---: |
+| Current static allocation less the band buffer, before porting | 50.3 |
+| Two 4-bit UI frames | 75 |
+| Additional FFT scratch | 32 |
+| Additional history and sample storage | 48 |
+| Stack allowance | 8 |
+| **Unallocated before port-specific costs** | **10.7** |
+
+At 38,400 bytes per frame, 30, 60, 66.5 and 100 frames/s require 1.15, 2.30, 2.55 and 3.84 MB/s of UI payload respectively. FreeHDS targets about 66.5 Hz. During active pixels, 6.58 MHz at 4 bits/pixel consumes 3.29 MB/s. A full 2 KiB FIFO covers about **0.62 ms** at that rate. The current GD32 code cites 0.17 µs per 16-bit write (~11.8 MB/s). The deciding measurement is the longest gap between AT32 DMA bursts under simultaneous acquisition, USB and other bus traffic. [Panel timing](https://github.com/AndreaFrederica/FreeHDS/blob/791078354e4f473387893e45b170f03dcd93b9ad/gateware/rtl/panel.v#L4) · [GD32 write timing](https://github.com/AndreaFrederica/FreeHDS/blob/791078354e4f473387893e45b170f03dcd93b9ad/src/lcd.c#L82)
+
+If two ERAM9K blocks suffice for the FIFO, replacing the 38-block store could free **36 blocks**. In 512 × 16 mode that is 36 KiB. Dedicating all of it to one 8-bit channel gives a theoretical ceiling of **102,400 samples** including the current 65,536. This needs a new capture controller, address mapping and timing validation. FFT or filter buffers would compete for the same space.
+
+I would first bring up SWD, power hold, clocks and XMC on the existing gateware, then verify SPI, USB, the meter, calibration and recovery. Next I would verify the SRAM setting by readback, test double buffering, and instrument FIFO underruns before changing capture depth. Has anyone measured DMA service gaps or tried flow control on this XMC bus?
+
+### B. Could an LCD interposer add external memory without replacing the MCU?
+
+A second experiment could keep the GD32 and put a small board **between the mainboard LCD connector and the original panel**. A companion FPGA with SDRAM or PSRAM could own display refresh and store captured records. This would avoid routing new wires under the EG4X20 BGA. Both options are proposals awaiting bench tests.
+
+![LCD interposer with external RAM and a proposed return path](images/lcd-interposer.png)
+
+1. **Start with RGB pass-through.** Verify the connector pinout, pitch, voltages, clock edge, reset, initialization, backlight and clearance. A replacement printed bracket could provide space. Mirror RGB565, pixel clock, DE and sync into RAM while keeping the original display working. One RGB565 frame takes 150 KiB. This gives screen history only. [Current LCD outputs](https://github.com/AndreaFrederica/FreeHDS/blob/791078354e4f473387893e45b170f03dcd93b9ad/gateware/rtl/fh_top.v#L26)
+2. **Move refresh to the adapter.** With custom gateware at both ends, reuse the connector for a framed link carrying UI updates, trace columns, control messages and tagged sample blocks. The companion drives the LCD locally. It could recreate low-speed panel controls from serialized commands. Moving UI storage off the EG4X20 would also require moving or redesigning composition and screenshot readback.
+3. **Prove readback.** The present RTL drives the LCD pins as outputs. Check the PCB for buffers and the FPGA bank for bidirectional support before trying a turnaround protocol or a separate return wire. Test arbitration, sequence numbers, CRC, overflow reporting and record retrieval under load.
+4. **Measure capture bandwidth.** For scale, 16 MiB of usable sample RAM holds 16,777,216 one-byte samples, about 67 ms at 250 MS/s. Sustaining that rate requires 250 MB/s before overhead. A 16-bit link at the existing 6.58 MHz pixel clock carries at most 13.16 MB/s at one transfer per clock. I would start with stopped records, segmented transfers or decimated data and measure the link and RAM bandwidth while the LCD is scanning.
+
+Does anyone have a verified LCD connector drawing, signal-integrity measurements at higher clocks, or experience with a compact FPGA and external RAM that fits this enclosure? I would particularly like to know which pins can safely carry a return channel and whether the extra switching affects analog noise.
+
 ## Proposed PR order
 
 1. Start with the meter digit selector and range bar, with English previews and focused tests.
