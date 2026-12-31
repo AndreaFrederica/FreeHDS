@@ -128,7 +128,47 @@ These changes were already present in the comparison above. I only counted the t
 - **Shared settings code.** Read-only descriptors handle availability and saved preferences for persistence, interpolation and thin traces. Several settings exports now walk a table of field offsets and share formatting code.
 - **Flash placement.** `CODE_PATH(HOT)` and `CODE_PATH(COLD)` let a function declare its placement. Moving infrequent menu actions, diagnostics and file operations out of zero-wait flash leaves space there for time-critical code. The linker checks the boundary.
 - **Scratch RAM.** Decoder bits and mutually exclusive FFT, XY, Bode and other analysis buffers share an 8 KiB union with a compile-time size check. Decoded events live separately so a host can still read them while a plot is open.
-- **Build profiles.** CMake switches cover Chinese, digit styles, handheld analysis, SCPI spectrum queries, Record, the keypad and probe shortcuts. With an internal index, `compact` keeps Chinese and both digit styles and omits the keypad, Record and SCPI spectrum queries. It leaves 3,336 bytes free. The English-only `minimal` profile leaves 28,736 bytes.
+
+### How much room does each cut leave?
+
+I rebuilt 14 configurations from 7910783 with Arm GCC 13.3.0, Release and SPI0 fonts. Each row below keeps all previous cuts. The gain depends on which features still share code.
+
+![Free application flash after each cumulative cut](images/profiles.png)
+
+| Cumulative change | App size | Step saving | Free flash |
+| --- | ---: | ---: | ---: |
+| Full | 391,032 B | — | **136 B** |
+| Remove keypad | 389,832 B | 1,200 B | **1,336 B** |
+| Remove Record | 387,440 B | 2,392 B | **3,728 B** |
+| Remove SCPI spectrum (compact) | 386,936 B | 504 B | **4,232 B** |
+| Remove Chinese | 380,220 B | 6,716 B | **10,948 B** |
+| Remove Plex digits | 378,884 B | 1,336 B | **12,284 B** |
+| Remove handheld analysis | 362,808 B | 16,076 B | **28,360 B** |
+| Remove probe shortcuts (minimal) | 362,432 B | 376 B | **28,736 B** |
+
+**Alternative builds.** Each row starts from full. Compact keeps Chinese and both digit styles.
+
+| Configuration | App size | Free flash |
+| --- | ---: | ---: |
+| Plex digits only | 390,336 B | 832 B |
+| Seven-segment only (classic) | 389,784 B | 1,384 B |
+| Compact, internal index | 387,832 B | 3,336 B |
+| English only, both digit styles | 384,380 B | 6,788 B |
+| English only, seven-segment only | 382,980 B | 8,188 B |
+| Plex only, handheld analysis off | 373,868 B | 17,300 B |
+
+**Earlier development builds.** These local logs predate the 9-bit conversion and AWG integration. The feature set changed during development, so the figures give historical context.
+
+| Earlier configuration | Free flash |
+| --- | ---: |
+| Full after FFT layout fixes | 160 B |
+| Plex only | 896 B |
+| Seven-segment only | 1,448 B |
+| Compact | 4,224 B |
+| English only | 10,496 B |
+| English and seven-segment only | 11,896 B |
+| Plex only, handheld analysis off | 17,400 B |
+| Full with separate warning LED control | 24 B |
 
 Switching to `-Oz` produced no further reduction locally. I plan to repeat the size checks with the project's Arm GNU 15.3.Rel2 toolchain before submitting a PR. Stage 0 and both loader binaries matched byte for byte across the profiles. All 20 targeted host tests passed on Windows with sanitizers disabled, including checks for all 445 translations, corrupt-index fallback, UI rendering and waveform file I/O.
 
