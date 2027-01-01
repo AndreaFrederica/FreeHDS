@@ -899,6 +899,7 @@ static void full_scope(const char *dir, const char *name, int nmeas, bool both, 
     static const char *const names[] = {"Pk-pk", "Mean", "Period", "Min", "Freq", "Rise", "Duty", "Amp"};
     static const char *const values[] = {"-888.8 mV", "-888.8 mV", "888.8 ms", "-888.8 mV", "~888.8 kHz", ">888.8 us", "88.8 %", "-888.8 mV"};
     mock_view();
+    strcpy(view.volts, "DMM DC -188.88mV");
     for (int i = 0; i < nmeas; i++) {
         view.meas_name[i] = names[i];
         strcpy(view.meas_value[i], values[i]);

@@ -395,7 +395,7 @@ static void meas_strips(const ui_scope_view_t *v, int *bottom) {
 static int strip_load(const ui_scope_view_t *v) {
     int refs = ref_read && (v->refs & ~v->ref_below) ? 1 : 0;  // drawn by us, not by our gateware: they show round the texts
     int meas = !v->readouts ? 0 : v->meas_both ? 2 * ((v->nmeas + 1) / 2) : (v->nmeas + 1) / 2;
-    return meas + (v->cursors ? 3 : 0) + (v->decode[0] ? 2 : 0) + (v->toast[0] ? 2 : 0) + refs;
+    return meas + (v->cursors ? 3 : 0) + (v->decode[0] ? 2 : 0) + (v->toast[0] ? 2 : 0) + (v->volts[0] ? 1 : 0) + refs;
 }
 
 static void scopy(char *o, size_t n, const char *s) {
