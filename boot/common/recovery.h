@@ -44,6 +44,14 @@ bool confirm(struct storage *s);
 bool nor_open(struct storage *s);
 void service_init(bool usb_ok);
 void service_poll(void);
+// Whole VE APP region, including erased trailing pages.
+#define OWON_CRC 0x5b79d004U
+#define OWON882_CRC 0x08bebf02U
+#define OPENHDS_CRC 0xf8209c11U
+static inline bool stock_vectors(uint32_t crc, uint32_t sp, uint32_t pc) {
+    return pc == 0x0800c945 && ((crc == OWON_CRC && sp == 0x2000ffd8) ||
+           ((crc == OWON882_CRC || crc == OPENHDS_CRC) && sp == 0x2000fde8));
+}
 bool stock_ready(void);
 bool stock_platform(uint32_t tail_crc);
 bool service_busy(void);

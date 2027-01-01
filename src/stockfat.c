@@ -60,6 +60,9 @@ static uint32_t entry(const struct vol *v, uint32_t c) {
 enum stockfat stockfat_range(uint32_t from, uint32_t to) {
     struct vol v;
     if (!volume(&v) || v.data > from) return SF_UNREADABLE;
+#ifdef BIOS_DISK
+    if (to > v.data + v.n * v.cluster) return SF_UNREADABLE;
+#endif
     for (uint32_t c = (from - v.data) / v.cluster; c < v.n && v.data + c * v.cluster < to; c++) {
         if (entry(&v, c + 2U) != 0U) return SF_USED;
     }

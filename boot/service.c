@@ -7,12 +7,52 @@
 #include "scpi.h"
 #include "spi1_hw.h"
 #include <string.h>
+#ifdef BIOS_DISK
+#include "loader/drop.h"
+#include "crc32.h"
+#else
+#define BIOS_PAYLOAD SLOT_BYTES
+#endif
 static struct storage store = {.internal = (const uint8_t *)SLOT_A_BASE};
 static bool trial;
 static bool available, receiving, pending;
 static uint32_t offset, stamp;
 #ifdef UBL_SPI1_AB
 static uint32_t destination;
+#ifdef BIOS_PAIR
+static uint32_t disk_for(uint32_t slot) {
+    return slot == EXT_A ? DISK_A : slot == EXT_B ? DISK_B : 0;
+}
+
+// Stage 0 already switches the journal target atomically. Use that same decision for the disk.
+static uint32_t current_slot(void) {
+    struct ubl_txn_snapshot j;
+    if (!available || !ubl_txn_load(&store.io, &j)) return 0;
+    if (!j.valid || j.record.type == UBL_IMAGE_NONE) return trial ? 0 : EXT_A;
+    uint32_t sum;
+    memcpy(&sum, store.internal + SLOT_IMAGE_MAX, 4);
+    if (j.record.type != UBL_IMAGE_LOADER || j.record.image_crc != sum ||
+        j.record.state != (trial ? UBL_TXN_TRYING : UBL_TXN_NORMAL)) return 0;
+    return disk_for(j.record.target) ? j.record.target : 0;
+}
+uint32_t service_disk_address(void) { return disk_for(current_slot()); }
+
+static bool disk_ok(uint32_t slot, uint32_t expected) {
+    uint32_t addr = disk_for(slot), sum = 0;
+    uint8_t block[256];
+    if (!addr) return false;
+    for (unsigned i = 0; i < DROP_BYTES; i += sizeof block) {
+        if (!store.io.read(NULL, addr + i, block, sizeof block)) return false;
+        sum = crc32(sum, block, sizeof block);
+    }
+    return sum == expected;
+}
+bool service_disk_ok(void) {
+    uint32_t sum;
+    memcpy(&sum, store.internal + 264, 4);
+    return disk_ok(current_slot(), sum);
+}
+#endif
 // Read only. Never call inactive_slot() for a status query: it can seed slot A.
 const char *service_mirror(void) {
     struct ubl_txn_snapshot j;
@@ -22,7 +62,7 @@ const char *service_mirror(void) {
     return j.record.target == EXT_A ? "Slot A" : j.record.target == EXT_B ? "Slot B" : "Unknown";
 }
 bool service_trial(void) { return trial; }
-uint32_t service_received(void) { return pending ? SLOT_BYTES : receiving ? offset : 0; }
+uint32_t service_received(void) { return pending ? BIOS_PAYLOAD : receiving ? offset : 0; }
 #else
 #define destination NEW_IMAGE
 #endif
@@ -56,13 +96,28 @@ static int start(const scpi_req_t *r) {
     receiving = true;
     return SCPI_OK;
 }
+static bool append_page(const uint8_t *buf, unsigned n) {
+    uint32_t a = destination + offset;
+#ifdef BIOS_PAIR
+    if (offset >= SLOT_BYTES) a = disk_for(destination) + (offset - SLOT_BYTES);
+#endif
+    if (offset > BIOS_PAYLOAD || n > BIOS_PAYLOAD - offset ||
+        (!(offset % 4096) && !store.io.erase(NULL, a, 4096)) || !store.io.program(NULL, a, buf, n)) {
+        receiving = false;
+        return false;
+    }
+    offset += n;
+    stamp = board_millis();
+    return true;
+}
+
 static int put(const scpi_req_t *r, scpi_out_t *out) {
     const char *p = r->params;
     char t[12];
     long pos;
     uint8_t buf[64];
     if (!receiving || !scpi_param_next(&p, t, sizeof t) || !scpi_param_long(t, &pos) || pos < 0 ||
-        (uint32_t)pos >= SLOT_BYTES || pos % 64 || strlen(p) != 128)
+        (uint32_t)pos >= BIOS_PAYLOAD || pos % 64 || strlen(p) != 128)
         return SCPI_ERR_EXEC;
     if ((uint32_t)pos == offset) {
         for (unsigned i = 0; i < 128; i++) {
@@ -75,22 +130,22 @@ static int put(const scpi_req_t *r, scpi_out_t *out) {
             else
                 buf[i / 2] = x << 4;
         }
-        uint32_t a = destination + offset;
-        if ((!(offset % 4096) && !store.io.erase(NULL, a, 4096)) || !store.io.program(NULL, a, buf, 64)) {
-            receiving = false;
-            return SCPI_ERR_EXEC;
-        }
-        offset += 64;
-        stamp = board_millis();
+        if (!append_page(buf, sizeof buf)) return SCPI_ERR_EXEC;
     }
     scpi_out_int(out, offset);
     return SCPI_OK;
 }
 static int end(const scpi_req_t *r, scpi_out_t *out) {
     (void)r;
-    if (!receiving || offset != SLOT_BYTES)
+    if (!receiving || offset != BIOS_PAYLOAD)
         return SCPI_ERR_EXEC;
     receiving = false;
+#ifdef BIOS_PAIR
+    uint32_t expected;
+    if (!store.io.read(NULL, destination + 264, &expected, sizeof expected) || !disk_ok(destination, expected))
+        return SCPI_ERR_EXEC;
+
+#endif
     if (!prepare(&store))
         return SCPI_ERR_EXEC;
     pending = true;
@@ -98,6 +153,24 @@ static int end(const scpi_req_t *r, scpi_out_t *out) {
     scpi_out_str(out, "OK");
     return SCPI_OK;
 }
+#ifdef BIOS_DISK
+#include "loader/drop.h"
+// Feed the already verified file to the same inactive-slot transaction as WinUSB.
+bool drop_loader(void) {
+    if (start(NULL) != SCPI_OK) return false;
+    while (offset < BIOS_PAYLOAD) {
+        if (!drop_next()) goto failed;
+        for (unsigned i = 0; i < 512 && offset < BIOS_PAYLOAD; i += 256)
+            if (!append_page(drop_window() + DROP_BUFFER + i, 256)) goto failed;
+    }
+    char reply[8];
+    scpi_out_t out = {.buf = reply, .cap = sizeof reply};
+    return end(NULL, &out) == SCPI_OK;
+failed:
+    receiving = false;
+    return false;
+}
+#endif
 static int info(const scpi_req_t *r, scpi_out_t *out) {
     (void)r;
     scpi_out_int(out, UBL_PROFILE);
@@ -139,16 +212,25 @@ static int status(const scpi_req_t *r, scpi_out_t *out) {
     scpi_out_int(out, st.crc == GWI_STOCK_CRC && st.state == FF_DONE && st.job == FF_CRC);
     return SCPI_OK;
 }
-static int accept(const scpi_req_t *r, scpi_out_t *out) {
-    (void)r;
-    if (!trial || !available || !confirm(&store))
-        return SCPI_ERR_EXEC;
+bool service_keep(void) {
+    if (!trial || !available || receiving) return false;
+#ifdef BIOS_PAIR
+    if (!service_disk_ok()) return false;
+#endif
+    if (!confirm(&store)) return false;
     trial = false;
     MAILBOX[2] = 0;
+    return true;
+}
+static int accept(const scpi_req_t *r, scpi_out_t *out) {
+    (void)r;
+    if (!service_keep()) return SCPI_ERR_EXEC;
     scpi_out_str(out, "OK");
     return SCPI_OK;
 }
-static const scpi_cmd_t commands[] = {{":UBL:PROBE", NULL, probe, NULL}, {":UBL:CONFIRM", NULL, accept, NULL},
+static const scpi_cmd_t commands[] = {
+
+                                      {":UBL:PROBE", NULL, probe, NULL}, {":UBL:CONFIRM", NULL, accept, NULL},
                                       {":UBL:INFO", NULL, info, NULL},   {":UBL:START", start, NULL, NULL},
                                       {":UBL:PUT", NULL, put, NULL},     {":UBL:END", NULL, end, NULL},
                                       {":UBL:GOLD", golden, NULL, NULL}, {":UBL:FPGA", NULL, status, NULL}};
@@ -162,7 +244,11 @@ void service_init(bool usb_ok) {
     }
 }
 void service_poll(void) {
+#ifdef BIOS_PAIR
+    if (trial && board_millis() - stamp > 60000)
+#else
     if (trial && board_millis() - stamp > 15000)
+#endif
         handoff_jump(0x08000000, MAILBOX_LOADER);
     ff_poll();
     if (receiving && board_millis() - stamp > 30000)

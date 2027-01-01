@@ -13,6 +13,8 @@ const struct patch_report *patch_report(void);
 void patch_scan(void);
 bool patch_poll(void);
 bool patch_freehds(void);
+uint32_t stock_layout(uint32_t primary, uint32_t golden, uint32_t window);
+uint32_t stock_slot(void);
 const char *patch_running(void);
 const char *patch_target(void);
 void patch_reload(void);

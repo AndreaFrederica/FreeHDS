@@ -3,6 +3,13 @@
 
 #include <string.h>
 
+#ifdef BIOS_DISK
+#define WRITABLE true
+#define OUT_SIZE 64U
+#else
+#define WRITABLE (M.lun != 0)
+#define OUT_SIZE USBD_MPS_MSC_OUT
+#endif
 #define CBW_SIG 0x43425355U  // "USBC"
 #define CSW_SIG 0x53425355U  // "USBS"
 #define CBW_LEN 31U
@@ -64,7 +71,7 @@ static void dead(void) {
 void msc_out(const uint8_t *pkt, unsigned n) {
     if (M.st == S_RECEIVE) {
         unsigned offset = M.received;
-        if (n != USBD_MPS_MSC_OUT || offset > MSC_SECTOR - n) { dead(); return; }
+        if (n != OUT_SIZE || offset > MSC_SECTOR - n) { dead(); return; }
         memcpy(M.buf + offset, pkt, n);
         __atomic_signal_fence(__ATOMIC_SEQ_CST);
         M.received = (uint16_t)(offset + n);
@@ -180,18 +187,22 @@ static uint32_t scsi_data(const uint8_t *cb) {  // bytes now in buf for the host
                                         'H', 'D', 'S', '2', '5', 'S', ' ', 'D', 'r', 'i', 'v', 'e', ' ', ' ', ' ', ' ',
                                         '1', '.', '0', '0'};
         memcpy(M.buf, inq, sizeof inq);
+#ifdef BIOS_DISK
+        memcpy(M.buf + 8, "FreeHDS BIOS Update     ", 24);
+#else
         if (M.lun) memcpy(M.buf + 8, "FreeHDS Wave Files      ", 24);
+#endif
         return give(sizeof inq, cb[4]);
     }
     case 0x1A:  // MODE SENSE(6): the header only, write protected
         memset(M.buf, 0, 4);
         M.buf[0] = 3;
-        M.buf[2] = M.lun ? 0 : 0x80;
+        M.buf[2] = WRITABLE ? 0 : 0x80;
         return give(4, cb[4]);
     case 0x5A:  // MODE SENSE(10)
         memset(M.buf, 0, 8);
         M.buf[1] = 6;
-        M.buf[3] = M.lun ? 0 : 0x80;
+        M.buf[3] = WRITABLE ? 0 : 0x80;
         alloc = (uint32_t)cb[7] << 8 | cb[8];
         return give(8, alloc);
     case 0x1E:  // PREVENT ALLOW MEDIUM REMOVAL: nothing to lock
@@ -230,8 +241,8 @@ static uint32_t scsi_run(const uint8_t *cb, uint32_t *read_bytes, bool *write) {
     uint8_t op = cb[0];
     if (op != 0x03) M.sense[M.lun].sk = K_NONE;  // REQUEST SENSE reports the one before it
     if (is_simple(op)) return scsi_data(cb);
-    if (M.lun && op == 0x35) return 0;  // SYNCHRONIZE CACHE: writes complete before CSW
-    *write = M.lun && op == 0x2A;
+    if (WRITABLE && op == 0x35) return 0;  // SYNCHRONIZE CACHE: writes complete before CSW
+    *write = WRITABLE && op == 0x2A;
     if (*write || op == 0x28 || op == 0x08) {  // READ(10), READ(6)
         uint32_t lba = op != 0x08 ? be32(cb + 2) : (uint32_t)(cb[1] & 0x1F) << 16 | (uint32_t)cb[2] << 8 | cb[3];
         uint32_t n = op != 0x08 ? (uint32_t)cb[7] << 8 | cb[8] : (cb[4] ? cb[4] : 256U);

@@ -70,7 +70,16 @@ void update_feed(void) { board_watchdog_feed(); }
 
 // --- USART0: the internal header, where the BLE bridge sits (8N1 at UART_LINK_BAUD, replies only, "\r\n" as stock) ----
 
+#ifdef BIOS_DISK
+#include "drop.h"
+#include "crc32.h"
+extern uint8_t disk_ram[];
+extern const uint32_t disk_crc;
+_Static_assert(sizeof(struct line_rx) <= DROP_BYTES, "UART overlay");
+#define uart (*(struct line_rx *)disk_ram)
+#else
 static struct line_rx uart;
+#endif
 static volatile uint32_t uart_rx_ms;  // when a byte last arrived (the pass that took it from the DMA ring)
 static char uart_reply[128];
 
@@ -212,6 +221,46 @@ static const char *launch_app(void) {
 }
 #endif
 
+#ifdef BIOS_DISK
+bool drop_active;
+
+// All USB interrupts must be disabled before switching the queue's lifetime.
+static void restore_console(void) {
+    drop_active = false;
+    memset(&uart, 0, sizeof uart);
+    uart_dma_start();
+    usb_init();
+}
+
+bool drop_enter(void) {
+    struct storage s;
+    if (update_dry_run() || service_busy() || update_receiving() || update_run_requested() ||
+        !nor_open(&s) || !usb_detach()) return false;
+#ifdef BIOS_PAIR
+    uint32_t overlay = service_disk_address();
+#else
+    uint32_t overlay = DROP_BASE;
+#endif
+    if (overlay && s.io.read(NULL, overlay, disk_ram, DROP_BYTES) && crc32(0, disk_ram, DROP_BYTES) == disk_crc) {
+        __DSB();
+        __ISB();
+        if (drop_open()) {
+            drop_active = true;
+            if (usb_init()) return true;
+        }
+    }
+    restore_console();
+    return false;
+}
+
+bool drop_leave(bool install) {
+    usb_detach();
+    bool ok = drop_close(install);
+    restore_console();
+    return ok;
+}
+#endif
+
 int main(void) {
     board_power_hold();
     board_watchdog_feed();
@@ -240,6 +289,9 @@ int main(void) {
     else if (update_image_ok(&why)) handoff_jump(APP_ENTRY(), APP_MAIL());
 #endif
 
+#ifdef BIOS_DISK
+    memset(&uart, 0, sizeof uart);
+#endif
     uart_init();  // soon: the bridge sleeps after 1 s of a low TX line
     board_run_led_init(false);
     scpi_init(usb_serial(), VERSION);
@@ -264,14 +316,21 @@ int main(void) {
     for (;;) {
         board_watchdog_feed();
         usb_poll();
-        uart_poll();
+#ifdef BIOS_DISK
+        if (!drop_active)
+#endif
+            uart_poll();
         uint32_t now = board_millis();
         update_poll(now);  // a stalled job fails after 30 s: the power key below works again (review C1)
 #ifdef UBL_PROFILE
         service_poll();
 #endif
 #ifdef UBL_SPI1_AB
-        bios_poll(now, uart.head == uart.tail && now - uart_rx_ms >= UART_GAP_MS && !usb_tx_busy());
+        bool idle = false;
+#ifdef BIOS_DISK
+        idle = drop_active;
+#endif
+        bios_poll(now, idle || (uart.head == uart.tail && now - uart_rx_ms >= UART_GAP_MS && !usb_tx_busy()));
 #else
         ui_poll(now);
         start_poll(&f1_armed);

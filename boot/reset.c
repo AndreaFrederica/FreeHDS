@@ -93,7 +93,16 @@ void boot_reset(void) {
         for (;;)
             board_watchdog_feed();
     struct storage s = {.internal = (const uint8_t *)SLOT_A_BASE, .replace = replace};
-    enum action a = nor_open(&s) ? recover(&s) : (intact(s.internal) ? RESCUE : STOP);
+    bool nor = nor_open(&s);
+#ifdef STAGE_USB_RESCUE
+    extern bool rescue_keys(void);
+    extern void rescue_usb(struct storage *, bool) __attribute__((noreturn));
+    if (rescue_keys()) rescue_usb(&s, nor);
+#endif
+    enum action a = nor ? recover(&s) : (intact(s.internal) ? RESCUE : STOP);
+#ifdef STAGE_USB_RESCUE
+    if (a == STOP) rescue_usb(&s, nor);
+#endif
     if (a == STOP) {
         board_run_led_init(true);
         for (;;)

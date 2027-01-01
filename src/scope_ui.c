@@ -69,7 +69,12 @@ static uint32_t cards_start;  // the F-key or arrow that brought the cards up
 static bool cards_on;         // a latch, not a deadline (no wrap); fill() copies it into the view it clears
 #define CARDS_MS 4000U
 
-static bool box_open(void) { return view.msg_title || autoset_active() || selfcal_active() || gateware_ui_writing(); }
+static bool box_open(void) {
+#ifdef UBL_SPI1_AB
+    if (sysmenu_msg_shown()) return true;
+#endif
+    return view.msg_title || autoset_active() || selfcal_active() || gateware_ui_writing();
+}
 
 // F1-F4 and the arrows bring up the cards: their titles say what the arrows move (owner, 2026-12-05). Not under a
 // message or progress box: the trim results' table reaches into the cards' rows
@@ -872,6 +877,11 @@ SLOW static void op_action(uint16_t id) {
         else sk_level_50(buf, sizeof buf);
         menu.depth = 0;
         toast(buf, "", board_millis());
+#ifdef UBL_SPI1_AB
+    } else if (id == UI_SYS_BIOS) {
+        sysmenu_action(id);
+        force = true;
+#endif
     } else if (id == UI_SYS_ABOUT) {
         view.msg_title = "About";
         about_text = sysmenu_about();
@@ -954,7 +964,7 @@ static bool op_enabled(uint16_t id) {
     case UI_TRGOUT_LEVEL: return trigout() != TRIGOUT_COMP;
     case UI_CH1_ON: return scope_can_hide_ch1();
     case UI_CH2_ON: case UI_CH1_VDIV: case UI_CH2_VDIV: case UI_TB_SCALE: case UI_TRIG_EDGE:
-    case UI_TRIG_SWEEP: case UI_TRIG_SAVE: case UI_DISP_READOUTS: case UI_SYS_BRIGHTNESS: case UI_SYS_ABOUT:
+    case UI_TRIG_SWEEP: case UI_TRIG_SAVE: case UI_DISP_READOUTS: case UI_SYS_BRIGHTNESS: case UI_SYS_ABOUT: case UI_SYS_BIOS:
     case UI_GEN_OUTPUT: case UI_SYS_DIM: case UI_SYS_AUTOOFF: case UI_SYS_DEFAULTS: case UI_SYS_WAKE: case UI_SYS_SCHEME: case UI_SYS_LANGUAGE:
     case UI_GEN_FREQ: case UI_GEN_AMP: case UI_GEN_OFFSET: case UI_GEN_SHAPE: case UI_DEC_PROTO:
         return true;
@@ -1820,6 +1830,9 @@ static void paint(void) {
     else
 #endif
         ui_scope_draw(&view, &menu);
+#ifdef UBL_SPI1_AB
+    sysmenu_msg_draw();
+#endif
     // The overlay itself can be covered by a table, menu or plot.
     enum meter_func target = meter_target();
     if (meter_display && target >= METER_DCA && target <= METER_ACMA)
@@ -2072,6 +2085,12 @@ void scope_ui_key(int key, uint32_t now) {
 #ifndef FREEHDS_NO_ANALYSIS
     if (analysis_active()) {
         analysis_key(key);
+        force = true;
+        return;
+    }
+#endif
+#ifdef UBL_SPI1_AB
+    if (sysmenu_msg_key(key) != SYSMENU_KEY_FREE) {
         force = true;
         return;
     }

@@ -52,6 +52,7 @@
 #include "selfcal_hw.h"
 #include "selfcal_scpi.h"
 #include "settings.h"
+#include "sysmenu.h"
 #include "shots.h"
 #include "slots.h"
 #include "logs_app.h"
@@ -493,6 +494,14 @@ int main(void) {
             if (loader_mgr_ready()) uart_loader_requested = true;
             else log_printf("no loader installed: :SYSTem:LOADer ignored");
         }
+#ifdef UBL_SPI1_AB
+        if (sysmenu_bios_requested() && !gateware_busy() && res_flash_may_write()) {
+            autoset_cancel();
+            scope_relay_release();
+            settings_flush();
+            leave_for_loader(boardmap()->stage0_base, MAILBOX_LOADER);
+        }
+#endif
         if ((loader_requested && !usb_tx_busy()) || (uart_loader_requested && !uart_scpi_busy())) {
             log_printf("into the loader (%s)", loader_requested ? "USB" : "UART");
             leave_for_loader(boardmap()->stage0_base, loader_requested ? MAILBOX_LOADER : MAILBOX_LOADER_UART);

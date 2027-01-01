@@ -19,6 +19,18 @@ SECTIONS
 {
   /* the version tag at LOADER_TAG_OFF, read by slots.c and the tools (a longer vector table fails the link here) */
   .vectors : { KEEP(*(.vectors)) . = LOADER_TAG_OFF; KEEP(*(.loader_tag)) } > FLASH
+#ifdef BIOS_DISK
+  .disk : {
+    disk_ram = .;
+    *msc.c.obj(.text* .rodata*) *drop.c.obj(.text* .rodata*) *measure.c.obj(.text* .rodata*)
+    *drop_nor.c.obj(.text* .rodata*) *stockfat.c.obj(.text* .rodata*)
+    . = ALIGN(4);
+    disk_end = .;
+    . = MAX(., disk_ram + 8448);
+  } > RAM
+  ASSERT(SIZEOF(.disk) == 8448, "USB disk exceeds UART overlay")
+  .disk_crc : { disk_crc = .; LONG(0); } > FLASH
+#endif
   .text : { *(.text*) *(.slow.text*) *(.rodata*) . = ALIGN(4); } > FLASH  /* SLOW (src/hot.h) in a shared file */
   .ARM.exidx : { *(.ARM.exidx*) } > FLASH
   .bss (NOLOAD) : { _sbss = .; *(.bss*) *(COMMON) . = ALIGN(4); _ebss = .; } > RAM

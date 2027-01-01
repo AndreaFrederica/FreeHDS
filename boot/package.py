@@ -36,6 +36,13 @@ def build(profile, spi1_ab=False):
     body=loader.ljust(40956,bytes([255]))
     update=body+pack('<I',crc32(body))
     Path('loader.ubl').write_bytes(update)
+    if spi1_ab and version >= 42:
+        disk = Path('loader.disk').read_bytes()
+        check(len(disk) == 8448 and crc32(disk) == unpack_from('<I', body, 264)[0], 'mismatched disk image')
+        # The original .ubl stays usable by SWD and the ARM lab. Distribute only full.ubl.
+        payload = update + disk + pack('<4I', 0x324b5344, version, len(update), len(disk)) + bytes(236)
+        Path('full.ubl').write_bytes(payload + pack('<I', crc32(payload)))
+        print('full.ubl: paired BIOS + disk,', len(payload)+4, 'bytes')
     magic=0x4f53434c
     c=crc32(app)
     commit=pack('<4I',magic,len(app),c,0xffffffff^magic^len(app)^c)

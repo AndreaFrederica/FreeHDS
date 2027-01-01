@@ -64,9 +64,11 @@ static bool request(uint32_t slot) {
 }
 
 static bool load_stock(bool owon) {
-    // OWON requires the full audited flash window. A stock-only FreeHDS
-    // application can use the original design from either verified slot.
-    if (!request(FF_PRIMARY) && (owon || !request(FF_GOLDEN))) return false;
+    // For an OWON application only use the slot validated with its entire SPI1 layout.
+    if (owon) {
+        uint32_t slot = stock_slot();
+        if (slot == FF_SIZE || !request(slot)) return false;
+    } else if (!request(FF_PRIMARY) && !request(FF_GOLDEN)) return false;
     // Never retry on failure. Require a stable non-FreeHDS READY before handoff.
     uint32_t start = board_millis();
     while (board_millis() - start < 500) board_watchdog_feed();

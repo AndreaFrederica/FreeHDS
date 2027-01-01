@@ -465,6 +465,9 @@ void ui_menu_keys(const ui_menu_t *m, ui_key_t keys[4]) {
         }
     } else {
         keys[0] = (ui_key_t){it->name, verbs[it->kind], UI_ACCENT, on};
+#ifdef UBL_SPI1_AB
+        if (it->id == UI_SYS_BIOS) keys[0] = (ui_key_t){"BIOS", "Open", UI_ACCENT, on};
+#endif
         if (it->kind == UI_ITEM_CHOICE) {
             keys[1] = (ui_key_t){it->name, "Previous", 0, on};
         }

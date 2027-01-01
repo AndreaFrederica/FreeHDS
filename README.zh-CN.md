@@ -1,57 +1,128 @@
 # FreeHDS · full
 
-FreeHDS 是 OWON HDS 系列手持示波器的开源固件，集成双通道示波器、万用表和 S 型号的信号发生器。本分支包含数学通道、任意波形播放、可选的 FPGA 设计，以及采用 **V4 分区布局的通用引导程序（UBL）**。
+[English](README.md) · [上游 FreeHDS](https://github.com/jlpoltrack/FreeHDS) · [仪器使用指南](docs/user-guide.md) · [SCPI](docs/scpi.md) · [开发与测试](docs/development.md)
 
-[仪器使用指南](docs/user-guide.md) · [V4 首板与恢复指南](docs/ubl/11-bringup-guide.md) · [验证报告](docs/ubl/10-test-report.md) · [SCPI 命令](docs/scpi.md)
+FreeHDS 为 OWON 手持仪器提供双通道示波器、万用表和信号发生器（S 型号）功能。**full 分支重写了引导流程、Flash 分区分配、启动镜像选择和升级恢复逻辑**，同时扩展了数学通道和任意波形功能。新版引导主要面向配备 512 KiB MCU Flash 的 **HDS272S VE**。
+
+**可以启动上游 FreeHDS 镜像吗？可以。** V4 SPI1 A/B BIOS 能导入适配 512 KiB 机型、带 V3 前导页的上游 `app.bin`，无需重新编译。上游 0.26.0 和 0.27.0 已在 ARM 仿真中启动。原生 V4 主程序已在一台 HDS272S 上实机启动。[查看上游镜像导入方法](#启动上游-freehds-镜像)。
 
 > [!WARNING]
-> **V4 首次安装会替换原厂 Bootloader 和当前应用。** 安装中断可能需要拆机通过 SWD 恢复。先保存同一台仪器的完整备份，确保探针和供电可靠。V3 的网页刷写器、安装包和更新命令不能用于 V4。实验固件可能导致设备无法启动或测量结果异常，使用者需自行承担风险。
-
-[English](README.md) · [上游 FreeHDS](https://github.com/jlpoltrack/FreeHDS) · [SPI1 双槽实验说明](docs/ubl/12-spi1-ab.md)
+> 首次安装 V4 会替换现有引导程序和主程序。操作前请断开测量线和输出，双读并比对同一台仪器的 MCU、选项字节和两颗外部 Flash，保留 SWD 恢复条件。安装中断可能需要 SWD 救援。实验固件的测量精度仍需验证。
 
 ## 与上游的差异
 
-以 [c8c3ddc](https://github.com/jlpoltrack/FreeHDS/tree/c8c3ddcc17aa6e5be18fa67b688cba1339e2267f) 为比较基线。以下容量只针对 HDS272S VE。本分支还包含数学通道和扩展的任意波形功能。
+[上游 V3 基线](https://github.com/jlpoltrack/FreeHDS/tree/c8c3ddcc17aa6e5be18fa67b688cba1339e2267f) 保留 OWON 引导程序，两个 Loader 槽都在 MCU 内部。full 的 V4 SPI1 A/B 方案从复位入口接管启动，把两份 BIOS 镜像移到外部 SPI1 Flash，给原生主程序多留出 **68 KiB**。
 
-| 项目 | 上游 V3 | V4 SPI0（已上机） | V4 SPI1 A/B（实验） |
-|---|---|---|---|
-| 复位入口 | 原厂 BL → V3 Stage 0 | 自研 Stage 0 | 支持 SPI1 的新 Stage 0 |
-| Loader | 内部两个 32 KiB 槽 | 内部运行区 40 KiB，数据 Flash 保存候选与备份 | FPGA Flash 尾部两个 40 KiB 槽，内部 40 KiB 运行区 |
-| APP | 382 KiB 含前导页 | 450 KiB | 原生 450 KiB，上游包仍受 V3 大小限制 |
-| 安装上游 APP | 上游更新器 | 不支持 | 本分支更新器加 `--upstream`，已仿真验证 0.26.0 和上游源码构建的 0.27.0 |
-
-V37 实验版把 Stage 0 的代码限制在 6 KiB，保留 8 KiB 分区和原有 Stage 1 地址。Stage 1 通过 SCPI 提供 BIOS 功能，`:UBL:BIOS?` 返回当前有效的镜像格式。支持原生 V4、上游 V3，以及[同机原厂 V8.6.4 备份](docs/ubl/02-stock-app-compatibility.md)。仅有一个 APP 区，安装会替换现有应用。暂不支持原厂 `.upp` 封装。
-
-**V37 启动前 FPGA 选择** 所有启动入口均在跳转前检查 APP 兼容性。已测上游 V3 和本分支 V4 均支持 Map 1，自研扩展版仍是 Map 1。FreeHDS 也可以使用原厂驱动。OWON V8.6.4 只按原厂环境支持。在 F3 硬件页按右键，检查正在运行的 FPGA、两个镜像槽及原厂校验范围。符合条件时可以临时重载原厂镜像。普通自研 Primary 加原厂 Golden 的组合仍不能直接启动原厂 APP。[适用条件与模拟验证](docs/ubl/08-fpga-recovery.md)。
-
-**图形 BIOS** 按住 F1 开机，松开后用 F1 至 F4 切换启动、固件、硬件和恢复页。上下键选择，PLAY 执行，BACK 返回启动页。屏幕使用内置英文字体。详见[按键说明与仿真截图](docs/ubl/12-spi1-ab.md)。
-
-**已安装的 V29 不能通过单独更新 Loader 迁到 SPI1 A/B。** 实验版需要匹配的 Stage 0，现有 SWD 工具拒绝安装实验包。下文默认指 SPI0 版。实验版的[构建、启动选择和限制](docs/ubl/12-spi1-ab.md)单独说明。
-
-## 先确认设备布局
-
-Git 分支 `full` 和 CMake 预设 `full` 同名。预设选择应用功能和外部字库。**新构建目录默认使用 V3**，只有显式设置 `-DUBL=ve`、`vg` 或 `at` 才构建 V4。不同布局请使用独立的构建目录。
-
-| 当前设备 | 要做的事 | 对应入口 |
+| HDS272S VE | 上游 V3 | full · V4 SPI1 A/B |
 |---|---|---|
-| 原厂系统 | 了解机型支持与首次备份 | [机型列表](docs/models.md) · [SWD 接线](docs/hardware/README.md#connecting-to-the-mcu-swd) |
-| FreeHDS V3 | 保留原厂引导和双 Loader 槽，更新应用 | [V3 安装与恢复](docs/install-recovery.md) · [V3 更新器](tools/oscupdate.py) |
-| HDS272S V3，512 KiB | 评估迁移到 V4 | [同机备份与 SWD 预检](docs/ubl/11-bringup-guide.md) |
-| 已安装 V4 | 检查或更新 APP、Loader | [V4 更新器](tools/ublupdate.py) · [协议与确认流程](docs/ubl/07-update-protocol.md) |
+| 上电流程 | OWON → V3 Stage 0 → Loader → APP | UBL Stage 0 → Stage 1 BIOS → 校验通过的 APP |
+| 引导程序存储 | 内部两个 32 KiB 槽 | 外部两个 40 KiB 槽，内部一个 40 KiB 执行区 |
+| 主程序容量 | 382 KiB，含 V3 前导页 | 原生 V4 为 450 KiB，导入 V3 时仍受原布局限制 |
+| 主程序向量表 | `0x0800D800` | 原生 V4 位于 `0x0800C800`，上游 V3 位于 `0x0800D800` |
+| 升级工具 | `tools/oscupdate.py` | 与布局匹配的 `tools/ublupdate.py` |
+| FPGA 兼容性 | 由 APP 驱动处理 | Stage 1 在交接前检查 APP 与 FPGA，按需加载原厂逻辑 |
 
-同一台 HDS272S 迁移前后都可能显示 FreeHDS 0.26.0 和 Loader V29。进入 Loader 后查询 `:LOAD:LAY?`，返回值第三项是布局号。VE 的 V4 正常响应为 `0800C800,460800,4,0`。无法确定布局时先停止写入。
+**A/B 双槽用于 BIOS，主程序只有一个槽。** 安装上游 APP 会替换当前 APP。切回 full 时需要重新安装原生包。主程序写入期间断电，可能需要在 BIOS 中重新上传。
+
+## V4 存储布局
+
+Stage 0 负责校验 BIOS 和处理升级恢复。Stage 1 在 MCU 内部运行，检查 APP 和 FPGA 的兼容性，再把控制权交给主程序。正常开机会自动启动有效的 APP，交接后 BIOS 不再运行。
+
+| MCU 地址范围，右端不含 | 容量 | 用途 |
+|---|---:|---|
+| `0x08000000–0x08002000` | 8 KiB | Stage 0 预留区，代码上限 6 KiB |
+| `0x08002000–0x0800C000` | 40 KiB | Stage 1 BIOS 执行区，含 CRC |
+| `0x0800C000–0x0800C800` | 2 KiB | APP 提交记录页 |
+| `0x0800C800–0x0807D000` | 450 KiB | 当前安装的 APP |
+| `0x0807D000–0x08080000` | 12 KiB | 保留设备记录和校准数据 |
+
+第一次更新 BIOS 时，先把当前可用版本保存到外部 A 槽，再把新版写入 B 槽。后续更新直接写入非活动槽。Stage 0 将有变化的页复制到内部执行区。试运行若未得到确认，下次启动会回退。Stage 0 可选启用 WinUSB 救援，U 盘升级由 Stage 1 提供。详见 [SPI1 分区与恢复测试](docs/ubl/12-spi1-ab.md)。
+
+## 启动上游 FreeHDS 镜像
+
+在 BIOS 中查询 `*IDN?`，确认返回值包含 `SPI1-AB`，再确认 `:LOAD:LAY?` 的第三个字段为 `4`。准备上游发布的 V3 主程序文件，先运行离线检查。请勿使用整机安装镜像，也不要用上游 V3 网页刷写器覆盖 V4 引导。
+
+```sh
+python3 tools/ublupdate.py ve path/to/upstream/app.bin --upstream
+```
+
+工具会检查 OSLP 前导页、OSAT 标记、长度和向量表，然后在原文件前加一页 2 KiB 的返回代码。
+
+| 地址 | 导入上游 APP 后的作用 |
+|---|---|
+| `0x0800C800` | 新增返回页。上游执行 `:SYST:LOAD` 时经此页回到 Stage 0，再进入 BIOS。 |
+| `0x0800D000` | 上游原文件起点。整个文件逐字节保留，可选择从前导页启动。 |
+| `0x0800D800` | 上游主程序的原始向量表，也是 BIOS 默认启动入口。 |
+
+两个入口都启动同一份 APP。确认设备布局匹配且已备份后，才在上面的命令末尾加 `--apply` 实际安装。V3 和 V4 的测量日志环长度不同，切换前请导出日志。外置字库需要单独核对。未来上游格式如有变化，需重新验证。
+
+| V40 识别上游 V3 主程序 | 原生 V4 的 System 菜单 |
+|---|---|
+| ![上游主程序和前导页入口](docs/images/v40-upstream.png) | ![重启进入 BIOS](docs/images/v40-reboot.png) |
+
+## 启动前自动切换 FPGA（OWON / OpenHDS）
+
+从 V41 起，HDS272S VE 的 Stage 1 BIOS 会在启动 APP 前运行 FPGA 兼容补丁。可以把 FreeHDS 逻辑保留在 Primary，把原厂逻辑备份在 Golden。启动受支持的原厂或 OpenHDS 主程序时，BIOS 会按需临时加载原厂逻辑，无需手动进入 F3，也无需每次重刷 FPGA Flash。
+
+| 准备启动的 APP | BIOS 如何处理当前 FPGA |
+|---|---|
+| 原生 FreeHDS V4、已测试的上游 V3 0.26.0 和 0.27.0 | 这些 APP 均声明支持 Map 1。若正在运行 FreeHDS Map 1，则继续使用。若原厂逻辑已就绪，则使用原厂驱动。 |
+| OWON V8.6.4、V8.8.2 和 OpenHDS HDS272S V8 Build 30469525 | 核对同机记录和已知 SPI1 布局。若正在运行 FreeHDS Map 1，则从校验通过的原厂槽重载。自研 Primary 配原厂 Golden 时选择 Golden。 |
+
+补丁保留 APP 原始字节，只改变 FPGA 当前运行的配置。校验失败、FreeHDS 映射未知或重载超时，BIOS 会停止交接。**切回 FreeHDS Primary 通常需要完全断电再开机**，原厂逻辑无法执行 FreeHDS 的重载命令。V3 和 V4 表示 MCU 存储布局，不能据此判断 FPGA 版本。
+
+**大容量 MCU 双系统规划**　当前 512 KiB 机型只保留一套 APP。后续若支持能同时容纳两套 APP 的 MCU，计划让用户在 BIOS 中选择 FreeHDS 或 OWON / OpenHDS，并根据所选系统调整 FPGA 加载流程。届时会验证能否在启动 FreeHDS 前自动切回自研 Primary，省去手动断电。
+
+自动切换已在 ARM 仿真中测试，实机重载时序仍待验证。详见[已验证的 FPGA 布局和切换条件](docs/ubl/08-fpga-recovery.md)与[原厂 APP 兼容范围](docs/ubl/02-stock-app-compatibility.md)。
+
+## 进入和使用 BIOS
+
+**按住 F1 开机**，或在原生 SPI1 A/B 主程序的示波器、万用表、信号发生器模式下进入 **Settings → System → Reboot to BIOS**。按 F1 确认，F4 取消。上图来自 ARM 仿真。
+
+- **F1 Boot** 选择已校验的入口，按 PLAY 启动，仅本次生效。
+- **F2 Firmware** 查看镜像格式、入口、长度、CRC 和 BIOS 事务记录。
+- **F3 Hardware** 检查 MCU、USB 和 FPGA。按右键查看 FPGA 槽位和手动重载选项。正常启动时 BIOS 自动检查兼容性。
+- **F4 Recovery** 校验镜像或重新进入恢复模式。按右键打开实验性的 [U 盘升级](docs/ubl/13-bios-disk.md)。V42 起，将更高版本的 `full.ubl` 直接拖到根目录，安全弹出后按 PLAY 安装。松开按键，试启动后 60 秒内再按 PLAY 确认。按 BACK 或超时会一起回退 BIOS 和 U 盘模块。
+
+## 构建与离线验包
+
+分支和 CMake 预设都叫 `full`。预设负责选择 APP 功能和字体，**全新构建默认仍是 V3**。要构建 VE SPI1 A/B 版本，请显式指定以下参数。需要 CMake 3.25+、Arm GNU Toolchain 15.3.Rel2 和 Python 3。
+
+```sh
+cmake --preset full -B build-v43 -DUBL=ve -DUBL_SPI1_AB=ON -DLOADER_VERSION=43
+cmake --build build-v43 --target ubl_images -j8
+python3 tools/ublupdate.py ve build-v43/full.ubl
+python3 tools/ublupdate.py ve build-v43/app.bin
+```
+
+以上命令仅构建和离线验包。请将 `app.commit` 与 `app.bin` 放在同一目录。更新 BIOS 使用包含 U 盘模块的 `full.ubl`，另行保留外置字库 `ui-font.bin`。设备端解析 UPP 还需要单独提供解析器源码。
+
+## Stage 0 USB 救援（实验性）
+
+**仅适用于 VE SPI1 A/B，默认关闭，救援入口和 USB 传输尚未实机验证。** 在上面的 CMake 配置命令末尾加上 `-DSTAGE_USB_RESCUE=ON`，再构建 `ubl_images`。设备必须已通过 SWD 安装带救援功能的 `stage0.bin`。日常更新 `full.ubl` 不会替换 Stage 0。请保留 SWD 恢复条件。
+
+1. 按住 **SAVE + SYSTEM** 开机，进入后松开。正常恢复流程返回 `STOP` 时也会自动进入救援。用 USB 数据线连接电脑，设备使用 WinUSB 控制端点 EP0（`1209:0003`），不会出现 U 盘。
+2. 运行 `python3 tools/ubl_rescue.py build-v43/full.ubl` 离线验包。确认使用可信的本机兼容固件后，安装 PyUSB 和 libusb，在命令末尾加 `--apply` 才会写入。写入期间保持供电，成功后松开救援按键并重新开机。
+3. [救援程序](boot/rescue.c) 先在 SRAM 中收齐 40 KiB Loader 核心，检查镜像头和 CRC32，再写入内部 Flash、读回比对并重置 A/B 记录。**即使传入完整包，也不会修复 `loader.disk`。** 磁盘模块不匹配时，U 盘功能仍可能不可用。若外部记录重置失败，旧镜像可能在下次启动时恢复。
+
+Arch WSL 下 Arm GCC 15.3.1 的 `-Os` 和 `-Oz` 构建结果相同。Stage 0 从 3704 B 增至 5309 B，距 6 KiB 链接上限还剩 835 B，静态 RAM 占用 40968 B。[离线测试](tests/ubl_rescue.c) 覆盖分包、异常输入、写入失败和镜像恢复。USB 枚举、按键和断电恢复仍需实机验证。
+
+## 安装、更新与恢复
+
+| 当前设备 | 下一步 |
+|---|---|
+| 原厂系统或上游 V3 | 先阅读[机型列表](docs/models.md)、[SWD 接线](docs/hardware/README.md#connecting-to-the-mcu-swd)和 [V3 安装指南](docs/install-recovery.md)。安装 V4 需要单独迁移。 |
+| V4 SPI0，包括 V29 | SPI1 A/B 使用不同的 Stage 0，单刷 Loader 无法迁移。[ubl_swd.py](tools/ubl_swd.py) 仅适用于早期 V3 → SPI0 流程，会拒绝 SPI1 包。 |
+| V4 SPI1 A/B V42+ | 使用匹配的 UBL 工具。BIOS 只接受更高版本，试运行可按 PLAY 确认或由 WinUSB 工具确认。请保持供电和 USB 连接。参阅[首板与恢复指南](docs/ubl/11-bringup-guide.md)。 |
+
+[OWON 和 OpenHDS 兼容实验](docs/ubl/02-stock-app-compatibility.md) 仅覆盖已审计的部分 V8 镜像，需要同机记录和匹配的 FPGA 内容。导入 APP 不会恢复原厂引导程序。通过 U 盘导入时还需按[操作说明](docs/ubl/13-bios-disk.md)准备校验文件。
 
 ## 硬件验证范围
 
-| V4 配置 | 目标 | 当前证据 |
-|---|---|---|
-| `ve` | GD32F303，512 KiB | 一台 HDS272S 从 V3 经 SWD 迁移成功。整片回读一致，核心复位后进入 APP，FPGA 就绪，主循环和 LCD 帧计数持续增加 |
-| `vg` | GD32F303，1 MiB | 构建和仿真通过，尚未实机验证 |
-| `at` | AT32F403A，1 MiB | 实验性移植，仿真复用 GD32 外设模型，尚未实机验证，见 [AT32 移植说明](docs/ubl/09-at32-porting.md) |
-
-VE 仍需验证完整断电冷启动、USB 救援、实机回滚和测量精度。原厂 HDS272S V8.6.4 APP 仅在指定备份和模拟环境中验证过引导，依赖匹配的设备记录与 FPGA 内容。V4 只保留一个 APP 区，不能在原厂 APP 和 FreeHDS 之间直接切换。详见[原厂兼容条件](docs/ubl/02-stock-app-compatibility.md)。
-
-原有 V3 项目覆盖 HDS25、HDS242 和 HDS272 系列，具体板型和实测范围见[机型说明](docs/models.md)。HDS2102、HDS2202 使用不同 ADC，不支持安装。
+- **V43 实机验证**已通过 SWD 安装启用 USB 救援的 Stage 0、BIOS 和配套 U 盘模块。HDS272S VE 的 512 KiB MCU 回读一致，内核复位后原有 APP 正常运行，帧计数递增，FPGA 就绪。本次测试覆盖正常启动路径。
+- **一台 HDS272S VE 实机**已通过 SWD 从 V29 SPI0 迁移到 V40 SPI1 A/B。512 KiB 整片读回一致，末尾 12 KiB 保持不变。内核复位后原生 APP 在 `0x0800C800` 运行，主循环计数持续增加，FPGA 报告就绪。
+- **ARM 仿真**已验证上游 0.26.0 和 0.27.0 显示首帧、返回 V40 BIOS，再经前导页启动。原生 APP 的三个仪器模式均通过重启菜单测试。
+- **仍需实机验证**的项目包括上游 APP 启动、断电冷启动、掉电回退、U 盘升级和测量精度。VG、AT 的适用范围见[硬件兼容性](docs/ubl/03-hardware-compatibility.md)。
 
 ## 仪器功能
 
@@ -75,55 +146,9 @@ FPGA 负责采集、触发和波形绘制。MCU 识别正在运行的 FPGA 设�
 
 MCU 迁移工具不会安装 FPGA 镜像。菜单中恢复原厂 FPGA 只影响 FPGA，不能恢复原厂 MCU 引导程序或应用。操作前阅读 [FPGA 安装与恢复](docs/gateware.md)。
 
-## V4 存储布局
+## TODO
 
-HDS272S VE 将 V3 的两个内部 Loader 槽改为单个常驻 Loader，APP 空间从 382 KiB 增至 **450 KiB**。以下地址均为起始地址。
-
-| MCU 地址 | 大小 | 内容 |
-|---|---:|---|
-| `0x08000000` | 8 KiB | Stage 0，复位入口和 Loader 恢复逻辑 |
-| `0x08002000` | 40 KiB | 常驻 Loader，包含末尾 CRC |
-| `0x0800C000` | 2 KiB | APP 提交记录 |
-| `0x0800C800` | 450 KiB | 一个应用镜像 |
-| `0x0807D000` | 12 KiB | 保留原机升级标志、设备记录和校准数据 |
-
-V4 从外部数据 Flash 的旧日志尾部预留 96 KiB，区间为 `[0x67F000, 0x697000)`，供事务记录、Loader 暂存、备份和预留空间使用。若已有日志或 FAT 分配，请先导出并检查。工具不会自动搬移日志。其他容量见[完整分区表](docs/ubl/04-flash-layout.md)。
-
-## 构建与离线验包
-
-在仓库根目录使用 CMake 3.25+、Arm GNU Toolchain 15.3.Rel2 和 Python 3。下面是 Linux 或 WSL 下的 VE 构建，依赖和 CMSIS 下载说明见[开发指南](docs/development.md)。
-
-```sh
-cmake --preset full -G "Unix Makefiles" -DUBL=ve -B build-ve
-cmake --build build-ve -j8
-python3 tools/ublupdate.py ve build-ve/loader.ubl
-python3 tools/ublupdate.py ve build-ve/app.bin
-```
-
-最后两条命令只检查文件。核对 `build-ve/partitions.txt` 中的型号和地址，保留配套的 `stage0.bin`、`loader.ubl`、`app.commit` 和 `app.bin`。不要直接刷入 `loader.bin`。外部字库 `ui-font.bin` 单独管理。
-
-## 安装、更新与恢复
-
-### 从 V3 迁移到 V4
-
-当前 [SWD 工具](tools/ubl_swd.py) 仅适配已核对的 HDS272S_1、512 KiB、V3 启动向量和 KiraLive CMSIS-DAP。断开所有测量线和输出线，使用仪器自身供电。按[首板指南](docs/ubl/11-bringup-guide.md)准备当前设备的双读备份，包括 MCU、选项字节、数据 Flash 和 FPGA Flash。原厂历史备份不能代表当前 V3 状态。
-
-将 `BACKUP` 换成备份目录。以下命令均不连接探针，分别检查备份、生成安装与恢复计划，并用 Tcl 模型演练写入边界。
-
-```sh
-python3 tools/re/backup.py --check BACKUP
-python3 tools/ubl_swd.py BACKUP --build build-ve
-python3 tools/ubl_swd.py BACKUP --restore-v3
-python3 tests/ubl_swd_model.py BACKUP
-```
-
-实际写入需显式指定对应方向的计划摘要，详见[首板指南](docs/ubl/11-bringup-guide.md)。任一阶段断电都可能需要 SWD 恢复。恢复 V3 仅还原 MCU 代码，无法撤回外部存储变化。
-
-### 已安装 V4 的设备
-
-- **更新 APP** 时保留相邻的 `app.commit`。确认布局和型号匹配后，给上面的 APP 验包命令加上 `--apply` 才会通过 USB 更新。更新中断后可尝试按住 F1 开机进入 Loader，再重传完整包。
-- **更新 Loader** 时使用更高版本的 `loader.ubl`，构建时显式递增 `LOADER_VERSION`。主机在试运行阶段核对设备与版本并确认。更新时只连接一台仪器，保持供电和 USB 连接。详见[更新协议](docs/ubl/07-update-protocol.md)和[掉电恢复](docs/ubl/06-power-loss-recovery.md)。
-- **无法进入 Loader** 时，Stage 0 自身没有 USB。如果内部 Loader 和外部备份均不可用，需要 SWD。请保留同机备份和探针。
+- [ ] 在大容量 MCU 上设计双 APP 分区和 BIOS 启动菜单，验证两个方向的 FPGA 切换，重点测试从原厂逻辑切回 FreeHDS Primary。
 
 ## 更多资料
 

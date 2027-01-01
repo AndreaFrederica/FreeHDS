@@ -19,9 +19,9 @@ Stage 0 负责复位、事务恢复和交接。VE 实测 3704 B，4 KiB 与 6 Ki
 - F3 读 MCU ID、内部 Flash 容量、FPGA 标识、SPI1 JEDEC ID 和 USB 配置状态。PLAY 重新检测，右键进入 [FPGA 检查与临时重载](08-fpga-recovery.md)。Ready / other 表示 FPGA 已就绪但没有识别到 FreeHDS 标识。
 - F4 支持校验 APP、校验内部 BIOS、通过 Stage 0 重新进入救援。没有手动擦写或还原入口。实际上传使用主机工具。
 
-传输中禁用菜单操作。试运行由主机确认，确认前跳过显示。若 FPGA 未就绪仍可使用串口，按键松开后再按 F1 可无屏启动有效应用。
+传输中禁用菜单操作。V42 起，试运行可在屏幕上按 PLAY 确认，也可通过 WinUSB 工具确认。若 FPGA 未就绪仍可使用串口，按键松开后再按 F1 可无屏启动有效应用。
 
-查询 `:UBL:BIOS?` 返回 HDS272S,VE,SPI1-AB 和 FREEHDS_V4、UPSTREAM_V3、OWON864 或 INVALID。原厂应用只接受[已核对的同机 V8.6.4 备份](02-stock-app-compatibility.md)，入口为 0800C800。三个格式共用一个 APP 区。
+查询 `:UBL:BIOS?` 返回 HDS272S,VE,SPI1-AB 和 FREEHDS_V4、UPSTREAM_V3、OWON864、OWON882、OPENHDS30469525 或 INVALID。V39 支持[同机 V8.6.4 备份与指定升级包](02-stock-app-compatibility.md)，原厂和 OpenHDS 入口为 0800C800。所有格式共用一个 APP 区。
 
 ## 两个槽和一个运行区
 
@@ -35,18 +35,20 @@ Stage 0 负责复位、事务恢复和交接。VE 实测 3704 B，4 KiB 与 6 Ki
 | SPI1 | `[0x190000,0x192000)` | 8 KiB | 两个交替提交的 4 KiB 事务扇区 |
 | SPI1 | `[0x192000,0x19C000)` | 40 KiB | Loader A |
 | SPI1 | `[0x19C000,0x1A6000)` | 40 KiB | Loader B |
-| SPI1 | `[0x1A6000,0x200000)` | 360 KiB | 不使用 |
+| SPI1 | `[0x1A6000,0x1A9000)` | 12 KiB | [BIOS U 盘模块](13-bios-disk.md) A，使用前 8448 字节 |
+| SPI1 | `[0x1A9000,0x1AC000)` | 12 KiB | U 盘模块 B，使用前 8448 字节 |
+| SPI1 | `[0x1AC000,0x200000)` | 336 KiB | 未分配 |
 
-总共使用 SPI1 尾部 88 KiB。首次申请先检查 JEDEC 和空白区。没有有效事务时只允许空白区初始化。两个槽的版本和 CRC 由镜像与事务记录校验，CRC 不提供签名认证。未确认的试运行重启后回退，已确认槽可修复损坏的内部运行副本。首次成功保存之前没有外部备份，读不到有效记录或有效镜像时仍可能需要 SWD。
+事务区与 A/B 槽共使用 SPI1 尾部 88 KiB。V42 起配套的 U 盘模块各预留三个扇区，跟随同一个事务记录切换。首次申请先检查 JEDEC 和空白区。没有有效事务时只允许空白区初始化。两个槽的版本和 CRC 由镜像与事务记录校验，CRC 不提供签名认证。未确认的试运行重启后回退，已确认槽可修复损坏的内部运行副本。首次成功保存之前没有外部备份，读不到有效记录或有效镜像时仍可能需要 SWD。
 
-现有 V29 采用 SPI0 保存事务。SPI1 版的 Stage 0、Loader 标记和事务格式均有变化，不能单独替换 Loader。原生 V4 APP 仍按缩短后的日志区构建。上游 V3 APP 可使用完整的 1175 个日志扇区，因此从旧 SPI0 方案迁移之前必须先处理旧事务，切回旧架构也要重新检查日志尾部。当前不提供实机迁移。V3 和原生 V4 切换前请导出测量日志，两者日志环长度不同。
+现有 V29 采用 SPI0 保存事务。SPI1 版的 Stage 0、Loader 标记和事务格式均有变化，不能单独替换 Loader。原生 V4 APP 仍按缩短后的日志区构建。上游 V3 APP 可使用完整的 1175 个日志扇区，因此从旧 SPI0 方案迁移之前必须先处理旧事务，切回旧架构也要重新检查日志尾部。已在一台 HDS272S VE 上完成专用 SWD 迁移，仓库中的 `tools/ubl_swd.py` 仍只支持旧的 SPI0 目标。V3 和原生 V4 切换前请导出测量日志，两者日志环长度不同。
 
 ## 直接使用上游 APP 文件
 
 ```sh
-cmake --preset full -G "Unix Makefiles" -B build-preboot -DUBL=ve -DUBL_SPI1_AB=ON -DLOADER_VERSION=37
+cmake --preset full -G "Unix Makefiles" -B build-preboot -DUBL=ve -DUBL_SPI1_AB=ON -DLOADER_VERSION=42
 cmake --build build-preboot -j8
-python3 tools/ublupdate.py ve build-preboot/loader.ubl
+python3 tools/ublupdate.py ve build-preboot/full.ubl
 python3 tools/ublupdate.py ve path/to/app.bin --upstream
 ```
 
@@ -73,4 +75,8 @@ python3 tests/ubl_bios_lab.py ../hds272s/simulator build-preboot BACKUP
 
 第一项通过模拟设备记录测试三种格式的传输。第二项使用同机备份验证原厂启动和 Golden 单字节变化时的拒绝路径。仅使用本地备份，仓库不分发原厂固件。
 
-仿真加速用于等待总线稳定的周期计数器。测试涵盖首帧、返回、非法地址拒绝、前导页启动、串口传输 V38、确认和邻区保护。尚未验证冷启动时 FPGA 释放引脚的时序、SPI1 总线竞争、真实掉电和 USB 枚举。固定等待时间不能证明总线空闲。未实机部署。
+仿真加速用于等待总线稳定的周期计数器。测试涵盖首帧、返回、非法地址拒绝、前导页启动、串口传输 V38、确认和邻区保护。尚未验证冷启动时 FPGA 释放引脚的时序、SPI1 总线竞争、真实掉电和 USB 枚举。固定等待时间不能证明总线空闲。
+
+## V40 验证记录
+
+一台 HDS272S VE 已从 V29 SPI0 迁移到 V40 SPI1 A/B，写入后回读 SPI1 尾部 448 KiB 和 MCU 全部 512 KiB。内核复位后原生 V4 APP 主循环运行，FPGA 就绪。另用 V40 重跑上游 0.26.0 和 0.27.0 的 ARM 仿真，均显示首帧、返回 BIOS，并从 V3 前导页再次启动。上游 APP 的实机验证仍待完成。

@@ -40,9 +40,14 @@ static bool vectors_ok(uint32_t len) { return update_vectors_ok(boardmap()->app_
 #define V3_LEAD 0x0800D000U
 #define V3_CODE 0x0800D800U
 #define OWON_COMMIT 0x384e574fU
-#define OWON_CRC 0x5b79d004U
 static uint32_t requested, unit_crc;
 static bool importing_stock;
+
+const char *update_stock_name(void) {
+    uint32_t id;
+    memcpy(&id, update_flash(COMMIT_PAGE + 4), sizeof id);
+    return id == OPENHDS_CRC ? "OPENHDS30469525" : id == OWON882_CRC ? "OWON882" : "OWON864";
+}
 void update_launch_failed(const char *why) {
     requested = 0;
     run_requested = false;
@@ -215,8 +220,8 @@ static bool first_page_ok(void) {
     memcpy(&pc, win + 4, 4);
 #ifdef UBL_SPI1_AB
     if (importing_stock)
-        return !dry && sp == 0x2000ffd8 && pc == 0x0800c945 && length == APP_LINK_END - APP_LINK_BASE &&
-               crc == OWON_CRC && flash_erase_page(COMMIT_PAGE);
+        return !dry && stock_vectors(crc, sp, pc) && length == APP_LINK_END - APP_LINK_BASE &&
+               flash_erase_page(COMMIT_PAGE);
 #endif
     return sp == MAILBOX_ADDR && (pc & 1U) && pc >= APP_LINK_BASE + 264 && pc < APP_LINK_BASE + length &&
            linked_here(win + APP_TAG_OFF) && (dry || flash_erase_page(COMMIT_PAGE));
@@ -422,7 +427,7 @@ static int q_end(const scpi_req_t *req, scpi_out_t *out) {
     if (crc32(0, update_flash(boardmap()->app_base), length) != crc) return fail("CRC mismatch after writing");
 #ifdef UBL_SPI1_AB
     if (importing_stock) {
-        uint32_t token[4] = {OWON_COMMIT, OWON_CRC, unit_crc, 0};
+        uint32_t token[4] = {OWON_COMMIT, crc, unit_crc, 0};
         token[3] = crc32(0, token, 12);
         if (!stock_platform(unit_crc) || !flash_program(COMMIT_PAGE, token, sizeof token))
             return fail("OWON commit refused");
@@ -445,6 +450,40 @@ static int q_end(const scpi_req_t *req, scpi_out_t *out) {
 }
 
 // :LOADer:RUN: start the committed image (after this command's line is done)
+#ifdef BIOS_DISK
+#include "drop.h"
+uint8_t *drop_window(void) { return win; }
+
+// The top half holds FAT metadata while disk mode owns the console.
+bool drop_begin(uint32_t size, uint32_t sum, uint32_t audit, bool stock) {
+    if (dry || run_requested || update_receiving() || service_busy() || size < 266 || size > boardmap()->app_max)
+        return false;
+    // Disk import always uses the original payload and full FPGA compatibility check.
+    importing_stock = stock;
+    if (stock && (size != APP_LINK_END - APP_LINK_BASE || (sum != OWON882_CRC && sum != OPENHDS_CRC) ||
+                  !stock_platform(audit))) {
+        importing_stock = false;
+        return false;
+    }
+    unit_crc = audit;
+    received = base = 0;
+    length = size;
+    crc = sum;
+    state = RECEIVING;
+    return true;
+}
+bool drop_push(const void *p, unsigned n) {
+    if (state != RECEIVING || n > 512 || n > length - received) return false;
+    memcpy(win + (received - base), p, n);
+    received += n;
+    return sync();
+}
+bool drop_finish(void) {
+    char reply[8];
+    scpi_out_t out = {.buf = reply, .cap = sizeof reply};
+    return q_end(NULL, &out) == SCPI_OK;
+}
+#endif
 static int s_run(const scpi_req_t *req) {
     (void)req;
 #ifdef UBL_PROFILE
@@ -489,16 +528,19 @@ static int q_status(const scpi_req_t *req, scpi_out_t *out) {
 }
 
 #ifdef UBL_SPI1_AB
-// Only the audited 450 KiB dump is accepted. Verify the actual board before any erase.
-static int stock_begin(const scpi_req_t *req, scpi_out_t *out) {
-    uint32_t tail;
-    if (dry || service_busy() || update_receiving() || run_requested || strlen(req->params) != 8 ||
-        !parse_hex(req->params, &tail) || !stock_platform(tail)) {
+// Legacy requests select the audited backup. UPP selects a known V8 APP by its padded CRC.
+static int stock_start(const char *params, scpi_out_t *out, bool upp) {
+    uint32_t tail, image = OWON_CRC;
+    char field[9];
+    if (dry || service_busy() || update_receiving() || run_requested || strlen(params) != (upp ? 17U : 8U) ||
+        (upp && (params[8] != ',' || !parse_hex(params + 9, &image) ||
+                 (image != OWON882_CRC && image != OPENHDS_CRC))) ||
+        !scpi_param_next(&params, field, sizeof field) || !parse_hex(field, &tail) || !stock_platform(tail)) {
         scpi_out_str(out, "REFUSED");
         return SCPI_OK;
     }
     length = APP_LINK_END - APP_LINK_BASE;
-    crc = OWON_CRC;
+    crc = image;
     unit_crc = tail;
     importing_stock = true;
     received = base = 0;
@@ -508,11 +550,13 @@ static int stock_begin(const scpi_req_t *req, scpi_out_t *out) {
     scpi_out_str(out, "OK");
     return SCPI_OK;
 }
+static int stock_begin(const scpi_req_t *req, scpi_out_t *out) { return stock_start(req->params, out, false); }
+static int upp_begin(const scpi_req_t *req, scpi_out_t *out) { return stock_start(req->params, out, true); }
 static int bios_info(const scpi_req_t *req, scpi_out_t *out) {
     (void)req;
     if (service_busy() || update_receiving() || dry) return SCPI_ERR_EXEC;
     const char *why;
-    const char *format = !update_image_ok(&why) ? "INVALID" : update_stock() ? "OWON864" :
+    const char *format = !update_image_ok(&why) ? "INVALID" : update_stock() ? update_stock_name() :
                          upstream() ? "UPSTREAM_V3" : "FREEHDS_V4";
     scpi_out_str(out, "HDS272S,VE,SPI1-AB,");
     scpi_out_str(out, format);
@@ -543,6 +587,7 @@ int update_boot_once(uint32_t addr) {
 static const scpi_cmd_t cmds[] = {
 #ifdef UBL_SPI1_AB
     {":UBL:BIOS", NULL, bios_info, NULL},
+    {":UBL:UPP", NULL, upp_begin, NULL},
     {":UBL:OWON", NULL, stock_begin, NULL},
     {":UBL:BOOT", boot_once, boot_list, NULL},
 #endif

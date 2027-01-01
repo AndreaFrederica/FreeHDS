@@ -6,6 +6,10 @@
 #include "board.h"
 #include "clock.h"
 #include "hot.h"
+#ifdef UBL_SPI1_AB
+#include "gateware.h"
+#include "res.h"
+#endif
 #include "keys.h"
 #include "loader_mgr.h"
 #include "modes.h"
@@ -128,7 +132,21 @@ SLOW bool sysmenu_set(uint16_t id, int32_t v) {
     }
 }
 
+#ifdef UBL_SPI1_AB
+static bool ask_bios, bios_requested;
+bool sysmenu_bios_requested(void) { return bios_requested; }
+#endif
+
 SLOW bool sysmenu_action(uint16_t id) {
+#ifdef UBL_SPI1_AB
+    ask_bios = id == UI_SYS_BIOS;
+    if (ask_bios) {
+        confirm = false;
+        msg_title = "Reboot to BIOS?";
+        msg_text = "Stop measuring and turn off\nthe generator output?";
+        return true;
+    }
+#endif
     if (id != UI_SYS_ABOUT && id != UI_SYS_DEFAULTS) return false;
     confirm = id == UI_SYS_DEFAULTS;
     msg_title = confirm ? "Restore defaults?" : "About";
@@ -146,6 +164,9 @@ bool sysmenu_msg_shown(void) { return msg_title != 0; }
 bool sysmenu_msg_tick(void) { return msg_title && sysmenu_about_tick(msg_text); }
 
 void sysmenu_msg_close(void) {
+#ifdef UBL_SPI1_AB
+    ask_bios = false;
+#endif
     msg_title = 0;
     confirm = false;
 }
@@ -153,6 +174,18 @@ void sysmenu_msg_close(void) {
 int sysmenu_msg_key(int key) {
     if (!msg_title) return SYSMENU_KEY_FREE;
     msg_title = 0;
+#ifdef UBL_SPI1_AB
+    if (ask_bios) {
+        ask_bios = false;
+        if (key == KEY_F1) {
+            if (gateware_busy() || !res_flash_may_write()) msg_text = "Busy, try again";
+            else if (!loader_mgr_ready()) msg_text = "BIOS check failed";
+            else bios_requested = true;
+            if (!bios_requested) msg_title = "BIOS";
+        }
+        return SYSMENU_KEY_CLOSED;
+    }
+#endif
     bool restore = confirm && key == KEY_F1;
     confirm = false;
     if (!restore) return SYSMENU_KEY_CLOSED;
@@ -163,6 +196,12 @@ int sysmenu_msg_key(int key) {
 void sysmenu_msg_draw(void) {
     if (!msg_title) return;
     ui_msgbox(msg_title, msg_text, UI_ACCENT);
+#ifdef UBL_SPI1_AB
+    if (ask_bios) {
+        static const ui_key_t keys[4] = {{"BIOS", "Reboot", UI_CH1, true}, {0}, {0}, {"Dialog", "Cancel", 0, true}};
+        ui_softkeys(keys, UI_KEYS_Y, UI_KEYS_H, -1);
+    }
+#endif
     if (confirm) {
         ui_key_t k[4] = {{"Defaults", "Restore", UI_RED, true}, {0}, {0}, {"Dialog", "Cancel", 0, true}};
         ui_softkeys(k, UI_KEYS_Y, UI_KEYS_H, -1);

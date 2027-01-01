@@ -175,7 +175,10 @@ endif()
 
 # The resident loader (src/loader/, docs/loader-and-updates.md), linked once per slot: loader_a.bin, loader_b.bin
 function(add_loader name slot)
-  preprocess_ld(loader.ld.in ${name}.ld DEFS -DLOADER_SLOT=${slot})
+  if(UBL_SPI1_AB AND LOADER_VERSION GREATER_EQUAL 40)
+    set(disk_ld -DBIOS_DISK)
+  endif()
+  preprocess_ld(loader.ld.in ${name}.ld DEFS ${disk_ld} -DLOADER_SLOT=${slot})
   add_executable(${name} src/loader/loader.c src/loader/update.c src/line_rx.c src/uart_baud.c src/uart_rx.c src/uart_dma.c src/loader/log_stub.c src/startup.c src/boardmap.c src/board.c
     src/hw.c src/keys.c src/usb.c src/usb_desc.c src/scpi.c src/flash.c src/flash_policy.c src/crc32.c src/handoff.c src/lcd.c
     src/fpga.c src/ui/gfx.c src/ui/fonts.c src/ui/widgets.c src/ui/loader_screen.c)
@@ -188,7 +191,7 @@ function(add_loader name slot)
     -Wl,--gc-sections -nostartfiles --specs=nano.specs --specs=nosys.specs)
   set_target_properties(${name} PROPERTIES SUFFIX .elf LINK_DEPENDS ${CMAKE_BINARY_DIR}/${name}.ld)
   add_custom_command(TARGET ${name} POST_BUILD
-    COMMAND ${CMAKE_OBJCOPY} -O binary ${name}.elf ${name}.bin
+    COMMAND ${CMAKE_OBJCOPY} -O binary -R .disk ${name}.elf ${name}.bin
     COMMAND ${CMAKE_SIZE} ${name}.elf)
 endfunction()
 if(NOT UBL)

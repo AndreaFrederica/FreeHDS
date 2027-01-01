@@ -3,10 +3,34 @@
 |机型和 MCU|固件|处理|
 |---|---|---|
 |HDS272S，GD32F303VET6|V8.6.4 指定 APP 和同机记录|可选离线元数据，ARM 仿真通过交接，尚未实机验证|
-|HDS272S，GD32F303VET6|V5.7.1、其他版本|拒绝，需独立核对地址、读保护和记录|
+|HDS272S，GD32F303VET6|V5.7.1、其他未列出的版本|拒绝，需独立核对地址、读保护和记录|
 |GD32F303VGT6 或 AT32F403AVGT7 改板|任意原厂 APP|关闭。容量不能确定出厂固件系列|
 
-## 地址依赖
+## V39 的 UpgradePack 导入
+
+V41 在上述机型上增加[双槽联合校验和自动选择](08-fpga-recovery.md)。下表联合 CRC 对应原始单槽布局。仍用出厂备份做主机审计，设备端独立校验当前布局。
+
+仅支持 HDS272S、GD32F303VET6、SPI1 A/B BIOS V39 及以上。设备记录和同机原始备份须为 V8.6.4。不要在原厂 Bootloader、V3 或 V29 上直接刷这个 Loader。
+
+|输入|BIOS 标识|APP 填充后 CRC32|APP 与 SPI1 联合 CRC32|
+|---|---|---|---|
+|[OWON 官网](https://en.owon.com.cn/download.html) HDS272_V8 的 V8.8.2 或对应的 HDS272S-on-V8 原厂包|OWON882|08BEBF02|436AEE41|
+|[OpenHDS](https://github.com/FromAtotheZ/OpenHDS/blob/e2348afa/release/models.md) HDS272S-on-V8 build 30469525 生成的 Scope.upp|OPENHDS30469525|F8209C11|456CFE24|
+|同机 V8.6.4 备份|OWON864|5B79D004|D0E2CC0A|
+
+~~~sh
+python3 tools/ublupdate.py ve Scope.upp
+python3 tools/ublupdate.py ve Scope.upp --owon-backup BACKUP
+python3 tools/ublupdate.py ve Scope.upp --owon-backup BACKUP --apply
+~~~
+
+第一行只识别包，第二行加入同机备份核验，第三行会替换单槽 APP。先保存用户文件和完整备份，按住 F1 开机进入 BIOS，连接一台设备。中途断电需进入救援重新上传。成功后手动按 PLAY 或重启。原厂程序接管后可以修改存储内容。返回 BIOS 需按住 F1 开机。
+
+主机检查包头、文件和分段 CRC、分段边界、发布文件及 APP 的 SHA-256。只对表中精确匹配的官网下载文件允许 HDS272_1。两种原厂包中的 742437 字节 FPGA 数据须与同机备份相同。OpenHDS 包无 FPGA 段。主机将 458684 字节 APP 用 FF 补齐至 460800 字节，发送 `:UBL:UPP? <原备份末区CRC>,<补齐后APP CRC>`，再沿用 LOAD 传输。BIOS 独立核对平台、向量、APP CRC 和 SPI1 窗口。设备端 CRC 用于检测损坏，不能认证来源。BIOS 不写 SPI1、设备记录或校准区。V39 仅支持命令传输。后续版本可在编入 UPP 解析器后使用 [U 盘导入](13-bios-disk.md)。
+
+在 ARM 模拟器里，V8.8.2 和 OpenHDS 首次启动时自行更新末区首字。BIOS 只接受表中三个已知联合 CRC，并以 V8.6.4 首字为基准核对剩余 12284 字节。保留数据盘与设备记录连续启动 V8.8.2、OpenHDS、V8.6.4，每种两次，每次达到 12 帧，三个联合 CRC 均符合表格，末区其余字节和 FPGA 存储未变。只替换设备记录、单独重置数据盘的模拟实验中，V8.6.4 曾保留上一次的 CRC。未在实机验证。
+
+## V8.6.4 地址依赖
 
 APP 是 [0800C800,0807D000) 的 460800 B，保留 FF 填充。SHA-256 为 d737ab8c314551b5bbef1ebc770581058607fff9e5871947428d7725aad87baf。向量 2000FFD8、0800C945。0800C944 进入复位代码，0801F168、0803F260、0803F14C 涉及时钟初始化，0800C930 进入运行库，0803A1BC 为 main。0803A1BE–C6 向 0803AFCC 传入 Flash 基址及 C800 偏移。0803C094 调用 0803C0C4 保持 PA1，08036404 喂狗。
 
@@ -28,7 +52,7 @@ boot/stock_audit.py BACKUP --metadata OUT 在检查备份后排他创建 16 B �
 python3 tools/ublupdate.py ve BACKUP/gd32f303-flash-a.bin --owon-backup BACKUP
 ~~~
 
-默认离线检查。文件也可以是与备份逐字节一致的 450 KiB APP。目录需包含同机 MCU 和 fpgaflash.bin。主机核对 SHA-256、设备记录和组合 CRC。仅显式指定 `--apply` 时连接设备，仅发送 APP。原厂 `.upp` 不支持。
+默认离线检查。文件也可以是与备份逐字节一致的 450 KiB APP。目录需包含同机 MCU 和 fpgaflash.bin。主机核对 SHA-256、设备记录和组合 CRC。仅显式指定 `--apply` 时连接设备，仅发送 APP。V39 新增的升级包入口见下文。
 
 `:UBL:OWON? <8位十六进制末区CRC>` 检查实机记录和 SPI1 内容，拒绝时不擦页。成功后沿用 `:LOAD:DATA?`，首个 2 KiB 页向量匹配才清除旧提交。中断后可能需要重新上传。结束时核对整区 CRC 和设备条件，再写 16 B 记录。通过 `:UBL:BIOS?` 确认 OWON864。原厂应用运行后需按住 F1 开机返回救援。以上流程不写 FPGA、Golden 或设备记录。
 

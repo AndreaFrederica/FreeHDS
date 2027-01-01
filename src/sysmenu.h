@@ -16,8 +16,12 @@ bool sysmenu_get(uint16_t id, int32_t *v);  // false: not a shared System row
 bool sysmenu_set(uint16_t id, int32_t v);
 void sysmenu_set_scheme(bool contrast);  // System > Colours: High contrast or Standard, sent to the FPGA at once
 
-// Meter and generator screens
-bool sysmenu_action(uint16_t id);  // About or Restore defaults: opens the box; false for other ids
+#ifdef UBL_SPI1_AB
+bool sysmenu_bios_requested(void);
+#endif
+
+// Shared dialogs including Reboot to BIOS on SPI1 A/B builds.
+bool sysmenu_action(uint16_t id);
 bool sysmenu_msg_shown(void);
 bool sysmenu_msg_tick(void);  // the meter's and generator's box: sysmenu_about_tick of what it shows
 void sysmenu_msg_close(void);  // without an answer: a mode change, whose screen may not draw it

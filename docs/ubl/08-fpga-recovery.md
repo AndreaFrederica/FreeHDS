@@ -9,7 +9,27 @@ SPI1 主控可直接操作独立 2 MiB NOR，见 src/spi1_hw.c、fpgaflash.c。P
 
 特别注意，Golden 与原厂 APP 启动校验覆盖区重叠。即使把 Primary 恢复成出厂内容，也不能认为原厂 APP 的组合 CRC 自动恢复。见第 02 篇。
 
-## V37 运行时 FPGA 检查与临时重载
+## V41 双槽自动选择
+
+适用 HDS272S VE SPI1 A/B。主机仍需出厂 V8.6.4 备份。BIOS 在上传前、提交时、启动前核对 APP 对应条件。自动启动、按键和 SCPI 共用启动路径。F3 → 右键显示当前逻辑、Primary、Golden、原厂窗口 CRC 和可用原厂槽。读取信息及预检不发出重载指令。
+
+| Primary | Primary CRC | 原厂窗口 CRC | 启动 OWON / OpenHDS 使用 |
+|---|---|---|---|
+| 原厂，未备份 | E9967213 | BE5BE167 | Primary |
+| 原厂，已备份 | E9967213 | B2918367 | Primary |
+| BC9D5AAF | 8401B3F3 | C128A57D | Golden |
+| BC9D5AA5 | AA7FAF90 | DFC03FC6 | Golden |
+| 8B14DC21 | 962C698A | 873BECE5 | Golden |
+
+双槽布局还须完整校验 Golden 的 768 KiB，CRC 为 E9967213。新构建需要独立核对后加入 boot/stock.c。仅有版本字符串或 Map 1 标识不足以证明镜像正确。启动请求只在识别到 FreeHDS Map 1 时触发。BIOS 再次读取所选槽，验证整槽和镜像头，释放 SPI1，发出一次重载请求。等待就绪且 FreeHDS 标识消失。超时或校验失败留在 BIOS。Ready / other 不能独立证明正在运行的 FPGA 身份。已就绪且没有 FreeHDS 标识时不会向它发送 FreeHDS 重载命令。
+
+APP 保持逐字节原样，保留对完整 0x177000 字节窗口的 CRC。无需 FPB 表，OpenHDS A05 已使用原厂栈顶以上全部 536 字节。BIOS 识别已知布局切换时的联合 CRC，继续校验同机末区其余 12284 字节。BC9D5AAF 配原厂 Golden 时，V8.6.4、V8.8.2、OpenHDS 30469525 分别为 AF918810、3C19AA5B、3A1FBA3E。CRC 用于检测损坏。BIOS 不改写 FPGA 槽和设备记录，APP 自身可以更新记录。切回自研 Primary 通常要完全断电再开机。当前 512 KiB MCU 只有一个 APP 槽。
+
+**后续双系统设计（尚未实现）**　若后续支持容量足够的 MCU，计划让 FreeHDS 与 OWON 或 OpenHDS 同时驻留，由 BIOS 按用户选择的 APP 决定启动前加载哪套 FPGA 逻辑。届时会调整现有补丁，重点验证从原厂逻辑切回自研 Primary 的路径。增加 MCU Flash 可以容纳两套 APP，能否免断电切回仍取决于硬件提供的 FPGA 重配置方式。
+
+复现双槽 ARM 仿真时，运行 python tests/ubl_upp_lab.py SIM BUILD BACKUP IMAGE.fpga dual OWON.upp OPENHDS.upp。可将 dual 换为 warm、failed、bad-primary 或 bad-golden。也可将 IMAGE.fpga 和模式替换为同机的双槽备份目录。模拟器加速 SPI 读取，模拟 FPGA 标识及重载响应。未验证实机配置时序。V41 的 U 盘模块需单独部署。V42 起使用 [full.ubl 整包更新 BIOS 和 U 盘模块](13-bios-disk.md)。
+
+## V37 运行时 FPGA 检查与临时重载（历史行为）
 
 仅针对 HDS272S VE 的 SPI1 A/B 版。Stage 1 的 src/loader/fpga_patch.c 通过现有 FPGA 配置接口请求重新加载，既不修改原厂 APP，也不擦写 SPI1 或设备记录。Stage 0 和主程序与 V33 的二进制一致。
 

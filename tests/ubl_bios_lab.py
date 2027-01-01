@@ -46,8 +46,13 @@ assert ask(b, ':UBL:BIOS?').endswith(',INVALID')
 before = bytes(b.cpu.mem_read(0x800c000, 0x74000))
 tail = crc32(before[-0x3000:])
 assert ask(b, f':UBL:OWON? {tail:08X}') == 'REFUSED'
+assert ask(b, f':UBL:UPP? {tail:08X},08BEBF02') == 'REFUSED'
 assert before == b.cpu.mem_read(0x800c000, len(before))
 b.peripherals.nor1.image[0xd0000] ^= 1
+for index in (0, 4, 0xfff):
+    b.internal_flash.settings[index] ^= 1
+    assert ask(b, f':UBL:UPP? {tail:08X},F8209C11') == 'REFUSED'
+    b.internal_flash.settings[index] ^= 1
 assert ask(b, f':UBL:OWON? {tail:08X}') == 'OK'
 assert before == b.cpu.mem_read(0x800c000, len(before))
 print('modified FPGA refused, matching FPGA accepted, preflight left flash intact')

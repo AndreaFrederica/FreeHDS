@@ -1,6 +1,10 @@
 // Minimal USB device stack, written for this firmware (no GD USBD library: its package licence bars
 // combining with open-source terms). Enumeration and packets run in IRQ 20; SCPI runs in usb_poll().
 #include "usb.h"
+#ifdef BIOS_DISK
+#include "loader/drop.h"
+static bool disk_tx;
+#endif
 #include "usb_desc.h"
 
 #include <stddef.h>
@@ -257,6 +261,12 @@ static void ctl_stall(void) {
 
 static void ep1_reset_state(bool on) {
     ep_setup(1, EP_BULK, on ? ST_NAK : ST_DISABLED, on ? ST_NAK : ST_DISABLED);
+#ifdef BIOS_DISK
+    if (drop_active) {
+        msc_reset();
+        disk_tx = false;
+    }
+#endif
     configured = on;
     halted_out = false;
     tx_busy = false;
@@ -266,6 +276,17 @@ static void ep1_reset_state(bool on) {
 
 static bool get_descriptor(uint16_t wvalue, uint16_t wlength) {
     uint8_t type = (uint8_t)(wvalue >> 8), idx = (uint8_t)wvalue;
+#ifdef BIOS_DISK
+    if (drop_active && (type == 1 || (type == 2 && !idx))) {
+        // Dedicated test PID so Windows doesn't reuse the device-wide WinUSB binding.
+        static const uint8_t device[] = {18,1,0,2,0,0,0,64,9,0x12,3,0,0,1,1,2,3,1};
+        static const uint8_t volume[] = {9,2,32,0,1,1,0,128,50,9,4,0,0,2,8,6,80,0,
+                                         7,5,129,2,64,0,0,7,5,1,2,64,0,0};
+        if (type == 1) ctl_send(device, sizeof device, wlength);
+        else ctl_send(volume, sizeof volume, wlength);
+        return true;
+    }
+#endif
     if (type == 1) {
         ctl_send(usbd_device_desc, sizeof usbd_device_desc, wlength);
     } else if (type == 2 && idx == 0) {
@@ -293,6 +314,12 @@ static bool get_descriptor(uint16_t wvalue, uint16_t wlength) {
 }
 
 static bool ep_halt(uint16_t ep, bool halt) {
+#ifdef BIOS_DISK
+    if (drop_active && !halt) {
+        msc_halt_cleared(ep == 0x81);
+        if (ep == 0x81) disk_tx = false;
+    }
+#endif
     if (ep == 0x81) {
         if (halt) {
             ep_tx_stat(1, ST_STALL);
@@ -307,7 +334,11 @@ static bool ep_halt(uint16_t ep, bool halt) {
             ep_rx_stat(1, ST_STALL);
         } else {
             ep_dtg_reset(1, EP_RXDTG);
-            if (!rx_ready && !need_flush) {
+            if (!rx_ready && !need_flush
+#ifdef BIOS_DISK
+                && (!drop_active || msc_wants_out())
+#endif
+            ) {
                 arm_rx1();
             } else {
                 ep_rx_stat(1, ST_NAK);
@@ -327,6 +358,16 @@ static void handle_setup(const uint8_t *s) {
     bool ok = true;
     ctl_left = 0;
     ctl_zlp = false;
+#ifdef BIOS_DISK
+    if (drop_active && rt == 0xa1 && req == 0xfe && !wvalue && !windex && wlength == 1) {
+        ctl_buf[0] = 0;
+        ctl_send(ctl_buf, 1, 1);
+    } else if (drop_active && rt == 0x21 && req == 0xff && !wvalue && !windex && !wlength) {
+        ep1_reset_state(config == 1);
+        ctl_send(NULL, 0, 0);
+    } else if (drop_active && (rt == 0xc0 || (req == 6 && wvalue == 0xf00))) ok = false;
+    else
+#endif
     if (rt == 0xC0 && req == USBD_MS_VENDOR_CODE && windex == USBD_MS_DESC_INDEX && wvalue == 0) {
         ctl_send(usbd_msos_desc, sizeof usbd_msos_desc, wlength);
     } else if ((rt & 0x60U) != 0) {
@@ -403,6 +444,24 @@ static void ep0_event(void) {
 
 static void ep1_event(void) {
     uint32_t v = U_EPCS(1);
+#ifdef BIOS_DISK
+    if (drop_active) {
+        if (v & EP_STRX) {
+            uint8_t pkt[64];
+            unsigned n = BT(1,3) & 1023U;
+            if (n > sizeof pkt) n = 0;
+            pma_read(EP1_RX, pkt, n);
+            ep_clear_rx(1);
+            msc_out(pkt, n);
+            if (msc_wants_out()) arm_rx1();
+        }
+        if (v & EP_STTX) {
+            ep_clear_tx(1);
+            disk_tx = false;
+        }
+        return;
+    }
+#endif
     if (v & EP_STRX) {
         ep_clear_rx(1);
         size_t n = BT(1, 3) & 0x3FFU, len = rx_len;
@@ -522,6 +581,32 @@ void usb_poll(void) {
         gpio_clear(PULLUP_PORT, PULLUP_PIN);
         attached = true;
     }
+#ifdef BIOS_DISK
+    if (drop_active) {
+        if (!configured) return;
+        // NOR operations run with interrupts enabled. Only publishing packets is atomic.
+        msc_poll(board_millis(), true);
+        uint32_t lock = irq_lock();
+        if (configured) {
+            need_flush = false;
+            if (msc_halt_out()) ep_rx_stat(1, ST_STALL);
+            else if (!halted_out && msc_wants_out() && (U_EPCS(1) & (EP_RXSTAT | EP_STRX)) == (ST_NAK << 12)) arm_rx1();
+            if (msc_halt_in()) ep_tx_stat(1, ST_STALL);
+            else if (!disk_tx && msc_in_ready()) {
+                uint8_t pkt[64];
+                int n = msc_in(pkt);
+                if (n >= 0) {
+                    pma_write(EP1_TX, pkt, n);
+                    BT(1,1) = n;
+                    disk_tx = true;
+                    ep_tx_stat(1, ST_VALID);
+                }
+            }
+        }
+        irq_unlock(lock);
+        return;
+    }
+#endif
     if (need_flush) flush();
     if (stream && !tx_busy) {  // a reset or halt dropped a streamed reply before its end
         stream(NULL, 0, NULL);

@@ -1,5 +1,11 @@
 // VE SPI1 recovery console. Never needed for normal boot or host confirmation.
 #include "bios.h"
+#ifdef BIOS_DISK
+#include "drop.h"
+static bool last_eject;
+#else
+#define BIOS_PAYLOAD SLOT_BYTES
+#endif
 #include "board.h"
 #include "fpga.h"
 #include "fpga_patch.h"
@@ -49,7 +55,7 @@ static void display(void) {
 
 static const char *format(void) {
     if (!valid) return "No valid APP";
-    if (update_stock()) return "OWON V8.6.4";
+    if (update_stock()) return update_stock_name();
     return update_alternate() ? "FreeHDS upstream V3" : "FreeHDS native V4";
 }
 
@@ -114,10 +120,10 @@ static void contents(void) {
             } else {
                 row(1, "Primary CRC", hex8(buf, r->primary), r->primary == GWI_STOCK_CRC ? UI_GREEN : UI_TEXT);
                 row(2, "Golden CRC", hex8(buf, r->golden), r->golden == GWI_STOCK_CRC ? UI_GREEN : UI_TEXT);
-                row(3, "OWON range CRC", hex8(buf, r->window), r->window == OWON864_SPI_CRC ? UI_GREEN : UI_RED);
-                const char *status = r->window != OWON864_SPI_CRC || r->primary != GWI_STOCK_CRC ? "Flash mismatch" :
-                                     patch_freehds() ? "Reload at launch" : "Flash matches";
-                row(4, "OWON V8.6.4", status, UI_TEXT);
+                uint32_t slot = stock_layout(r->primary, r->golden, r->window);
+                row(3, "OWON range CRC", hex8(buf, r->window), slot != FF_SIZE ? UI_GREEN : UI_RED);
+                row(4, "OWON / OpenHDS", slot == FF_SIZE ? "Flash mismatch" :
+                    slot == FF_GOLDEN ? "Stock: Golden" : "Stock: Primary", UI_TEXT);
             }
             if (confirm_reload) {
                 gfx_fill(10, 58, 300, 120, UI_PANEL);
@@ -140,11 +146,28 @@ static void contents(void) {
         hint("PLAY rescans    RIGHT checks FPGA patch");
         break;
     case PAGE_RECOVERY:
+#ifdef BIOS_DISK
+        if (drop_active) {
+            text(14, 60, "USB disk update", UI_CH2);
+#ifdef DROP_UPP
+            text(14, 93, "APP / UPP + VERIFY.OK or LOADER.UBL", UI_TEXT);
+#else
+            text(14, 93, "APP + VERIFY.OK or LOADER.UBL", UI_TEXT);
+#endif
+            text(14, 123, drop_ejected ? "Ejected. PLAY verifies and installs" : "Eject on computer when done", UI_CH1);
+            hint("BACK cancels and returns to BIOS");
+            break;
+        }
+#endif
         text(14, 54, result ? result : "Connect USB and run ublupdate.py", UI_CH2);
         option(0, "Verify application", "CRC32");
         option(1, "Verify internal BIOS", "CRC32");
         option(2, "Restart in recovery", update_dry_run() ? "Disabled" : "Stage 0");
+#ifdef BIOS_DISK
+        hint("RIGHT USB disk    Up / Down select    PLAY runs");
+#else
         hint("Up / Down select    PLAY runs    BACK exits");
+#endif
         break;
     }
 }
@@ -183,6 +206,24 @@ static void draw(const struct update_progress *p, uint32_t n, uint32_t total) {
 
 static void input(int key) {
     dirty = true;
+#ifdef BIOS_DISK
+    if (drop_active) {
+        if (key == KEY_BACK || (key == KEY_PLAY && drop_ejected && !msc_busy())) {
+            text(14, 153, "Working... Keep power connected", UI_CH1);
+            lcd_flush();
+            bool ok = drop_leave(key == KEY_PLAY);
+            verify();
+            result = !ok ? "Disk / image error" : key == KEY_PLAY ? "Installed" : "Disk closed";
+        }
+        return;
+    }
+    if (page == PAGE_RECOVERY && key == KEY_RIGHT) {
+        text(14, 31, "Checking disk space...", UI_CH1);
+        lcd_flush();
+        result = drop_enter() ? NULL : "Check BIOS disk image / log space";
+        return;
+    }
+#endif
     if (patch_page && confirm_reload) {
         confirm_reload = false;
         if (key == KEY_PLAY) patch_reload();
@@ -227,8 +268,40 @@ static void input(int key) {
 void bios_poll(uint32_t now, bool link_idle) {
     static uint32_t progress;
     static bool was_busy, trial;
+#ifdef BIOS_DISK
+    if (drop_active && last_eject != drop_ejected) {
+        last_eject = drop_ejected;
+        dirty = true;
+    }
+#endif
     if (patch_poll()) dirty = true;
-    if (service_trial()) { trial = true; armed = false; return; }
+    if (service_trial()) {
+#ifdef BIOS_PAIR
+        if (!link_idle) { armed = false; return; }
+        if (!trial) {
+            if (fpga_read(FPGA_READY) != 1) return;
+            if (!screen) display();
+            gfx_fill(0, 0, 320, 240, UI_BG);
+            text(14, 35, "BIOS V" STR(LOADER_VERSION) " trial", UI_WHITE);
+            text(14, 80, service_disk_ok() ? "PLAY confirms BIOS + USB disk" : "Disk CRC failed. Press BACK", UI_CH1);
+            hint("BACK or 60 s idle rolls back");
+            lcd_flush();
+            trial = true;
+            armed = false;
+        }
+        int key = keys_number(keys_code());
+        if (!key) armed = true;
+        else if (armed) {
+            armed = false;
+            if (key == KEY_BACK) handoff_jump(0x08000000, MAILBOX_LOADER);
+            if (key == KEY_PLAY) service_keep();
+        }
+#else
+        trial = true;
+        armed = false;
+#endif
+        return;
+    }
     if (update_run_requested()) return;
     struct update_progress p;
     update_progress(&p);
@@ -260,7 +333,7 @@ void bios_poll(uint32_t now, bool link_idle) {
         if (page == PAGE_INFO) mirror = service_mirror();
     }
     uint32_t n = update_receiving() ? p.received : service_received();
-    uint32_t total = update_receiving() ? p.length : n ? SLOT_BYTES : 0;
+    uint32_t total = update_receiving() ? p.length : n ? BIOS_PAYLOAD : 0;
     uint32_t bar = total ? n*292/total : 0;
     if (busy != was_busy || previous != p.state || bar != progress || configured != usb_configured()) dirty = true;
     was_busy = busy;

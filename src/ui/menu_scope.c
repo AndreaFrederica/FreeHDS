@@ -439,6 +439,12 @@ PAGE(ui_calibration_menu, "Calibration editor", calibration_items);
     {"Key beep", UI_ITEM_TOGGLE, UI_SYS_BEEP, 0},                    \
     {"Restore defaults", UI_ITEM_ACTION, UI_SYS_DEFAULTS, 0}
 
+#ifdef UBL_SPI1_AB
+#define BIOS_ROW {"Reboot to BIOS", UI_ITEM_ACTION, UI_SYS_BIOS, 0},
+#else
+#define BIOS_ROW
+#endif
+
 static const ui_item_t sys_items[] = {
     SYSTEM_ROWS,
     {"Self calibration", UI_ITEM_ACTION, UI_SYS_SELFCAL, 0},
@@ -447,10 +453,16 @@ static const ui_item_t sys_items[] = {
     {"Calibration editor", UI_ITEM_MENU, 0, &ui_calibration_menu},
     {"FPGA image", UI_ITEM_ACTION, UI_SYS_FPGA, 0},
     {"About", UI_ITEM_ACTION, UI_SYS_ABOUT, 0},
+    BIOS_ROW
 };
 static PAGE(sys_page, "System", sys_items);
 
-static const ui_item_t sys_common_items[] = {SYSTEM_ROWS, {"Calibration editor", UI_ITEM_MENU, 0, &ui_calibration_menu}, {"About", UI_ITEM_ACTION, UI_SYS_ABOUT, 0}};
+static const ui_item_t sys_common_items[] = {
+    SYSTEM_ROWS,
+    {"Calibration editor", UI_ITEM_MENU, 0, &ui_calibration_menu},
+    {"About", UI_ITEM_ACTION, UI_SYS_ABOUT, 0},
+    BIOS_ROW
+};
 PAGE(ui_system_menu, "System", sys_common_items);
 
 // The meter's Settings (System on the meter screen)

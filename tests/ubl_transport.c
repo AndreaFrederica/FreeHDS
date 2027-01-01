@@ -11,9 +11,11 @@ static uint32_t mail[4];
 // Synthetic platform for transport tests. Real board checks run in the separate ARM lab.
 bool stock_platform(uint32_t tail) { return tail == 0x1234abcd; }
 bool stock_ready(void) {
+    uint32_t vectors[2];
+    memcpy(vectors, update_flash(APP_LINK_BASE), sizeof vectors);
     uint32_t token[4];
     memcpy(token, update_flash(COMMIT_PAGE), sizeof token);
-    return token[0] == 0x384e574f && token[1] == 0x5b79d004 && stock_platform(token[2]) &&
+    return token[0] == 0x384e574f && stock_vectors(token[1], vectors[0], vectors[1]) && stock_platform(token[2]) &&
            token[3] == crc32(0, token, 12) && crc32(0, update_flash(APP_LINK_BASE), 460800) == token[1];
 }
 #endif
@@ -61,7 +63,8 @@ static void start_loader(void) {
     pending = trial = receiving = false;
     service_init(true);
 }
-int main(void) {
+int main(int argc, char **argv) {
+    (void)argc; (void)argv;
     assert(!flash_policy_app(SLOT_A_BASE, 4, 0));
     assert(!flash_policy_loader(boardmap(), APP_LINK_END - 4, 8));
     assert(!flash_policy_loader(boardmap(), SLOT_A_BASE, 4));
@@ -75,7 +78,11 @@ int main(void) {
 #endif
     memset(nor, 255, sizeof nor);
 #ifdef UBL_SPI1_AB
-    image(flash, 32);
+#ifdef BIOS_PAIR
+    image(flash, LOADER_VERSION);
+#else
+    image(flash, argc == 2 && !strcmp(argv[1], "upp") ? 39 : 32);
+#endif
 #else
     image(flash, 28);
 #endif
@@ -89,6 +96,9 @@ int main(void) {
             mail[3] = ~mail[2];
             start_loader();
             puts("ok");
+        } else if (!strcmp(line, "apphex")) {
+            for (unsigned i = APP_LINK_BASE; i < APP_LINK_END; ++i) printf("%02x", *update_flash(i));
+            putchar('\n');
         } else if (!strcmp(line, "valid")) {
             const char *reason;
             puts(update_image_ok(&reason) ? "yes" : "no");

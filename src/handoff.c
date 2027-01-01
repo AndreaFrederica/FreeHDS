@@ -36,7 +36,7 @@ void handoff_jump(uint32_t base, uint32_t mailbox) {
     board_watchdog_feed();
     uint32_t sp = REG32(base), entry = REG32(base + 4U);
 #if defined(UBL_PROFILE) && UBL_PROFILE == 1 && defined(FLASH_FOR_LOADER)
-    if (base == APP_LINK_BASE && entry == 0x0800C945 && sp == 0x2000FFD8 && !mailbox) {
+    if (base == APP_LINK_BASE && entry == 0x0800C945 && (sp == 0x2000FFD8 || sp == 0x2000FDE8) && !mailbox) {
         SCB->VTOR = base;
         __DSB();
         __ISB();
