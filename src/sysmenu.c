@@ -5,6 +5,7 @@
 #include "beep.h"
 #include "board.h"
 #include "clock.h"
+#include "gen.h"
 #include "hot.h"
 #include "keys.h"
 #include "loader_mgr.h"
@@ -30,10 +31,10 @@ SLOW static void about_build(void) {
     uint32_t now = board_millis();
     about_sec = clock_local_now(now);
     if (!clock_now_text(when, now)) strcpy(when, "No date or time set");
-    const char *parts[] = {"FreeHDS ", version, "\n", loaders, "\nScope, meter, generator\nGPL-3.0, no warranty\n",
-                           when};
+    const char *parts[] = {"FreeHDS ", version, "\n", loaders, "\nScope, meter",
+                           gen_present() ? ", generator" : "", "\nGPL-3.0, no warranty\n", when};
     unsigned n = 0;
-    for (unsigned p = 0; p < 6; p++) {
+    for (unsigned p = 0; p < sizeof parts / sizeof parts[0]; p++) {
         for (const char *s = parts[p]; *s && n + 1 < sizeof about; s++) about[n++] = *s;
     }
     about[n] = 0;

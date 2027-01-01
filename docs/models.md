@@ -15,7 +15,7 @@ The HDS252 (50 MHz) is known only from Owon's firmware, which has limits for a "
 | Top rate, one channel | 250 MS/s | 500 MS/s | 500 MS/s | 1 GS/s |
 | ADC and clock setup at boot (`FE`/`FF` writes) | none | 34 | 44 | 44 |
 | FPGA | EG4X20, the same image on all with V8 firmware | same chip ID, another image | same chip ID, another image | same chip ID (OpenHDS), not seen by us |
-| FreeHDS | HDS25S, HDS242S (the newer one with 1 MB [too](#the-1-mb-boards)); the others prepared, untested | no | no | no |
+| FreeHDS | HDS25S, HDS242S (the newer one with 1 MB [too](#the-1-mb-boards)), [HDS272](#the-hds272); the others prepared, untested | no | no | no |
 
 The S is the generator. Every package carries the same FPGA IDCODE (`00014C35`), so the chip type is one; the images are
 not interchangeable, as the pins may be wired differently.
@@ -31,7 +31,7 @@ GD32F303VGT6, stock V12.1.0; from 2026-12-19). The present form, one image that 
 0.24.0 and the new tool, one cut short, down to 0.24.0 and up, the loader's move to V28, a start from either slot, the feature checks). **On the 1 MB HDS242S it passed
 too** (korneliuszm, 2026-12-24, `one-image-test1`, our FPGA image with it): `install-1mb.bin` by J-Link at 200 kHz, the board and its calibration record found, a power cycle, a start from either slot,
 an update over USB, one cut at 58 % and recovered without the probe, keys, meter, generator, trigger, deep read, UART and Modbus decoding. **`restore-app` has not been tried there**, nor this form under
-stock's FPGA image. OpenOCD's own probe calls that flash 512 KiB: no harm, as we write only the first bank. No other 1 MB board has been tried. What was found on that unit, from its backup, stock's program in the
+stock's FPGA image. OpenOCD's own probe calls that flash 512 KiB: no harm, as we write only the first bank. A second 1 MB HDS242S (TheGiolly, issue #19, 2026-12-31, stock V12.1.0) runs FreeHDS too; no other has been tried. What was found on korneliuszm's unit, from its backup, stock's program in the
 emulator and the hardware:
 
 | | 512 KB boards | HDS242S, 1 MB |
@@ -58,14 +58,19 @@ emulator and the hardware:
   Stock's program reaches into the second bank and its tail stays there, so `restore-app` brings stock back from the 1 MB dump by writing the first
   bank alone, after checking that the second still matches the dump.
 - FPGA bus, register map, the other MCU pins, the panel's setup values and the boot's register writes are the 512 KB board's. The ADC is marked MXT2144, not MXT2088.
-- Its FPGA image is another one (CRC-32 of the first `0xC0000` bytes `01DF5F91`), so the scope's own install of our gateware (`GWI_STOCK_CRC`), and with it
-  Restore Stock and the way back by itself, refuse it: left so on purpose. Our gateware itself, `freehds-fpga-0.24.0.fpga` written with
-  `tools/gateware.py`, runs on that unit: picture, both channels, generator, UART trigger. Its fast timebases, the ADC's phase and self calibration under it are unchecked.
+- Its FPGA image is another one: CRC-32 of the first `0xC0000` bytes `01DF5F91`, the same on both units whose owners read it (stock V12.1.0; PR #11, issue #19). So the scope's own install of
+  our gateware, Restore Stock and the way back by itself know it by `GWI_STOCK_CRC_1M` (`gwinstall.h`; owner, 2026-12-31). Firmware up to 0.26.0 refuses there, and a 1 MB scope with yet
+  another stock image is still refused. **Tested on one 1 MB HDS242S** (TheGiolly, issue #19,
+  2026-12-31, test build `gwinstall-1mb-test1`): Restore Stock from the menu, then the scope's own install of 0.26.0's image. Our gateware itself, written with `tools/gateware.py`, had run on two of them: 0.23.0's to
+  0.25.0's images (korneliuszm: picture, both channels, generator, triggers, decoding), 0.26.0's (TheGiolly: basic use).
+- The ADC's fixed phase suits TheGiolly's unit: `adctiming.py` says GOOD, at least 2,875 ps to spare on both sides on each channel and ADC half (same day and build, 0.26.0's image). Fast timebases down to 5 ns/div
+  looked clean on the probe compensation signal, and both steps of self calibration completed.
 - On slow timebases a deep read under stock's image waits about a record's length (0.8 s at 50 ms/div; from 100 ms/div it gives up after 1 s), so the decoder
   leaves at least twice that free between its reads there (`scope_ui.c` `decode_gap`).
 - **The model string is the same**, `HDS242S_1`, so it can't tell the boards apart. The command-line tools go by the file (an install image or a stage 0 by where it is linked, a dump by its
-  size) and by the MCU: device ID and flash size must both be the board's, or every session but `resume`'s ends before anything is halted or written (`swd_guard.tcl` `right_chip`).
-- The browser flasher updates a 1 MB scope over USB; its install by probe still refuses one (`identify`). Its page carries the release's files for the 512 KB boards' install only.
+  size) and by the MCU: device ID and flash size must both be the board's, or every session but `resume`'s ends before anything is halted or written (`swd_guard.tcl` `right_chip`, which refuses a read-protected MCU too).
+- The browser flasher updates a 1 MB scope over USB, and since 2026-12-31 installs, backs up and restores one by probe with the same rules (`flasher/src/swd/gd32.ts` `Board`): its page carries both install images and
+  takes the one for the MCU it finds. Backup and install ran on one 1 MB HDS242S (TheGiolly, issue #19, 2027-01-01, test build `gwinstall-1mb-test2`, from Windows), then a firmware update over USB. **Its "Restore stock firmware" is untried there.**
 
 First install (the backup comes first; the probe's interface as in [install-recovery.md](install-recovery.md)), then updates as on every scope:
 
@@ -73,6 +78,38 @@ First install (the backup comes first; the probe's interface as in [install-reco
     python3 tools/re/backup.py
     python3 tools/re/mcuflash.py write-app build/install-1mb.bin
     python3 tools/oscupdate.py build/app.bin
+
+### Our FPGA image on a 1 MB board
+
+With firmware after 0.26.0 the image goes in as on the other scopes: `oscupdate.py` or the browser flasher's Update over USB, and the scope installs it
+([gateware.md](gateware.md#install-from-the-scope)). Up to 0.26.0 the scope refuses, so it goes in with `tools/gateware.py`, over USB, in the repo's `.venv`. No TD is needed. A second HDS242S (stock V12.1.0) got 0.26.0's image with the same commands, but without step 1's map: its owner
+skipped that check for this one image (TheGiolly, issue #19, 2026-12-31). The image passes it (run here, 2026-12-31).
+
+1. Unzip [fabric-map.zip](https://github.com/user-attachments/files/37058399/fabric-map.zip) and put `fabric-map.json` in `out/fabric/`: `write` proves with it what an image can
+   drive, and refuses without it. Its SHA-256 is in [development.md](development.md).
+2. A release's `.fpga` file is a 64-byte header, then the image. Take the header off:
+
+       python -c "open('fpga.bin','wb').write(open('freehds-fpga-0.26.0.fpga','rb').read()[64:])"
+
+3. Once for each scope, with its backup in `out/backup/`: `keep`, `test-golden`, `restore` and `prove`, with the steps between them as in
+   [gateware.md](gateware.md#when-the-hardware-arrives), rows 4, 5, 7 and 8.
+4. `python tools/gateware.py write fpga.bin`, then switch the scope off and on. Where an image of ours runs already, `python tools/gateware.py reload` does instead.
+
+Back to Owon's image: `python tools/gateware.py restore`, then `reload` or off and on. Restore Stock in the menu refuses on this board up to 0.26.0.
+
+## The HDS272
+
+MarenB runs 0.26.0 on one (issue #22, 2027-01-01): an Abestop AT252, a rebadged HDS272 without the generator. Record `HDS272_1`, board HDS200-Main V3.3.1,
+GD32F303VET6 (512 KB), not read-protected. Installed by ST-Link with scripts of their own, after a full backup.
+
+- **Works, on Owon's FPGA image:** display, keys, CH1 and CH2, the trigger from CH2, the meter's volts and ohms, power off and on.
+- **Our FPGA image** (0.26.0's, `88F7B640`), installed by the scope itself, runs too. `adctiming.py`, cold: GOOD, at least 3,125 ps to spare on both sides on each channel and ADC half.
+  MarenB noticed half B's span, CH1 alone and interleaved, some 3 % larger than half A's: 2 to 3 % in that file by DAC values. *Likely* not this model's: the file's `counts_per_dac` says 2 % there and 13 % on
+  an HDS242S (2027-01-01, as in four runs on 0.25.0's image, 2026-12-25), a slope from two levels, with half A the noisier, so it is no measure of the gain. Open: the real difference, and whether this record has the
+  factory's trim for half B (`+0x1E6` = `55`; without it 0.26.0 could take the record for a damaged one, issue #15). The log's `cal 59=` line with 0.27.0 tells.
+- **Not tested:** the bandwidth, the accuracy against a reference.
+- It came with stock V8.4.0, whose FPGA image is another one: CRC-32 of the first `0xC0000` bytes `4487ECBC`. We don't know it, so the scope's own install of our gateware
+  refuses it. MarenB installed Owon's V8.8.1 package first, which brings the known image (`E9967213`, `GWI_STOCK_CRC`). FreeHDS over V8.4.0's image is untried.
 
 ## Why the 242/272 should work
 
@@ -86,7 +123,27 @@ First install (the backup comes first; the probe's interface as in [install-reco
   the HDS25), sine 10 MHz on the HDS25 and 25 on the others, square 2 and 5 MHz.
 - Firmware V3.3.3 to V6.1.0 writes and reads the same registers at boot as V8.8.2, with one first value different (`29`:
   0, not 5), but has other FPGA images: FreeHDS never writes the FPGA flash, so these units are likely candidates too.
-  V1.7.0 lacks 13 of the registers.
+  V1.7.0 lacks 13 of the registers. **But V3.3.3 to V5.7.1 lock the MCU:** next section.
+
+## Stock firmware that read-protects the MCU
+
+Read from the packages' code, 2026-12-28, and seen the same day on an owner's HDS272S with V3.3.3 (issue #15: `FMC_OBSTAT` `03FFFFFE`). `main` calls the routine behind `:SECurity ON` once at every start, with no condition (V3.3.3: `08036E5A`, routine `080146F0`), and it
+writes `0xFF` to the option byte SPC. From the next power-on the MCU is read-protected.
+
+| Packages here | Protection on at every start |
+|---|---|
+| HDS242, 242S, 272, 272S: V3.3.3, V4.6.1, V4.6.2, V5.6.2, V5.6.3, V5.7.1; HDS2102 and 2102S `_1`: V1.4.1, V1.5.1 | **yes** |
+| V1.7.0; V6.1.0; HDS272S V7.1.1; HDS2102 and 2102S `_LS`: V2.0.4; HDS2102S `_LS`: V4.7.1 | no, only by `:SECurity` |
+
+- **Such a scope can't be backed up over SWD, so FreeHDS isn't installed on it.** Under protection a debugger's flash read ends in a bus error (User Manual Rev3.5, 2.3.11), and so does one of the flash size (`0x1FFFF7E0`; issue #15): look at `FMC_OBSTAT` before that.
+- **Taking the protection off mass-erases the main flash**: Owon's bootloader and the calibration record go with it. Stock's `:SECurity OFF` does just that.
+- **The calibration has a second copy, outside the lock:** stock keeps `SYSTEM/TABLE.BIN` on its USB drive (System > USB > `MSC`), in the data flash. In V3.3.3 it is `0x8EC` bytes: RAM `20001DC8` as it
+  stands (saved by `0803F618`), with the settings, then at `0x1B8` the whole `0x72C`-byte record (RAM `20001F80`), a counter at `0x8E4` and a checksum at `0x8E8`. Compared with the RAM on that HDS272S, all bytes the same. Copy it off, write nothing
+  to that drive. A factory reset or an Owon update formats the drive; stock then writes the file anew from the flash.
+- An update to V6.1.0 or later *likely* leaves the protection on: that firmware doesn't set it, and clearing it would erase the MCU. The version on the About page is therefore no proof; the web flasher and
+  the SWD tools read `FMC_OBSTAT` (`0x4002201C`, bit 1 set: protected).
+- With a probe attached such a scope freezes (seen: the picture stays, the keys do nothing, and it goes off after about 23 s, then starts normally), or *likely* doesn't switch on: in debug mode the flash is closed to the core too, and it is stock's program that holds the power (PA1).
+- These versions don't use the SWD pins: PA13 and PA14 are never configured, and nothing writes the pin remap (`AFIO_PCF0`) or looks for a debugger (V3.3.3's code).
 
 The front end differs: the HDS25S is -3 dB at 30-34 MHz (the owner's bench notes, `hds25s/results/generator.md`), while an HDS242
 owner measured a rise time of 5 ns or less (70 MHz). The parts are under the shield; firmware can't tell.

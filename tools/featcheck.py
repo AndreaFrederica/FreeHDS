@@ -47,6 +47,7 @@ KEYS = (
     "CHAN1:BWL",
     "CHAN2:DISP",
     "TIM:SCAL",
+    "TIM:REF",  # before TIM:OFFS, which it moves
     "TIM:OFFS",
     "ACQ:TYPE",
     "ACQ:MDEP",
@@ -255,6 +256,7 @@ class Run:
             f"CHAN1:SCAL {VDIV:g}",
             "CHAN1:OFFS 0",
             "TIM:SCAL 2e-5",
+            "TIM:REF CENT",
             "TIM:OFFS 0",
             "TRIG:MODE EDGE",
             "TRIG:COUP DC",

@@ -28,7 +28,7 @@ set_target_properties(test_handoff PROPERTIES C_STANDARD 11)
 add_test(NAME handoff COMMAND test_handoff)
 
 # meterfmt.c and meter_scpi.c, the latter against a fake meter.c (fake_meter in test_meter.c)
-add_executable(test_meter test_meter.c ../src/meterfmt.c ../src/meter_scpi.c ../src/scpi.c
+add_executable(test_meter test_meter.c ../src/meterfmt.c ../src/meterclamp.c ../src/meter_scpi.c ../src/scpi.c
   ../src/battery.c)
 target_include_directories(test_meter PRIVATE ../src)
 target_compile_options(test_meter PRIVATE -Wall -Wextra -Werror -fsanitize=address,undefined)
@@ -36,6 +36,14 @@ target_compile_definitions(test_meter PRIVATE BATTERY_HOST_TEST FLASH_FOR_APP)  
 target_link_options(test_meter PRIVATE -fsanitize=address,undefined)
 set_target_properties(test_meter PROPERTIES C_STANDARD 11)
 add_test(NAME meter COMMAND test_meter)
+
+# meter.c, included by the test, on a model of U15: the range steps of Up and Down
+add_executable(test_meter_range test_meter_range.c ../src/meterfmt.c)
+target_include_directories(test_meter_range PRIVATE ../src)
+target_compile_options(test_meter_range PRIVATE ${HOST_FLAGS} "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/fake_fpga.h")
+target_link_options(test_meter_range PRIVATE -fsanitize=address,undefined)
+set_target_properties(test_meter_range PROPERTIES C_STANDARD 11)
+add_test(NAME meter_range COMMAND test_meter_range)
 
 # The meter's 4-20 mA loop (meterloop.c) against OpenOSC's documented examples
 add_executable(test_meterloop test_meterloop.c ../src/meterloop.c ../src/meterfmt.c)
@@ -220,6 +228,9 @@ function(gw_executable target model main)
   target_link_libraries(${target} PRIVATE ${model})
   target_link_options(${target} PRIVATE -fsanitize=address,undefined)
   set_target_properties(${target} PROPERTIES C_STANDARD 11)
+  if(NOT GW_MODEL_ALL)
+    set_target_properties(${target} PROPERTIES EXCLUDE_FROM_ALL ON)
+  endif()
 endfunction()
 
 set(gw_sources_gw_fpga_bench ../src/fpga_bench.c ../src/fpga_bench_scpi.c ../src/scpi.c)
@@ -671,6 +682,14 @@ if(ZLIB_FOUND)
   add_test(NAME ui_bands COMMAND test_ui_bands ${CMAKE_CURRENT_BINARY_DIR}/ui-bands)
 endif()
 
+# sysmenu.c: About's text on a model with the generator and on one without
+add_executable(test_sysmenu test_sysmenu.c ../src/sysmenu.c)
+target_include_directories(test_sysmenu PRIVATE ../src)
+target_compile_options(test_sysmenu PRIVATE ${HOST_FLAGS})
+target_link_options(test_sysmenu PRIVATE -fsanitize=address,undefined)
+set_target_properties(test_sysmenu PROPERTIES C_STANDARD 11)
+add_test(NAME sysmenu COMMAND test_sysmenu)
+
 # power_ui.c and gen_ui.c: releasing the power key leaves a number edit on the generator screen open (C7)
 add_executable(test_power_ui test_power_ui.c ../src/power_ui.c ../src/gen_ui.c ../src/genuser.c ../src/frame.c ${UI_SOURCES})
 target_include_directories(test_power_ui PRIVATE ../src)
@@ -811,6 +830,9 @@ function(gw_settings_test t model)
   target_link_libraries(test_${t} PRIVATE ${model})
   target_link_options(test_${t} PRIVATE -fsanitize=address,undefined)
   set_target_properties(test_${t} PROPERTIES C_STANDARD 11)
+  if(NOT GW_MODEL_ALL)
+    set_target_properties(test_${t} PROPERTIES EXCLUDE_FROM_ALL ON)
+  endif()
   add_test(NAME ${t} COMMAND test_${t})
 endfunction()
 if(TARGET gw_model)
@@ -971,7 +993,7 @@ add_test(NAME vfat_read COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}
 set_tests_properties(vfat_image PROPERTIES FIXTURES_SETUP vfat_images)
 set_tests_properties(vfat_read PROPERTIES FIXTURES_REQUIRED vfat_images)
 
-# Label "full": slow, or needing the unit's flash dump. CI runs `ctest -LE full`;
+# Label "full": slow, or needing the unit's flash dump. GitHub's host-tests job runs `ctest -LE full`, its model jobs these;
 # tools/release_check.sh runs everything before a release (owner, 2026-11-30).
 set(FULL_TESTS keys_svg cal layout selfcal_hw dataflash_store_full decode_fuzz_full)  # shots and loader_update run in CI: the only power-cut checks of their kind
 foreach(i 0 1 2 3 4 5 levels)
@@ -981,23 +1003,30 @@ if(TARGET ui_preview)
   list(APPEND FULL_TESTS ui_preview ui_preview_png ui_bands)
 endif()
 set_tests_properties(${FULL_TESTS} PROPERTIES LABELS full)
+# "dump": the only ones that may skip themselves in GitHub's check (tools/ci_tests.py), for want of the unit's dump
+foreach(t cal selfcal_hw scope_vdiv_0 scope_vdiv_1 scope_vdiv_2 scope_vdiv_3 scope_vdiv_4 scope_vdiv_5 scope_vdiv_levels)
+  set_property(TEST ${t} APPEND PROPERTY LABELS dump)
+endforeach()
 
-# The long ones and their seconds (a full run on 8 threads, 2026-12-20): ctest starts them first, longest first, so that
-# none is left running alone at the end. All the others are labelled "quick": `ctest -L quick` is the everyday run. A new
-# test of 14 s or more goes in here; the numbers only order them.
+# The long ones and their seconds (the model's: clang with its profile, 4 at a time, 2026-12-26): ctest starts them
+# first, longest first, so that none is left running alone at the end. All the others are labelled "quick": `ctest -L
+# quick` is the everyday run. A new test of 14 s or more goes in here; the numbers only order them.
 set(LONG_TESTS
-  gw_fast_slow 79 gw_meas_fine_rate 74 gw_fast_slow_persist 24 gw_scope_older_readout 22
-  gw_fast_persist_settings 62 gwinstall_full_auto 54 gwinstall_full_install 54 gw_fast_rate 48 gw_scpi_mdep_told 43
-  gw_fast_persist_moves 42 gw_scpi_steady_origin 39 gw_selfcal_zero 39 gw_meas_auto_open 38 gw_fast_kept 37
-  gw_fast_stops 37 gw_meas_mid_capture 34 gw_selfcal_image 34 gw_fast_persist 33 gw_fault 33
-  gw_scope_older_unseen 33 gw_meas_auto_sine 32 gw_trig 32 gw_scope_unseen 31 gw_meas_amplitudes 30
-  gw_fast_glitch 28 gwinstall 27 gw_scpi_read_while_stopping_lease_no_record 26 gw_scope_delayed 25 gw_display 24
-  gw_scpi_points_long 18 gw_scpi_between_channels 60 i2cbench 25
-  gw_fast_older_glitch 24 gw_meas_whole_running 23 gw_refs 22 gw_fast_glitch_quick 21 gw_scpi_data_running 21
-  gw_scope_boot_500mv 20 mlog 20 gw_fast_place 19 fpgaflash_full 16 gw_meas_hires_small 16 gw_scope_captures 16
-  gw_scpi_trigger_words_mdep_view_axis 16 gw_harness 15 gw_meas_counters 15 gw_meas_hires 15
-  gw_scope_older_captures 15 gw_scpi_after_change 15 gw_meas_hires_live 14 gw_zoom_zoom 14
-  gw_hires_edges 70 gw_hires_levels 70 gw_hires_tones 60 gw_hires_limits 20 gw_hires_noise 15)
+  gw_fast_slow 89 gw_i2c_patterns 86 gw_meas_fine_rate 83 gw_hires_edges 82 gw_serial_automatic 81
+  gw_hires_levels 78 gw_scpi_between_channels 75 gw_zoom_fine_vdiv 71 gw_fast_persist_settings 68 gw_hires_tones 64
+  gw_i2c_events 63 adctiming 27 gw_i2c_settings 56 gw_fast_kept_edges 55 gwinstall_full_auto 54
+  gwinstall_full_install 54 gw_i2c_lines 54 gw_fast_rate 47 gw_scpi_mdep_told 47 gw_curve_setting 44 gw_fast_kept 42
+  gw_meas_auto_open 39 gw_fast_persist_moves 36 gw_scpi_steady_origin 36 gw_meas_amplitudes 36 gw_fast_persist 34
+  gw_seg_modes 34 gw_selfcal_image 32 gw_curve_thin 32 gw_scope_older_readout 31 gw_fault 31 gw_curve_readings 31
+  gw_fast_stops 30 gw_serial_data 30 gw_scope_unseen 29 gw_curve_exact 29 gw_selfcal_zero 27 gwinstall 27
+  gw_fast_spacing 27 gw_meas_mid_capture 26 gw_scope_older_unseen 26 gw_scpi_read_while_stopping_lease_no_record 26
+  gw_trig 25 i2cbench 25 gw_seg_shown_older 25 gw_i2c_idle 25 gw_fast_slow_persist 24 gw_fast_glitch 24
+  gw_scpi_trigger_words_mdep_view_axis 24 gw_meas_auto_sine 23 gw_scope_delayed 23 gw_scpi_data_running 22
+  gw_avg_stops 22 gw_scpi_view_curve 21 gw_meas_whole_running 20 mlog 20 gw_fast_older_glitch 19 gw_refs 19
+  gw_scope_boot_500mv 18 gw_avg_timebases 18 gw_display 17 gw_scpi_points_long 16 gw_fast_glitch_quick 16
+  fpgaflash_full 16 gw_hires_limits 16 gw_curve_formats 15 gw_seg_reads 15 gw_fast_place 14 gw_serial_errors 14
+  gw_meas_hires_small 13 gw_meas_hires 13 gw_scpi_after_change 13 gw_zoom_zoom 13 gw_scope_captures 12
+  gw_scope_older_captures 12 gw_hires_noise 12 gw_harness 11 gw_meas_counters 10 gw_meas_hires_live 10)
 set(long "")
 while(LONG_TESTS)
   list(POP_FRONT LONG_TESTS name seconds)

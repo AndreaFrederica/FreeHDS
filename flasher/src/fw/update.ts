@@ -149,6 +149,7 @@ async function intoLoader(open: Opener, r: Report): Promise<Pipe> {
     throw new UpdateError(`not a FreeHDS scope: ${idn}`);
   }
   r.log(`main image: ${idn}; into the loader`);
+  try { await windowsCheck(p); } catch (e) { await p.close(); throw e; }
   await p.write(':SYSTem:LOADer'); // no reply: the scope hands over and re-enumerates
   await p.close();
   await sleep(1000);
@@ -159,6 +160,18 @@ async function intoLoader(open: Opener, r: Report): Promise<Pipe> {
     throw new UpdateError(`still the main image after :SYSTem:LOADer: ${now}`);
   }
   return p;
+}
+
+// Windows opens a loader only from V29 on (FreeHDS src/usb_desc.c): with an older one on the scope the update would stop
+// halfway, so it isn't started. The higher of the two slots' loaders is the one that starts
+export const LOADER_FOR_WINDOWS = 29;
+async function windowsCheck(p: Pipe) {
+  if (!/Windows/.test(navigator.userAgent)) return;
+  const f = (await query(p, ':SYSTem:LOADer:SLOTs?').catch(() => '')).split(',');
+  const v = Math.max(Number(f[1]) || 0, Number(f[2]) || 0);
+  if (v < LOADER_FOR_WINDOWS)
+    throw new UpdateError(`Windows can't reach this scope's loader (V${v || '?'}; it takes V${LOADER_FOR_WINDOWS} or later), so the firmware can't be updated from here yet: nothing was sent. `
+      + 'If the scope was updated just now, wait a minute and try again. Else update it once from a Mac or Linux computer or over Bluetooth (tools/oscupdate.py --ble), or install it with a probe; later updates then work from Windows too');
 }
 
 // The identity after :LOADer:RUN, once it is not the loader's

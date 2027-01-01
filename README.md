@@ -5,8 +5,8 @@ oscilloscopes with a multimeter (GD32F303VET6 MCU, Anlogic EG4X20 FPGA). It repl
 calibration untouched. It also has its own FPGA design, [custom gateware](#custom-fpga-gateware) in place of Owon's (in development, released since 0.21.0). Its UI and SCPI commands follow [OpenOSC](https://github.com/bve/OpenOSC) (ZOYI ZT703S/ZT706S);
 the hardware is too different to fork it.
 
-**Status:** the firmware is developed and tested on an HDS25S (board HDS200-MAIN-V3.3.2, stock V8.8.0) and runs on an HDS242S;
-the gateware is tested on the HDS242S only. The HDS272 and the models without the S share the firmware and
+**Status:** the firmware is developed and tested on an HDS25S (board HDS200-MAIN-V3.3.2, stock V8.8.0) and runs on an HDS242S
+and, tested by an owner, an HDS272 without the S; the gateware is tested on the HDS242S and, by the same owner, on that HDS272. The HDS25, HDS242 and HDS272S share the firmware and
 the FPGA image and are prepared, untested. The 100 and 200 MHz models (HDS2102, HDS2202) have another ADC: FreeHDS
 refuses to install on them ([docs/models.md](docs/models.md)). Open checks: [docs/todo.md](docs/todo.md).
 
@@ -21,19 +21,19 @@ refuses to install on them ([docs/models.md](docs/models.md)). Open checks: [doc
 > Owon's packages for the other models to their updater ([docs/models.md](docs/models.md)), so the only way back
 > is the full flash backup you take over SWD before the first install (a debug probe and the case open; see
 > [Install, update, restore](#install-update-restore)). FreeHDS never writes Owon's bootloader or the unit's
-> per-unit record (serial, calibration).
+> per-unit record (serial, calibration); [keep a copy of it](docs/user-guide.md#keep-a-copy-of-the-calibration) too.
 
 | | |
 |---|---|
 | ![Scope with UART decode](docs/images/scope-decode.png) | ![Meter](docs/images/meter.png) |
 | ![Generator](docs/images/gen.png) | ![Settings menu](docs/images/menu-root.png) |
 
-*(Screenshots of an HDS242S with FreeHDS 0.26.0; the scope screen with Thin trace on.)*
+*(Screenshots of an HDS242S with FreeHDS 0.27.0; the scope screen with Thin trace on.)*
 
 ## Custom FPGA gateware
 
 Releases up to 0.20 ran on Owon's closed FPGA design. FreeHDS now has its own for the same chip, written from scratch in Verilog
-([`gateware/`](gateware/)). **Status: in development, released since 0.21.0; tested on an HDS242S, untested on the
+([`gateware/`](gateware/)). **Status: in development, released since 0.21.0; tested on an HDS242S, runs on an owner's HDS272, untested on the
 HDS25S.** Run on an HDS242S on 2026-12-20:
 
 - **Records:** up to 65,536 samples with one channel and 32,768 each with two, against 8,000 each
@@ -93,14 +93,20 @@ The first install needs a debug probe (an RP2040 with debugprobe, or a J-Link) o
 install image ([wiring and backups](docs/hardware/README.md)):
 
     cmake -S . -B build && cmake --build build         # CMake 3.25+, Arm GNU Toolchain 15.3.Rel2
+    python3 tools/re/backup.py                         # to out/backup/<unit ID>/: write-app wants it
     tools/re/mcuflash.py write-app build/install.bin   # install-1mb.bin on a 1 MB MCU
+
+With a [release](https://github.com/jlpoltrack/FreeHDS/releases)'s `install.bin` you can skip the build, but `backup.py`
+still needs the Arm GNU Toolchain on PATH: it assembles the small program that reads the SPI flashes. Both tools need OpenOCD.
 
 Or from Chrome or Edge without Python or downloads: the browser flasher (https://jlpoltrack.github.io/FreeHDS/;
 `flasher/`, [docs/web-flasher.md](docs/web-flasher.md)) carries the latest release, installs it with a CMSIS-DAP probe
-(backup first, restore from it) and updates over USB, the FPGA image too.
+(backup first, restore from it) and updates over USB, the FPGA image too. On a 1 MB MCU the install by probe works too
+(one scope so far), and up to 0.26.0 [our FPGA image goes in by hand](docs/models.md#our-fpga-image-on-a-1-mb-board).
 
 Later updates go over USB (about 4 s) or BLE (about 15 s), with Python
-(`uv venv && uv pip install -r tools/requirements.txt`, and libusb from Homebrew or your distribution):
+(`uv venv && uv pip install -r tools/requirements.txt`, and libusb from Homebrew or your distribution;
+on Windows `libusb-1.0.dll` on the `PATH`, the one in the pip package `libusb-package` for instance):
 
     .venv/bin/python tools/oscupdate.py [--ble] build/app.bin
 
@@ -108,7 +114,7 @@ The same environment runs the everyday tools in `tools/host/`: `hds.py` (status,
 command) and `oscm.py` (screenshots, keys, log).
 
 Hold F1 at power-on to stay in the loader. Back to stock from your own backup (Owon's code is never in this repository):
-`tools/re/mcuflash.py restore-app out/firmware/gd32f303-flash-a.bin --force`.
+`tools/re/mcuflash.py restore-app out/backup/<unit ID>/gd32f303-flash-a.bin --force`.
 
 ## Documentation
 

@@ -11,7 +11,7 @@ small loader that makes later updates safe. The design record and the stock boot
   `tools/re/mcuflash.py write-app build/install.bin`. `install.bin` holds stage 0, the main image, both loader slots
   and the commit record (layout V3); the newer HDS242S with a 1 MB MCU takes `install-1mb.bin` instead
   ([models.md](models.md#the-1-mb-boards)). Only the application area `0x0800C800`-`0x0807CFFF` (1 MB: from `0x0800D000`) is touched; the settings live in
-  the data flash and survive. `mcuflash.py` refuses anything but a complete V3 `install.bin` (V1 and V2 images too). Steps and
+  the data flash and survive. `mcuflash.py` refuses anything but a complete V3 `install.bin` (V1 and V2 images too), and a scope without a complete backup in `out/backup` (or `--backup PATH`; `--no-backup` goes without). Steps and
   checks: [install-recovery.md](install-recovery.md#6-as-built-2026-11-30-stage-0-two-loader-slots-loader-updated-from-the-main-image).
   The browser flasher does the same from Chrome with a CMSIS-DAP probe (First install with a debug probe;
   [web-flasher.md](web-flasher.md#3-first-install-with-a-probe-built-and-tried-2026-12-07)).
@@ -25,14 +25,16 @@ small loader that makes later updates safe. The design record and the stock boot
   `python tools/oscupdate.py build/app.bin` over USB (about 10 s for the 258 KB image: the flash writes set the pace, 2026-12-07), or `--ble` through the
   BLE bridge (no cable; about 37 s for the 220 KB image, scope on). Settings are kept. `oscupdate.py` asks the loader
   for its layout (`:LOADer:LAYout?`) and refuses a loader that does not answer it (V6 or older), a loader of layout V2, or
-  an image not linked for V3.
+  an image not linked for V3. A scope whose `*IDN?` isn't FreeHDS's gets nothing else from it.
   The browser flasher does the same over USB without Python: Update over USB (WebUSB, Chrome or Edge;
   [web-flasher.md](web-flasher.md)).
 - **Loader recovery:** hold F1 at power-on to stay in the loader (Play/Pause light blinking); an update that was cut
   short leaves the loader in charge, and rerunning `oscupdate.py` (or the browser flasher's update) finishes it. A loader that boots but misbehaves:
-  hold F2 at power-on to start the other slot, then update the main image.
+  hold F2 at power-on to start the other slot (it goes straight on to FreeHDS: nothing on the screen tells), then start
+  the update and hold F2 again until the loader's screen shows, with the older version in its corner. Without the second
+  F2 the update goes through the newer loader (below, *Rollback*).
 - **Back to stock:** `tools/re/mcuflash.py restore-app <your own dump>` over SWD, from the backup made before the
-  first install (Owon publishes no firmware file). A return through the loader is not built
+  first install (Owon publishes no firmware file); a dump whose bootloader isn't the scope's is refused. A return through the loader is not built
   ([install-recovery.md](install-recovery.md#3-return-to-stock)). Never build an Owon `.upp` package: Owon's bootloader
   erases stock before our code runs, so no backup would be possible.
 
@@ -100,7 +102,7 @@ image asked for it (`:SYSTem:LOADer`, through a RAM mailbox at `0x2000FFF0`), it
 listening on USB (1209:0002 as the main image, product string `FreeHDS`; V24 alone used OpenOSC's 0483:572A,
 reverted by V25: see *Loader V24 in a spare slot* below) and on USART0 (the internal header, where the BLE bridge sits), and showing its screen (FPGA and LCD
 brought up only then, up to 0.6 s after the stay is decided). The screen says why the loader stayed and how to leave it
-(F1 starts an intact image, the power key held switches off), shows its version (`V28` now) in a corner, and during an
+(F1 starts an intact image, the power key held switches off), shows its version (`V29` now) in a corner, and during an
 update shows the progress box with the bytes received and the announced length. The power key does nothing while an
 update is receiving; since V11 a job with no update line for 30 s ends as failed ("no data for 30 s"), so a stalled host
 (BLE out of range, a laptop asleep) can't keep the scope on until the cell is empty (review C1). It draws only between bytes
@@ -163,7 +165,10 @@ Rules:
   power cut or a failed erase at any point leaves the other slot as it was, so a loader that stage 0 can start always
   exists; the next boot's update (or a rerun of the command) completes it.
 - *Rollback:* the previous loader stays in the other slot until the next update overwrites it. Hold F2 at power-on to
-  start it. Then update the main image over USB: a main image carrying a fixed loader with a higher version writes it
+  start it; it stays only when asked (F1 isn't recognised while F2 is down), else it starts the main image, and `SLOTs?`
+  names its slot last. Then update the main image over USB, **with F2 held again from the start of the update until the
+  loader's screen shows**: `:SYSTem:LOADer` goes through stage 0, which picks the newer loader unless F2 is down at that
+  moment (both presses tried on the HDS242S, V28 under V29, 2026-12-31). A main image carrying a fixed loader with a higher version writes it
   over the bad slot (with a V11 or later loader in the good slot; an older one passes no word, and the good slot would
   be overwritten: install the fix over SWD then).
 - *Loader V24 in a spare slot* (2026-12-11): V24 alone answered on OpenOSC's USB IDs 0483:572A, which our tools and

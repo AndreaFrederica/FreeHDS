@@ -58,8 +58,11 @@ reason no longer holds.
   in `tests/`; 2026-12-18): the link runs through the C++ driver with `-fsanitize`, so a `gcc-16` test linked by
   `g++` 15 would mix two sanitizer runtimes, and a C++ compiler that can't link fails `enable_language(CXX)` and with
   it the whole configure. On the Linux build machine `clang++` finds no `libstdc++` (it picks GCC 16's install, which
-  has none) and there is no `g++-16`, so only `cc` (GCC 15) runs `gw_harness` there; clang and GCC-16 report it
-  Skipped. `gw_model.cmake` probes the pair in a throwaway project first.
+  has none) unless `--gcc-install-dir` names GCC 15's (`release_check.sh` does), and there is no `g++-16`, so GCC-16
+  reports `gw_harness` Skipped. `gw_model.cmake` probes the pair in a throwaway project first.
+- **A clang profile fits one Verilated model, and only its generated code** (scope: `tests/gw_model.cmake`; 2026-12-26):
+  `gw_model`'s profile given to `gw_model_quick` stopped the wrapper's `-Werror` build (another `GW_MS_CLOCKS`, so another
+  control flow: "hash mismatch"). So each model records its own, and the key keeps a changed design from an old one.
 
 - **On the gateware model the ADC's codes pass the trims before the trigger** (scope: `tests/test_gw_*.c` that compute a
   level or a decay; 2026-12-20): with no calibration record 108 counts in are 100 at the trigger and in the record, and a
@@ -221,9 +224,9 @@ reason no longer holds.
 - **Host tests must build warning-free with GCC as well as Apple clang** (scope: `tests/`): CI builds them with
   GCC on Linux, which flags sign comparisons and possible `snprintf` truncation that clang accepts (first CI run,
   2026-11-30). Check before pushing: `cmake -S tests -B <dir> -DCMAKE_C_COMPILER=/opt/homebrew/bin/gcc-16`, build.
-- **CI stays minimal; the full checks run locally before a release** (owner, 2026-11-30): CI only builds the host
-  tests and runs those not labelled `full`. Label a new test `full` (in `tests/CMakeLists.txt`) when it is slow or
-  needs the dump, and run `tools/release_check.sh` before tagging a release.
+- **The full checks run locally before a release** (owner, 2026-11-30; GitHub's check runs the gateware model's and the `full`
+  tests too since 2026-12-26): label a new test `full` (in `tests/CMakeLists.txt`) when it is slow, and `dump` as well when it
+  needs the dump, or GitHub's check fails on its skip; run `tools/release_check.sh` before tagging a release.
 
 - **newlib-nano's `memset` and `memcpy` are byte loops** (scope: the main image; 2026-11-30): 4 instructions a byte made `gfx_clear` and
   the grid fill about 4 ms of the 6.6 ms first redraw (and why `-O3` on the widgets changed nothing). `fastmem.c` overrides
@@ -402,5 +405,7 @@ reason no longer holds.
 - **A vector check doesn't tell where an image is linked** (scope: anything that starts or sends an image, `update.c` `linked_here`, `oscupdate.py`; 2026-12-24): two boards' images lie 2 KB
   apart, so an image linked for one, written at the other's address, still has a stack in RAM and a reset handler inside the image, and passes. Ask for a positive tag naming the address
   (`struct app_tag`); accept a missing one only where the untagged images belong.
+- **On a read-protected GD32F303 the flash size (`0x1FFFF7E0`) faults as the flash does; `FMC_OBSTAT` and the device ID read** (scope: anything that identifies the MCU over SWD; issue #15, 2026-12-28):
+  the size, asked first, ended the tools with a read error in place of the refusal. The fakes fault there too now.
 - **`tools/re/swd_guard.tcl` must work when sourced alone** (scope: that script; 2026-12-24): `docs/hardware/README.md` uses it without our tools, and a variable only they set stopped `let_go` with the
   core still halted. New settings get a default in the script and a case in `test_swd_guard.py` `GuardAlone`.

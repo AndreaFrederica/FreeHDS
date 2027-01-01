@@ -57,8 +57,20 @@ class BackupTest(unittest.TestCase):
             return 0
         args = argparse.Namespace(out=None, interface="x", speed=500)
         with mock.patch.object(backup, "ROOT", root), mock.patch.object(backup, "openocd", openocd), \
-                mock.patch.object(backup.spiflash, "dump", dump), contextlib.redirect_stdout(io.StringIO()):
+                mock.patch.object(backup.spiflash, "dump", dump), mock.patch("shutil.which", return_value="there"), \
+                contextlib.redirect_stdout(io.StringIO()):
             return backup.backup(args)
+
+    def test_missing_tools(self):
+        """Said before the scope is touched and before anything is written."""
+        def which(tool):
+            return None if tool == "arm-none-eabi-objcopy" else "there"
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(backup, "ROOT", Path(d)), \
+                mock.patch.object(backup, "openocd") as openocd, mock.patch("shutil.which", which):
+            with self.assertRaisesRegex(SystemExit, "FAIL: not found on PATH: arm-none-eabi-objcopy\\. .*Arm GNU Toolchain"):
+                backup.backup(argparse.Namespace(out=None, interface="x", speed=500))
+            openocd.assert_not_called()
+            self.assertEqual(list(Path(d).iterdir()), [])
 
     def test_backup(self):
         with tempfile.TemporaryDirectory() as d:
@@ -75,6 +87,11 @@ class BackupTest(unittest.TestCase):
                 self.run_backup(root, good(), {**good(), "gd32f303-optbytes.bin": b"\x00" * 16})
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(backup.check(out), 0)
+                sums = (out / backup.SUMS).read_bytes()
+                for odd in (b"\n" + sums, sums.replace(b"  ", b" *"), b"\xff\xfe" + sums):  # another tool's list: no traceback
+                    (out / backup.SUMS).write_bytes(odd)
+                    self.assertEqual(backup.problems(out), ["SHA256SUMS: unreadable"])
+                (out / backup.SUMS).write_bytes(sums)
                 (out / "fpgaflash.bin").write_bytes(b"\xff" * 0x200000)
                 self.assertEqual(backup.check(out), 1)
 

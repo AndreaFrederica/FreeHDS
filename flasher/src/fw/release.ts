@@ -30,7 +30,7 @@ export function parseRelease(json: unknown): Release {
   return { tag: o!.tag!, version: o!.version!, files };
 }
 
-export const releaseEntry = (rel: Release, what: 'app.bin' | 'install.bin' | 'fpga') =>
+export const releaseEntry = (rel: Release, what: 'app.bin' | 'install.bin' | 'install-1mb.bin' | 'fpga') =>
   rel.files.find((f) => (what === 'fpga' ? FPGA_NAME.test(f.name) : f.name === what));
 
 export async function sha256(b: Uint8Array) {

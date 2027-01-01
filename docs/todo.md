@@ -12,8 +12,7 @@ overnight-run validation and the checks done since are in git history (tag `v0.9
    agree): DC V 2.497 V and -2.496 V swapped; 1 kOhm 997.5 Ohm on 2 k and 20 k, OL on 200 Ohm; continuity 0.07 Ohm with the
    beep, none at 1 kOhm; a Schottky diode 0.369 V, OL reversed; 470 uF read 422-430 uF (settles in about 10 s); DC mA
    2.45 mA from 2.497 V through 1 kOhm. A range change downward steps up through every range (about 4 s, as the Range key).
-   `SYST:DMM:RANG:LIST?` in capacitance repeats 20 nF and 2 mF (stock's labels for chip ranges 0 and 1, and the 2 mF cap):
-   find what range 0 really is, then list each range once.
+   Capacitance: stock labels chip ranges 0 and 1 both 20 nF and caps at 2 mF: find what range 0 really is (the top bar's label).
 2. **Battery off USB** at low charge (the owner's bench script `battlog.py` over BLE): linearity below 3.9 V and the `powermgr.h`
    thresholds. PB0 never went high at full charge (2026-11-30): identify the charger IC and watch PB0 with the load low; until
    then the bolt stays on with USB and the -90 mV correction reads about 20 mV low near full. Judge the 5x5 bolt by eye.
@@ -46,9 +45,10 @@ overnight-run validation and the checks done since are in git history (tag `v0.9
     sector edge (6 min at 1 s) and its REC mark (done 2026-12-03 over BLE); a second log beside the first;
     a Save while stopped gives the CSV with the right volts and times (against `WAV:DATA?`), and Save right after says
     Busy until it is stored; a long log (hours) with the screen dimmed and auto off set.
-11. **Meter keys** (2026-12-03): F1/F2 taps checked over BLE; Down/Up showing and hiding the trend and Left/Right its
-    span not yet. Left for the owner (a current function puts a shunt across the leads): holding F1 for DC A and F2 for
-    AC A, F1/F2 taps between A and mA, F1/F2 held again, F3 and F4 leaving current, and a tap never selecting current.
+11. **Meter keys** (2026-12-03): F1/F2 taps checked over BLE; HOR, Left/Right and Up/Down checked on an HDS242S over USB (2026-12-30: each range up
+    and down in V and ohms, [internals.md](internals.md)). Open: U15 ignored the range command in capacitance with open leads, so it has no ranges to choose now; try `03` once with a
+    capacitor connected (a bench build: the keys and `RANG` no longer send it).
+    Left for the owner (a current function puts a shunt across the leads): F3 between DC A and AC A, F4 from there to DC mA, AC mA and the loop, F1 and F2 leaving current.
 
 ## Open, without the owner (Gen Out on CH1, USB, SWD)
 
@@ -68,8 +68,12 @@ overnight-run validation and the checks done since are in git history (tag `v0.9
   record's: nothing of ours sets it.
 - **UI:** at -3.5 to -4 div the trace hides under the soft keys (the FPGA's layer shows only where the MCU draws 0; the
   ground and trigger markers are drawn over the keys since 2026-12-02).
+- **Colour runs under the meter's menus** (stock's FPGA holds 8,192 a frame: [internals.md](internals.md#run-limit); counted on the host 2026-12-26, older than that, not seen on a scope): with a manual
+  range, REC, a paused alarm `(AL)` and auto hold holding in the top bar and state row, the 4-20mA loop page takes up to 8,245 and the Meter page 8,197 (AC mV), the loop page 8,203 with a clamp and REL; the
+  screen's last rows would show its top again. 0.26.0 also passed it with a clamp, REL and the debug line over a noisy trend (8,250; 8,299 under the Limit alarm page): 8,171 since the Min/Avg/Max row's fixed
+  places, and that page fits. To do: fewer runs in the bars under a menu, then let `ui_preview` draw the menus over `full-meter-live` and `full-meter-clamp*`.
 - **BLE:** an update on battery without USB.
-- **USB:** Windows (drive letter, COM port, WinUSB on interface 0). The CDC serial port works on macOS (2026-12-02: `*IDN?`,
+- **USB:** on Windows the drive, the serial port and WinUSB on interface 0 are there (TheGiolly, issue #19, 2027-01-01). The CDC serial port works on macOS (2026-12-02: `*IDN?`,
   the screen readout and a 38,518-byte `DISP:DATA?` in 0.8 s over `/dev/cu.usbmodem*`).
 - **zoyi_gui's overview strip** is flat until clicked: the scope's side is checked (`zoyiconnect.py`); next its console at
   connect, over USB.
@@ -80,7 +84,7 @@ overnight-run validation and the checks done since are in git history (tag `v0.9
 - **From the review of 2026-12-23:** Normal with averaging shows WAIT on and off although it triggers (simulated at a trigger every 20 ms: about a tenth of
   the readings; older than 0.23.0): `take_average` should also take a rise of the average's count as a record.
 - **The trigger level of the coupling not in use isn't stored** (HDS242S, 2026-12-23): with UART the type at power-off, Edge's AC level comes back as 0 V.
-- **Room in the fast flash, after 0.22.0** (owner, 2026-12-21): 1.7 KB of the 208 KB was left, 3.5 KB since 2026-12-22, 1.3 KB in 0.25.0, 31.0 KB since 2026-12-25
+- **Room in the fast flash, after 0.22.0** (owner, 2026-12-21): 1.7 KB of the 208 KB was left, 3.5 KB since 2026-12-22, 1.3 KB in 0.25.0, 31.3 KB on 2026-12-26 (32,036 B)
   (smaller fonts, rare constants and what runs once per action: [development.md](development.md), "Flash zones"; not yet timed on the scope). Candidates for past `0x08040000` (sizes in bytes, from
   that day's build), each with `tools/flash_zones.py` before and after and the time it costs on the scope (`tools/respcheck.py`):
   - **The generator screen's drawing:** done 2026-12-22 but for its wave loops ([development.md](development.md), "Flash zones"); about 2 ms
@@ -136,15 +140,20 @@ A portable scope: Bode, X-Y, math, masks and the pulse-width or runt trigger are
 the USB drive is built (item 10 above).
 
 - **The HDS242S with a 1 MB MCU** ([models.md](models.md#the-1-mb-boards)): one image for both boards since 2026-12-24, passed on one of each. Untried on the
-  1 MB one: `restore-app`, a deep read under stock's FPGA image, a loader slot written by the main image. Open after that: the browser flasher's install by probe (chosen by the chip, never by the model name); the scope's own gateware install (`GWI_STOCK_CRC` knows one stock
-  image); under our gateware the fast timebases, the ADC's phase (another ADC marking) and self calibration.
+  1 MB one: `restore-app` and the browser flasher's "Restore stock firmware", a deep read under stock's FPGA image, a loader slot written by the main image.
+  The scope's own gateware install, Restore Stock, the fast timebases, the ADC's phase and self calibration passed on TheGiolly's (issue #19, 2026-12-31), and so did the browser flasher's install by probe and an update from Windows through loader V29 (2027-01-01).
+- **The loader's `*IDN?` says HDS25S on every model** (owner, 2027-01-01): at the next loader change made for another reason, let it give the real one (`model_parse`, `scpi_set_model`, as `main.c`). Not a neutral name: the
+  bridge's `idn_ok` wants `FreeHDS,HDS`. Not worth a loader version of its own.
 - **ADC timing check** (owner, 2026-12-25): the ADC's sampling phase is fixed (`FH_ADC_PHASE`), measured on one HDS242S. The first step is built, a tool that only reports a unit's
   window and margin, normal and interleaved: `tools/host/adctiming.py` ([gateware-bench.md](gateware-bench.md#a-units-adc-timing)), GOOD on the HDS242S, warm, in four runs (2026-12-25, margins 3,250 ps and more: [gateware-registers.md](gateware-registers.md#adc-timing)). Left:
   - A cold run on that HDS242S (its window came about 125 ps earlier between 9 and 30 minutes on: how far it moves with heat, whether 1,000 ps is the right limit).
-  - An HDS25S, and the 1 MB HDS242S (its ADC marked MXT2144).
+  - An HDS25S. (One 1 MB HDS242S, whose ADC should be the MXT2144: GOOD, at least 2,875 ps, TheGiolly, issue #19, 2026-12-31. One HDS272: GOOD, at least 3,125 ps, MarenB, issue #22, 2027-01-01.)
   - Half A noisier than half B when interleaved (that HDS242S, 2026-12-25; cause open, no investigation for now; the `references` in a run's file would tell). Standard deviation in codes: half A on its own step
     0.94 and 0.73 at code 0, 0.81 and 0.76 at 64, 0.49 at -64, 0.05 at -32, never over 2 codes; beside its step, where the level was set for half B, 1.64 and 1.22 near -6, 1.15 and 1.11 near 26,
     0.89 and 0.84 near -37, 1.3 near 57, 0.87 and 1.12 near -67, there over 5-6 codes (-9 to -4, say). Half B 0.43-0.51. With two channels CH1 0.73-0.78 at 0 and 0.70 at 64, CH2 0.69-0.76 at 64 and -64.
+  - **Is the gain difference between the halves real, and does Self calibration take it out?** (owner, 2027-01-01: later.) Interleaved, `counts_per_dac` is about 13 % lower in half A than in half B on that HDS242S: 0.0254 and 0.0289
+    with 0.27.0 (image 88F7B640), the same in four runs of 2026-12-25 (0.25.0). It is a slope from two levels, and half A is the noisier, so it may be the tool; under stock's FPGA image the halves differed by 1.2-1.5 %
+    ([internals.md](internals.md#interleave-correction)). To do: Gen Out to CH1, CH2 off, a sine, the two halves' amplitudes and the image at fs/2 - f, before and after Self calibration's image step. The timing needs nothing: GOOD, 3,375 ps and more.
   - Open until units have been measured (owner): whether Self calibration does this check, and whether a unit gets a stored phase of its own instead of the fixed one.
 - **CIC2 or CIC3 for High resolution** (owner, 2026-12-25): better alias rejection than the mean. CIC2 is in the gateware (FEATURES bit 14, the image with the I2C trigger) and the firmware uses it
   ([gateware-cic.md](gateware-cic.md#the-firmwares-part)); passed on an HDS242S on 2026-12-25. Open: the measurements' hysteresis in Hi-res at 100 us to 1 ms/div (`acquire.v`'s `unit`, for a later image). CIC3 stays a trial.
@@ -198,5 +207,5 @@ Done 2026-12-05 (`ui-look.md` "Decisions"): OpenOSC's cards on every screen, Ado
   the ADC 180 mW of it, 6 mW in standby (MXT2088's datasheet), but where its S1 and S2 (pins 8, 9) go is unknown, and its clock alone, which
   OPEN bit 1 stops, is some 50 mW. The generator DAC's clock runs with the output off; E6, high then, may be its sleep pin (*guess*).
 - Per-channel readouts in the footer (OpenOSC's; we have the panel for one channel or both) and the rest of the meter
-  extras (numbers on the bar scale; [openosc-compare.md](openosc-compare.md) item 8). The meter panel is done: System on
+  extras (the mAh charge counter; [openosc-compare.md](openosc-compare.md) item 8). The meter panel is done: System on
   the meter opens Settings with its Meter page.

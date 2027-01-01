@@ -22,10 +22,15 @@ export function App() {
         <h1 className="text-lg font-semibold">FreeHDS flasher</h1>
         <p className="mt-1 text-sm text-muted">
           Puts FreeHDS, open-source firmware for Owon's HDS25, HDS242 and HDS272 handheld oscilloscopes (with or
-          without the generator, S), onto the scope from the browser. No drivers, no Python. Tested on the HDS25S and
-          HDS242S (its FPGA image on the HDS242S only); the 100 and 200 MHz models (HDS2102, HDS2202) are refused.
+          without the generator, S), onto the scope from the browser. No drivers, no Python. Tested on the HDS25S,
+          HDS242S and HDS272 (its FPGA image on the last two); the 100 and 200 MHz models (HDS2102, HDS2202) are refused.
         </p>
       </header>
+      {import.meta.env.BASE_URL.endsWith('/test/') && (
+        <p className="rounded-md border border-amber/40 bg-amber/10 p-3 text-sm text-amber">
+          This is a test version of the page, for trying what isn't released yet. The released one is <a className="underline" href="../">here</a>.
+        </p>
+      )}
       {!usbAvailable() && (
         <p className="rounded-md border border-amber/40 bg-amber/10 p-3 text-sm text-amber">
           This page needs WebUSB: use Chrome or Edge on a desktop computer.
@@ -39,11 +44,11 @@ export function App() {
         </Action>
         <Action icon={<Cable size={16} className="text-accent" />} title="First install with a debug probe" onClick={openSwdInstall}>
           For a scope on Owon's firmware: a CMSIS-DAP probe (such as the Raspberry Pi Debug Probe) on its SWD pads backs
-          up the whole flash, then installs the latest release's <b className="text-fg">install.bin</b>. Also the way back to stock.
+          up the whole flash, then installs the latest release. Also the way back to stock.
         </Action>
       </div>
       <footer className="mt-auto text-xs text-muted">
-        Linux needs a udev rule for the scope (1209:0002) and the probe. Build {__FLASHER_BUILD__}.
+        Linux needs a udev rule for the scope (1209:0002) and the probe. Windows updates the firmware only on a scope with loader V29 or later. Build {__FLASHER_BUILD__}.
       </footer>
       <FwUpdateDialog />
       <SwdInstallDialog />

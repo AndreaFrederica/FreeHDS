@@ -11,7 +11,7 @@ if (!from || !/^v\d/.test(tag ?? '')) {
   console.error('usage: release-files.mts <folder> <tag, e.g. v0.21.0> [into, default the folder]');
   process.exit(2);
 }
-const ours = (n: string) => n === 'app.bin' || n === 'install.bin' || FPGA_NAME.test(n);
+const ours = (n: string) => ['app.bin', 'install.bin', 'install-1mb.bin'].includes(n) || FPGA_NAME.test(n);
 const names = readdirSync(from).filter(ours).sort();
 if (resolve(to) !== resolve(from)) {
   mkdirSync(to, { recursive: true });

@@ -1,7 +1,7 @@
 # Agent guide: FreeHDS
 
 Open-source firmware for Owon's HDS25, HDS242 and HDS272 handheld oscilloscopes with a meter (with or without the
-generator, S; tested on the owner's HDS25S and an HDS242S, the others untested: `docs/models.md`; GD32F303VET6 MCU,
+generator, S; tested on the owner's HDS25S, an HDS242S and, by its owner, an HDS272, the others untested: `docs/models.md`; GD32F303VET6 MCU,
 Anlogic EG4X20 FPGA), modelled on [OpenOSC](https://github.com/bve/OpenOSC) but independent of it. Our stage 0 sits at `0x0800C800`, the main image (`app.bin`)
 at `0x0800D000` (an HDS242S with a 1 MB MCU: `0x0800D000` and `0x0800D800`), the resident loader in two 32 KB slots A and B (layout V3 since 2026-12-10, `src/layout.h`); Owon's bootloader and the unit's
 calibration stay untouched. Users: `README.md`, `docs/user-guide.md`. Build, tests, tools, source layout and debugging:
@@ -34,7 +34,7 @@ Flash and storage (no Owon firmware file exists to recover from; no plan to go b
   only while golden has the CRC the host knows, and a slot's first sector is erased first and programmed last
   (`test_fpgaflash`). Over USB or BLE, not SWD (owner, 2026-12-17: one SWD backup, then everything over USB). **The scope's own install**
   (`gwinstall.c`; owner, 2026-12-19: part of the firmware, in slow flash) does that proof itself, once per unit, before the first image
-  of ours: stock's image, known by `GWI_STOCK_CRC` (which stands for the verified backup), kept in golden, written back from it and
+  of ours: stock's image, known by `GWI_STOCK_CRC`, on the 1 MB board `GWI_STOCK_CRC_1M` (owner, 2026-12-31; each stands for the verified backup, and a board takes its own alone), kept in golden, written back from it and
   checked (`test_gwinstall`). The image waits in the data flash (`gwstore.c`, `DF_GW_*`), where nothing is erased unless stock's FAT
   marks its clusters free (`stockfat.c`). **What it may drive is proven by `gateware.py pack`, not by the firmware**, which takes any image
   with the right CRCs and an EG4X20's start: send only packed files. **It starts by itself** (`gwauto.c`; owner, 2026-12-19) for a stored image the firmware's map knows, under the same refusals, at most 3 times an
@@ -66,9 +66,9 @@ Flash and storage (no Owon firmware file exists to recover from; no plan to go b
   own page with its own WebUSB connections and refuses a scope whose `*IDN?` isn't FreeHDS's (a genuine OpenOSC unit
   shares the USB IDs).
   Both SWD writers hold the watchdog before they halt the core (`tools/re/swd_guard.tcl`, `gd32.ts` `contact`), keep PA1 high, reset only the core (VECTRESET; never SYSRESETREQ or nRESET) and refuse any page
-  outside `0x0800C800`-`0x0807CFFF` (1 MB, `mcuflash.py` alone: `0x0800D000`-`0x0807CFFF`, and to `0x0807FFFF` when it restores stock there), and to install on a model outside `MODEL_RE` (the 100 and 200 MHz boards have
-  another ADC: `docs/models.md`), or on any MCU but the file's board's (device ID `0x414` with 512 KB, `0x430` with 1024 KB; the flasher's SWD install takes the first alone); change them together. `write-app` takes only
-  a complete V3 `install.bin` or `install-1mb.bin`, `write-stage0` rewrites only stage 0, and only where a loader slot it can start is installed, `restore-app` writes a full dump (512 KB or 1 MB); halting stock and
+  outside `0x0800C800`-`0x0807CFFF` (1 MB: `0x0800D000`-`0x0807CFFF`, and to `0x0807FFFF` when it restores stock there), and to install on a model outside `MODEL_RE` (the 100 and 200 MHz boards have
+  another ADC: `docs/models.md`), or on any MCU but the file's board's (device ID `0x414` with 512 KB, `0x430` with 1024 KB). Both install only with a backup of that scope (`write-app` `--no-backup` aside) and restore only a dump with its bootloader; change them together, with a test on each side (`test_swd_guard.py`, `check-swd.mts`). `write-app` takes only
+  a complete V3 `install.bin` or `install-1mb.bin` (the flasher's install too), `write-stage0` rewrites only stage 0, and only where a loader slot it can start is installed, `restore-app` writes a full dump (512 KB or 1 MB); halting stock and
   erasing under it hung the algorithm and powered the scope off (2026-11-29). Never erase the loader slots or stage 0 by
   hand. Never build or publish an Owon `.upp`: Owon's bootloader erases stock first, so no backup is possible.
 - **The first install needs a probe; every later one goes over USB or BLE** (owner): plan updates and recovery without SWD,
@@ -178,11 +178,13 @@ Commands, UI and code:
 - **No GigaDevice library code** (its licence forbids open-source combination): registers go into `src/gd32f303.h`
   from the User Manual. **GPL-3.0**: copied OpenOSC files keep their notices and source commit; CMSIS Core (Apache-2.0)
   is fetched into `third_party/`, never committed.
-- **Our code builds warning-free** (`-Wall -Wextra -Werror`, clang and gcc-16 for the host tests); run
-  `tools/release_check.sh` once before anything but Markdown is merged into `main`, and before a release (work goes on short branches from `main`;
+- **Our code builds warning-free** (`-Wall -Wextra -Werror`, clang and gcc-16 for the host tests). Before
+  anything but Markdown is merged into `main`, either GitHub's check passes on the pushed branch (`gh workflow run ci.yml --ref <branch>`) or
+  `tools/release_check.sh` runs once here; a release always gets `release_check.sh`, with the dump (work goes on short branches from `main`;
   `gateware` was deleted after 0.21.1, owner 2026-12-21); a change confined to `flasher/` and its Pages workflow needs only
   `npm --prefix flasher ci`, `run build` and `run check` (Node 23.6 or newer), then goes to `main` at once, where the page deploys (owner,
-  2026-12-21: web-only updates in minutes; the workflow runs the checks again); a commit gets the
+  2026-12-21: web-only updates in minutes; the workflow runs the checks again); one confined to the meter's or the generator's files takes
+  `release_check.sh --meter` or `--gen` (owner, 2026-12-26; each refuses any other change); a commit gets the
   tests that cover its change. No commit hook, on any machine (owner, 2026-12-20; before that the check ran at every commit).
 - **One ARM compiler: Arm GNU Toolchain 15.3.Rel2** for releases, CI (`ci.yml` pins it) and the upstream job;
   `CMakeLists.txt` refuses another (owner, 2026-12-05). Change all three together. Reason: Ubuntu's 14.2 built a 1.5 %

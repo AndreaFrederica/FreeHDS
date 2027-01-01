@@ -1,4 +1,4 @@
-# The host tools over USB and BLE: uv venv && uv pip install -r tools/requirements.txt (libusb from Homebrew or apt)
+# The host tools over USB and BLE: uv venv && uv pip install -r tools/requirements.txt (libusb from Homebrew or apt; on Windows libusb-1.0.dll on the PATH, as in the pip package libusb-package)
 numpy
 pyusb
 bleak
