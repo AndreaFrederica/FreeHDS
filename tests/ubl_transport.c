@@ -1,0 +1,89 @@
+// Line transport for test_ubl_host.py. Links the production SCPI parser, updater and recovery code.
+#include "dataflash_policy.h"
+#include "fake_ubl.h"
+#include "flash_policy.h"
+#include <stdlib.h>
+#undef MAILBOX
+static uint32_t mail[4];
+#define MAILBOX mail
+#include "../boot/service.c"
+static uint32_t now;
+uint32_t board_millis(void) { return now; }
+const struct df_bus spi1_hw_bus = {0};
+void spi1_hw_hold(bool on) { (void)on; }
+void handoff_jump(uint32_t base, uint32_t mailbox) {
+    (void)base;
+    (void)mailbox;
+    abort();
+}
+bool nor_open(struct storage *target) {
+    *target = s;
+    return true;
+}
+static _Alignas(4) uint8_t bytes[APP_LINK_END - COMMIT_PAGE];
+const uint8_t *update_flash(uint32_t a) {
+    assert(a >= COMMIT_PAGE && a < APP_LINK_END);
+    return bytes + (a - COMMIT_PAGE);
+}
+bool flash_erase_page(uint32_t a) {
+    assert(flash_policy_loader(boardmap(), a, FLASH_PAGE));
+    memset((void *)update_flash(a), 255, FLASH_PAGE);
+    return true;
+}
+bool flash_program(uint32_t a, const void *data, size_t n) {
+    assert(flash_policy_loader(boardmap(), a, n));
+    write_bytes((uint8_t *)update_flash(a), data, n);
+    return true;
+}
+void update_feed(void) {}
+bool update_vectors_ok(uint32_t a, uint32_t end_addr) {
+    uint32_t h[2];
+    memcpy(h, update_flash(a), 8);
+    return h[0] == MAILBOX_ADDR && (h[1] & 1) && h[1] >= a && h[1] < end_addr;
+}
+static void start_loader(void) {
+    scpi_init("test", "loader UBL");
+    update_register("test");
+    pending = trial = receiving = false;
+    service_init(true);
+}
+int main(void) {
+    assert(!flash_policy_app(SLOT_A_BASE, 4, 0));
+    assert(!flash_policy_loader(boardmap(), APP_LINK_END - 4, 8));
+    assert(!flash_policy_loader(boardmap(), SLOT_A_BASE, 4));
+    assert(!flash_policy_loader(boardmap(), APP_LINK_END, 1));
+    for (unsigned a = START; a < 0x697000; a += 4096) {
+        assert(!dataflash_policy_write(a, 1));
+        assert(!dataflash_policy_erase(a));
+    }
+    assert(!dataflash_policy_write(START - 1, 2));
+    memset(nor, 255, sizeof nor);
+    image(flash, 28);
+    start_loader();
+    char line[SCPI_LINE_MAX + 2];
+    while (fgets(line, sizeof line, stdin)) {
+        line[strcspn(line, "\r\n")] = 0;
+        if (!strcmp(line, "reboot")) {
+            enum action action = recover(&s);
+            mail[2] = action == TRIAL ? 0x55424c54 : 0;
+            mail[3] = ~mail[2];
+            start_loader();
+            puts("ok");
+        } else if (!strcmp(line, "valid")) {
+            const char *reason;
+            puts(update_image_ok(&reason) ? "yes" : "no");
+        } else {
+            char reply[512];
+            scpi_out_t out = {.buf = reply, .cap = sizeof reply};
+            bool sent = scpi_execute(line, strlen(line), &out);
+            if (sent && out.len) {
+                reply[out.len] = 0;
+                reply[strcspn(reply, "\r\n")] = 0;
+                puts(reply);
+            } else
+                puts("-");
+        }
+        fflush(stdout);
+    }
+    return 0;
+}

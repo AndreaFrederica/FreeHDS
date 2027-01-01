@@ -2,6 +2,21 @@
 
 #include "fpga_regs.h"
 
+#ifdef UBL_PROFILE
+static const struct boardmap ubl_board = {0x08000000, 4, APP_LINK_BASE, APP_LINK_END - APP_LINK_BASE,
+#if UBL_PROFILE == 1
+    OWON_REC_512K, FLASH_TOP_512K - CALBIN_SIZE,
+#else
+    OWON_REC_1M, FLASH_TOP_1M - CALBIN_SIZE,
+#endif
+    FPGA_PANEL, false};  // HDS272S wiring even with a larger replacement
+const struct boardmap *boardmap_now = &ubl_board;
+void boardmap_init(const uint8_t *mem) { (void)mem; }
+uint32_t boardmap_stage0_version(const uint8_t *mem, const struct boardmap *b) {
+    (void)mem;
+    return b->stage0_version;
+}
+#else
 static const struct boardmap boards[2] = {
     {STAGE0_BASE_512K, STAGE0_VERSION_512K, APP_BASE_512K, APP_MAX_512K, OWON_REC_512K, FLASH_TOP_512K - CALBIN_SIZE,
      FPGA_PANEL, false},
@@ -31,3 +46,5 @@ uint32_t boardmap_stage0_version(const uint8_t *mem, const struct boardmap *b) {
 }
 
 void boardmap_init(const uint8_t *mem) { boardmap_now = boardmap_of(mem); }
+
+#endif

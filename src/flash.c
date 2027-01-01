@@ -7,11 +7,19 @@
 #include "gd32f303.h"
 #include "layout.h"
 
-// FMC bank 0 (the first 512 KB, which hold all of ours on either board): GD32F30x User Manual Rev 3.4, 2.4
-#define FMC_KEY0 REG32(0x40022004U)
-#define FMC_STAT0 REG32(0x4002200CU)
-#define FMC_CTL0 REG32(0x40022010U)
-#define FMC_ADDR0 REG32(0x40022014U)
+// GD32F30x UM 2.4 and AT32F403A RM 5. Bank 1 starts at 512 KiB.
+#if defined(UBL_PROFILE) && UBL_PROFILE != 1
+static unsigned bank;
+#define FMC_REG(a) REG32((a) + bank)
+static void select_bank(uint32_t addr) { bank = addr >= 0x08080000U ? 0x40U : 0; }
+#else
+#define FMC_REG(a) REG32(a)
+#define select_bank(a) ((void)0)
+#endif
+#define FMC_KEY0 FMC_REG(0x40022004U)
+#define FMC_STAT0 FMC_REG(0x4002200CU)
+#define FMC_CTL0 FMC_REG(0x40022010U)
+#define FMC_ADDR0 FMC_REG(0x40022014U)
 #define STAT_BUSY (1U << 0)
 #define STAT_PGERR (1U << 2)
 #define STAT_WPERR (1U << 4)
@@ -22,7 +30,11 @@
 #define CTL_LK (1U << 7)
 
 // Each image gets the narrowest range it needs, fixed at build time (CMakeLists.txt sets one of these)
-#if defined(FLASH_FOR_LOADER)
+#if defined(FLASH_FOR_STAGE0)
+static bool allowed(uint32_t a, size_t n) {
+    return a >= SLOT_A_BASE && a < COMMIT_PAGE && n <= COMMIT_PAGE - a;
+}
+#elif defined(FLASH_FOR_LOADER)
 static bool allowed(uint32_t addr, size_t n) { return flash_policy_loader(boardmap(), addr, n); }
 #elif defined(FLASH_FOR_APP)
 // The one loader slot the slot writer has armed (loader_update.c)
@@ -51,6 +63,15 @@ static bool done(void) {
 
 bool flash_erase_page(uint32_t addr) {
     if (addr % FLASH_PAGE || !allowed(addr, FLASH_PAGE)) return false;
+    select_bank(addr);
+#if UBL_PROFILE == 2
+    // Bank 1 uses 4 KiB physical pages. update.c streams consecutive 2 KiB halves.
+    if (bank && (addr & 2048U)) {
+        for (unsigned i = 0; i < FLASH_PAGE; i += 4) if (REG32(addr + i) != UINT32_MAX) return false;
+        return true;
+    }
+    if (bank && !allowed(addr, 4096)) return false;
+#endif
     unlock();
     FMC_CTL0 = CTL_PER;
     FMC_ADDR0 = addr;
@@ -62,8 +83,15 @@ bool flash_erase_page(uint32_t addr) {
 }
 
 bool flash_program(uint32_t addr, const void *data, size_t n) {
+#ifdef UBL_PROFILE
+    if (!n) return false;
+#endif
     if (addr % 2 || n % 2 || !allowed(addr, n)) return false;
+#if defined(UBL_PROFILE) && UBL_PROFILE != 1
+    if (addr < 0x08080000U && n > 0x08080000U - addr) return false;
+#endif
     const uint8_t *p = data;
+    select_bank(addr);
     unlock();
     FMC_CTL0 = CTL_PG;
     bool ok = true;

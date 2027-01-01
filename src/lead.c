@@ -8,6 +8,7 @@
 extern uint32_t _estack;
 extern void reset_handler(void);
 
+#ifndef UBL_PROFILE
 struct lead {
     const void *sp;
     void (*reset)(void);
@@ -19,4 +20,5 @@ _Static_assert(offsetof(struct lead, tag) == LEAD_TAG_OFF && sizeof(struct lead)
 __attribute__((section(".lead"), used)) static const struct lead lead = {
     &_estack, reset_handler, {0xFFFFFFFFU, 0xFFFFFFFFU}, {LEAD_TAG_MAGIC, LEAD_VERSION, APP_LINK_BASE}};
 
+#endif
 __attribute__((section(".app_tag"), used)) static const struct app_tag app_tag = {APP_TAG_MAGIC, APP_LINK_BASE};

@@ -1,4 +1,7 @@
 #include "update.h"
+#ifdef UBL_PROFILE
+#include "recovery.h"
+#endif
 
 #include <string.h>
 
@@ -33,7 +36,12 @@ static bool vectors_ok(uint32_t len) { return update_vectors_ok(boardmap()->app_
 static bool linked_here(const void *tag) {
     struct app_tag t;
     memcpy(&t, tag, sizeof t);
-    return t.magic == APP_TAG_MAGIC ? t.link == boardmap()->app_base : !boardmap()->is_1m;
+    return t.magic == APP_TAG_MAGIC ? t.link == boardmap()->app_base :
+#ifdef UBL_PROFILE
+        false;
+#else
+        !boardmap()->is_1m;
+#endif
 }
 static bool tag_ok(void) { return linked_here(update_flash(boardmap()->app_base + APP_TAG_OFF)); }
 
@@ -70,6 +78,11 @@ bool update_image_ok(const char **why) {
     memcpy(&c, update_flash(COMMIT_PAGE), sizeof c);
     if (c.magic != COMMIT_MAGIC || c.check != ~(c.magic ^ c.length ^ c.crc)) *why = "no committed image";
     else if (c.length < 8U || c.length > boardmap()->app_max) *why = "bad image length";
+#ifdef UBL_PROFILE
+    else if (c.length < 266 || *(const uint32_t *)update_flash(boardmap()->app_base) != MAILBOX_ADDR ||
+             *(const uint32_t *)update_flash(boardmap()->app_base + 4) < boardmap()->app_base + 264)
+        *why = "invalid UBL header";
+#endif
     else if (!vectors_ok(c.length)) *why = "bad vector table";
     else if (!tag_ok()) *why = "an image for another board";
     else if (crc32(0, update_flash(boardmap()->app_base), c.length) != c.crc) *why = "image CRC mismatch";
@@ -129,8 +142,20 @@ static size_t b64_decode(const char *s, size_t n, uint8_t *out, size_t cap) {
 
 // The pages of win that are complete: erased, programmed, compared. The CPU stalls in each erase, so the host
 // must have nothing in flight (it waits for the reply of the line that asked).
+#ifdef UBL_PROFILE
+static bool first_page_ok(void) {
+    uint32_t sp, pc;
+    memcpy(&sp, win, 4);
+    memcpy(&pc, win + 4, 4);
+    return sp == MAILBOX_ADDR && (pc & 1U) && pc >= APP_LINK_BASE + 264 && pc < APP_LINK_BASE + length &&
+           linked_here(win + APP_TAG_OFF) && (dry || flash_erase_page(COMMIT_PAGE));
+}
+#endif
 static bool sync(void) {
     uint32_t whole = (received - base) / FLASH_PAGE * FLASH_PAGE;
+#ifdef UBL_PROFILE
+    if (!base && whole && !first_page_ok()) return false;
+#endif
     for (uint32_t i = 0; i < whole; i += FLASH_PAGE) {
         if (dry) {
             if (base + i == 0) dry_first(FLASH_PAGE);
@@ -151,6 +176,9 @@ static bool sync(void) {
 static bool flush_tail(void) {
     uint32_t n = received - base;  // below FLASH_PAGE after sync()
     if (n == 0) return true;
+#ifdef UBL_PROFILE
+    if (!base && !first_page_ok()) return false;
+#endif
     if (dry) {
         if (base == 0) dry_first(n);
         dry_crc = crc32(dry_crc, win, n);
@@ -173,7 +201,11 @@ static int s_begin(const scpi_req_t *req) {
     if (!scpi_param_next(&p, tok, sizeof tok) || !parse_hex(tok, &c)) return SCPI_ERR_MISSING_PARAM;
     if (n < 8 || (unsigned long)n > boardmap()->app_max) return SCPI_ERR_ILLEGAL_VALUE;
     update_feed();
+#ifdef UBL_PROFILE
+    if (service_busy() || n < 266) return SCPI_ERR_EXEC;
+#else
     if (!dry && !flash_erase_page(COMMIT_PAGE)) return fail("commit page erase failed");
+#endif
     dry_crc = 0;
     length = (uint32_t)n;
     crc = c;
@@ -325,6 +357,9 @@ static int q_end(const scpi_req_t *req, scpi_out_t *out) {
 // :LOADer:RUN: start the committed image (after this command's line is done)
 static int s_run(const scpi_req_t *req) {
     (void)req;
+#ifdef UBL_PROFILE
+    if (service_busy() || update_receiving()) return SCPI_ERR_EXEC;
+#endif
     if (dry) return fail("rehearsal: nothing to start");
     const char *why;
     if (!update_image_ok(&why)) return fail(why);

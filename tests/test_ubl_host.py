@@ -1,0 +1,85 @@
+"""PyUSB-free integration of the Python client and real C SCPI implementation."""
+from pathlib import Path
+from struct import pack, pack_into
+import subprocess
+import sys
+from zlib import crc32
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+import ublupdate as host
+
+
+class Pipe:
+    def __init__(self, proc):
+        self.proc = proc
+        self.lost = False
+
+    def query(self, line):
+        print(line, file=self.proc.stdin, flush=True)
+        response = self.proc.stdout.readline().strip()
+        assert response, line
+        if line.startswith(':UBL:PUT?') and not self.lost:
+            self.lost = True
+            raise TimeoutError
+        return response
+
+    def idn(self):
+        return self.query('*IDN?')
+
+    def write(self, line):
+        assert self.query(line) == '-'
+
+    def query_raw(self, line, timeout_ms):
+        return self.query(line).encode()
+
+
+def test(s, profile):
+    app = bytearray(4130)
+    base, _ = host.profile_layout(profile)
+    pack_into('<II', app, 0, 0x2000fff0, base+301)
+    pack_into('<II', app, 256, 0x55415000+profile, base)
+    data = bytearray(40960)
+    pack_into('<II', data, 0, 0x2000fff0, 0x800212d)
+    pack_into('<II', data, 256, 0x554c4400+profile, 29)
+    pack_into('<I', data, 40956, crc32(data[:-4]))
+    magic = 0x4f53434c
+    record = pack('<4I', magic, len(app), crc32(app), 0xffffffff ^ magic ^ len(app) ^ crc32(app))
+    host.verify_commit(app, record)
+    for fn, args in [(host.verify_commit, (app[:-1] + b'X', record)),
+                     (host.validate, (data, profile % 3 + 1, True)),
+                     (host.validate, (app, profile % 3 + 1, False)),
+                     (host.validate, (bytes([1]) + data[1:], profile, True))]:
+        try:
+            fn(*args)
+        except ValueError:
+            continue
+        raise AssertionError('damaged or wrong-profile package accepted')
+    assert s.query('valid') == 'no'
+    identity = host.transfer(s, data, profile, True)
+    assert s.query('reboot') == 'ok'
+    assert host.inspect(s, profile)[-1] == 1
+    s.query('reboot')
+    assert host.inspect(s, profile)[1:] == (28, 1, 0)
+    host.transfer(s, data, profile, True)
+    s.query('reboot')
+    host.accept(s, profile, identity)
+    s.query('reboot')
+    assert host.inspect(s, profile)[1:] == (29, 1, 0)
+    host.transfer(s, app, profile, False)
+    assert s.query('valid') == 'yes'
+    for bad in (True, False):
+        s.write(f':LOAD:BEG {len(app)},1234')
+        part = bytearray(app)
+        if bad:
+            part[256] ^= 1
+        for off in range(0, 2048, 64):
+            s.write(f':LOAD:DATA {off},{part[off:off+64].hex()}')
+        assert s.query('valid') == ('yes' if bad else 'no')
+    print('profile', profile, 'retransmit, trial rollback, confirmation, interrupted APP and wrong tag passed')
+
+
+if __name__ == '__main__':
+    with subprocess.Popen([sys.argv[1]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as proc:
+        test(Pipe(proc), int(sys.argv[2]))
+        proc.stdin.close()
+        assert proc.wait(timeout=5) == 0

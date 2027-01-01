@@ -21,6 +21,8 @@ void scpi_before_set(void (*fn)(const char *pattern)) { before_set = fn; }
 static const char *idn_model = "HDS25S";
 void scpi_set_model(const char *name) { idn_model = name; }
 #define IDN_HEAD "FreeHDS,", idn_model, ","
+#elif defined(UBL_PROFILE)
+#define IDN_HEAD "FreeHDS,HDS272S,"
 #else
 #define IDN_HEAD "FreeHDS,HDS25S,"
 #endif

@@ -63,6 +63,30 @@
 
 #define LOADER_VERSION_DEFAULT 29 // cmake -DLOADER_VERSION=n overrides; bump with every loader change
 
+#ifdef UBL_PROFILE
+#undef APP_LINK_BASE
+#undef APP_LINK_END
+#undef COMMIT_PAGE
+#undef APP_TAG_MAGIC
+#undef LAYOUT_NUMBER
+#undef SLOT_A_BASE
+#undef SLOT_IMAGE_MAX
+#define LAYOUT_NUMBER 4
+#define COMMIT_PAGE UL(0x0800C000)
+#define SLOT_A_BASE UL(0x08002000)
+#define SLOT_IMAGE_MAX UL(0x9FFC)
+#if UBL_PROFILE == 1
+#define APP_LINK_BASE UL(0x0800C800)
+#define APP_LINK_END UL(0x0807D000)
+#else
+#define APP_LINK_BASE UL(0x0800D000)
+#define APP_LINK_END UL(0x080FC000)
+#endif
+#if UBL_PROFILE == 3
+#undef FLASH_ZERO_WAIT_END
+#define FLASH_ZERO_WAIT_END UL(0x08020000)
+#endif
+#endif
 #ifndef LINKER_SCRIPT
 
 #include <stdint.h>
@@ -72,7 +96,9 @@
 #endif
 
 _Static_assert(OURS_BASE % FLASH_PAGE == 0 && SLOT_SIZE % FLASH_PAGE == 0 && APP_LINK_BASE % FLASH_PAGE == 0, "pages");
+#ifndef UBL_PROFILE
 _Static_assert(APP_LINK_BASE == APP_BASE_1M, "the image is linked where the 1 MB board's loader puts it");
+#endif
 _Static_assert(FLASH_END <= OWON_PAGES_BASE_512K && FLASH_END <= OWON_PAGES_BASE_1M, "ours: below Owon's pages");
 
 // 16 bytes above both stacks, kept across a jump: [0] MAILBOX_LOADER or _UART, [1] its complement
@@ -118,15 +144,21 @@ struct lead_tag {  // at LEAD_TAG_OFF in app.bin's lead page (lead.c)
     uint32_t link;     // the image's address, APP_LINK_BASE
 };
 
-#define APP_TAG_MAGIC 0x4F534154U  // "OSAT"
-
+#ifndef UBL_PROFILE
+#define APP_TAG_MAGIC 0x4F534154U
+#else
+#define APP_TAG_MAGIC (0x55415000U + UBL_PROFILE)
+#endif
 struct app_tag {  // at APP_TAG_OFF in the image (lead.c): none in images up to 0.24
     uint32_t magic;
     uint32_t link;  // APP_LINK_BASE
 };
 
-#define LOADER_TAG_MAGIC 0x4F534C54U  // "OSLT"
-
+#ifndef UBL_PROFILE
+#define LOADER_TAG_MAGIC 0x4F534C54U
+#else
+#define LOADER_TAG_MAGIC (0x554C4400U + UBL_PROFILE)
+#endif
 struct loader_tag {  // at LOADER_TAG_OFF in every loader image (loader.c): its own version, as the slot header's
     uint32_t magic;
     uint32_t version;

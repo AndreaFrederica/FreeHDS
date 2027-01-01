@@ -7,10 +7,22 @@ static bool within(uint32_t addr, size_t n, uint32_t lo, uint32_t hi) {
 }
 
 bool flash_policy_loader(const struct boardmap *board, uint32_t addr, size_t n) {
+#ifdef UBL_PROFILE
+    return board && board->app_base == APP_LINK_BASE && n &&
+           (within(addr, n, APP_LINK_BASE, APP_LINK_END) || within(addr, n, COMMIT_PAGE, COMMIT_PAGE + FLASH_PAGE));
+#else
     return within(addr, n, board->app_base, SLOT_A_BASE) || within(addr, n, COMMIT_PAGE, COMMIT_PAGE + FLASH_PAGE);
+#endif
 }
 
 bool flash_policy_app(uint32_t addr, size_t n, int slot) {
+#ifdef UBL_PROFILE
+    (void)addr;
+    (void)n;
+    (void)slot;
+    return false;
+#else
     uint32_t base = slot == 0 ? SLOT_A_BASE : SLOT_B_BASE;
     return (slot == 0 || slot == 1) && within(addr, n, base, base + SLOT_SIZE);
+#endif
 }

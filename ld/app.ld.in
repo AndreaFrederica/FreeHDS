@@ -36,7 +36,9 @@
 
 MEMORY
 {
+#ifndef UBL_PROFILE
   LEAD (r)    : ORIGIN = APP_LINK_BASE - LEAD_SIZE, LENGTH = LEAD_SIZE
+#endif
   FLASH (rx)  : ORIGIN = APP_LINK_BASE, LENGTH = APP_LINK_END - APP_LINK_BASE
   RAM   (rwx) : ORIGIN = RAM_BASE, LENGTH = MAILBOX_ADDR - RAM_BASE
 }
@@ -46,7 +48,9 @@ _estack = ORIGIN(RAM) + LENGTH(RAM);  /* the top 16 bytes are the mailbox (layou
 
 SECTIONS
 {
+#ifndef UBL_PROFILE
   .lead : { KEEP(*(.lead)) . = LEAD_SIZE; } > LEAD =0xFFFFFFFF  /* FF to the page's end: never stage 0's tag in it */
+#endif
   .vectors : { KEEP(*(.vectors)) . = APP_TAG_OFF; KEEP(*(.app_tag)) } > FLASH =0xFFFFFFFF
   ASSERT(SIZEOF(.vectors) == APP_TAG_OFF + 8, "the image's tag is not in its place")
   /* The first 256 KB of flash run at full speed, the rest costs a long delay per read (FLASH_ZERO_WAIT_END). So the
@@ -54,6 +58,16 @@ SECTIONS
      tables) but COLD_RODATA's; all of these must be fast. The cold code follows and may run past the boundary (owner,
      2026-12-03), then COLD_RODATA's constants (owner, 2026-12-25) and the loader blobs. Lists: docs/development.md "Flash zones". */
   .text : {
+#if UBL_PROFILE == 3
+    */startup.c.obj(.text*) */board.c.obj(.text*) */fpga.c.obj(.text*) */lcd.c.obj(.text*)
+    */scope_hw*.obj(.text* .rodata*) */uart_dma.c.obj(.text*) */usb_comp.c.obj(.text*) */spectrum.c.obj(.text*)
+    *(.fast.text*)
+    . = ALIGN(4);
+    _hot_end = .;
+    _fast_end = .;
+    ASSERT(_fast_end <= FLASH_ZERO_WAIT_END, "AT32 hot code exceeds 128K");
+    *(.text*)
+#else
     *(EXCLUDE_FILE(COLD_FILES(OBJ)) .text*)
     *(.fast.text*)  /* single functions of cold files marked FAST (src/hot.h) */
     HOT_RODATA
@@ -62,6 +76,7 @@ SECTIONS
     *(EXCLUDE_FILE(*/loader_blobs.c.obj COLD_RODATA(OBJ)) .rodata*)
     . = ALIGN(4);
     _fast_end = .;  /* past here cold code and constants, the loader copy and .data's initial values */
+#endif
   } > FLASH
 #ifdef BENCH_COLD_SLOW
 #define COLD_START MAX(., FLASH_ZERO_WAIT_END)  /* for timing: nothing cold in what is left of the fast flash */
@@ -79,13 +94,19 @@ SECTIONS
   .ARM.exidx : { *(.ARM.exidx*) } > FLASH
 
   /* .bss first so main.c's status sits at 0x20000004 whatever .data holds: SWD tools read it there */
+#if UBL_PROFILE == 3
+  _extended_start = 0x20010000;
+  _extended_end = 0x20038000;
+#endif
   .bss (NOLOAD) : { _sbss = .; . += 4; KEEP(*(.bss.status)) *(.bss*) *(COMMON) . = ALIGN(4); _ebss = .; } > RAM
   ASSERT(status == ORIGIN(RAM) + 4, "status must stay at 0x20000004")
   _sidata = LOADADDR(.data);
   .data : { _sdata = .; *(.data*) . = ALIGN(4); _edata = .; } > RAM AT > FLASH
   _image_end = LOADADDR(.data) + SIZEOF(.data);
   /* Hot code and all constants but COLD_RODATA's in fast flash; those, cold code and the loader copy may run past */
+#if UBL_PROFILE != 3
   ASSERT(_fast_end <= FLASH_ZERO_WAIT_END, "hot code and constants no longer fit the zero-wait flash: make a file cold (COLD_FILES, COLD_RODATA)")
+#endif
   /* Worst-case stack 2636 B (Span Record: deep_measure to topbase, 512 B of it wav_acc's histogram; tools/stack_depth.py,
      2026-12-20) and 272 B of USB interrupt, 376 B if every IRQ nests */
   _min_stack = 0x1000;

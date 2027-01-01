@@ -3,6 +3,9 @@
 #ifndef GD32F303_H
 #define GD32F303_H
 
+#ifdef FREEHDS_AT32F403A
+#include "at32f403a.h"
+#else
 #include <stdint.h>
 
 // Interrupt numbers: Cortex-M4 exceptions, then the peripheral IRQs startup.c vectors (table 7-2)
@@ -204,4 +207,5 @@ typedef enum {
 #define USBD_BASE 0x40005C00U
 #define USBD_RAM_BASE 0x40006000U
 
+#endif
 #endif

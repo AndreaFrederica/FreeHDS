@@ -55,8 +55,12 @@
 
 // The meter logs (src/mlog.c): a ring of sectors shared by up to 20 logs, each sector tagged first
 #define DF_MLOG_BASE 0x200000U
+#ifdef UBL_PROFILE
+#define DF_MLOG_SECTORS 1151U
+#else
 #define DF_MLOG_SECTORS 1175U
-#define DF_MLOG_END (DF_MLOG_BASE + DF_MLOG_SECTORS * DF_SECTOR)  // 0x697000
+#endif
+#define DF_MLOG_END (DF_MLOG_BASE + DF_MLOG_SECTORS * DF_SECTOR)  // V3: 0x697000, UBL: 0x67F000
 
 // Waveform records saved with the screenshots (src/waves.c): 21 slots of 5 sectors, the 21st the one recycled
 #define DF_WAVE_BASE 0x697000U

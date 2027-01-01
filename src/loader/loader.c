@@ -7,6 +7,11 @@
 #include <string.h>
 
 #include "board.h"
+#ifdef UBL_PROFILE
+#include "recovery.h"
+#else
+#define service_busy() false
+#endif
 #include "boardmap.h"
 #include "fpga.h"
 #include "handoff.h"
@@ -29,7 +34,11 @@
 #else
 #define SLOT_LETTER "B"
 #endif
+#ifdef UBL_PROFILE
+#define VERSION "loader V" STR(LOADER_VERSION) " UBL"
+#else
 #define VERSION "loader V" STR(LOADER_VERSION) " slot " SLOT_LETTER  // *IDN?'s last field and the screen's corner
+#endif
 #define FROM_ME (LOADER_SLOT == 0 ? MAILBOX_FROM_A : MAILBOX_FROM_B)  // to the main image: never rewrite my slot (C9)
 #define DRAW_EVERY_MS 150U   // the screen follows an update at most this often
 #define UART_GAP_MS 10U      // no screen work while bytes arrive on USART0: a line is 15 ms of them
@@ -112,7 +121,7 @@ static struct update_progress shown;
 static bool drawn;
 static uint32_t drawn_at;
 
-static void display_init(void) {
+static void __attribute__((unused)) display_init(void) {
     fpga_bus_init();
     if (!fpga_wait_ready(2000U)) return;  // no screen: the light still blinks and the update still works
     lcd_init();                           // backlight, FPGA layer off, the panel driver's setup
@@ -165,7 +174,14 @@ static void start_poll(bool *armed) {
     struct update_progress p;
     update_progress(&p);
     bool can = !update_dry_run() && (p.state == UPDATE_DONE || (p.state == UPDATE_IDLE && image_ok));
+#ifdef UBL_PROFILE
+    if (f1 && *armed && can && !service_busy()) {
+        const char *why;
+        if (update_image_ok(&why)) handoff_jump(boardmap()->app_base, FROM_ME);
+    }
+#else
     if (f1 && *armed && can && ui_ok) handoff_jump(boardmap()->app_base, FROM_ME);
+#endif
 }
 
 int main(void) {
@@ -184,6 +200,10 @@ int main(void) {
     if (dry) why = "rehearsal: nothing is written";
     else if (asked) why = mail == MAILBOX_LOADER ? "asked over USB" : "asked over UART";
     else if (key) why = "key held at power-on";
+#ifdef UBL_PROFILE
+    else if (MAILBOX[2] == 0x55424c54 && MAILBOX[3] == ~MAILBOX[2]) why = "UBL trial";
+    else if (stock_ready()) handoff_jump(APP_LINK_BASE, 0);
+#endif
     else if (update_image_ok(&why)) handoff_jump(boardmap()->app_base, FROM_ME);
 
     uart_init();  // soon: the bridge sleeps after 1 s of a low TX line
@@ -191,9 +211,14 @@ int main(void) {
     scpi_init(usb_serial(), VERSION);
     update_register(why);
     update_set_dry_run(dry);
-    usb_init();
     stay_why = why;
+#ifdef UBL_PROFILE
+    service_init(usb_init());
+    image_ok = update_image_ok(&why);
+#else
+    usb_init();
     display_init();
+#endif
     bool armed = false;  // the key that switched the scope on may still be down
     bool f1_armed = false;
     uint32_t key_since = 0;
@@ -203,14 +228,17 @@ int main(void) {
         uart_poll();
         uint32_t now = board_millis();
         update_poll(now);  // a stalled job fails after 30 s: the power key below works again (review C1)
+#ifdef UBL_PROFILE
+        service_poll();
+#endif
         ui_poll(now);
         start_poll(&f1_armed);
         bool down = board_power_key();
         if (!down) armed = true;
-        if (!down || !armed || update_receiving()) key_since = now;  // never off in the middle of an update
+        if (!down || !armed || service_busy() || update_receiving()) key_since = now;  // never off in the middle of an update
         else if (now - key_since >= POWER_OFF_MS) board_power_off();
         board_run_led((board_millis() / 250U) % 2U == 0);  // blinking: in the loader
-        if (update_run_requested() && !usb_tx_busy()) {
+        if (!service_busy() && update_run_requested() && !usb_tx_busy()) {
             while (!(USART_STAT0(USART0) & USART_STAT0_TC)) {  // the last reply byte out of the shift register
             }
             handoff_jump(boardmap()->app_base, FROM_ME);

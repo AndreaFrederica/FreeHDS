@@ -99,10 +99,26 @@ option(BENCH_COLD_SLOW "Bench build: start .cold at FLASH_ZERO_WAIT_END, for tim
 # SPI0 (data flash) clock divider: 4 = 30 MHz (default), 8 = 15 MHz, the fallback (src/spi_hw.h)
 set(DATAFLASH_SCK_DIV 4 CACHE STRING "SPI0 prescaler of the data flash: 4 (30 MHz) or 8 (15 MHz)")
 # Linker scripts are preprocessed with src/layout.h, the one place the flash addresses live
+set(UBL "" CACHE STRING "Experimental single-loader profile: ve, vg, at")
+if(UBL)
+  if(UBL STREQUAL "ve")
+    set(profile 1)
+  elseif(UBL STREQUAL "vg")
+    set(profile 2)
+  elseif(UBL STREQUAL "at")
+    set(profile 3)
+    add_compile_definitions(FREEHDS_AT32F403A)
+  else()
+    message(FATAL_ERROR "Unknown UBL profile")
+  endif()
+  add_compile_definitions(UBL_PROFILE=${profile})
+  include_directories(boot/common)
+  set(ubl_cpp -DUBL_PROFILE=${profile})
+endif()
 function(preprocess_ld in out)
   cmake_parse_arguments(P "" "" "DEFS" ${ARGN})
   add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/${out}
-    COMMAND ${CMAKE_C_COMPILER} -E -P -x c -DLINKER_SCRIPT ${P_DEFS} -I${CMAKE_SOURCE_DIR}/src
+    COMMAND ${CMAKE_C_COMPILER} -E -P -x c -DLINKER_SCRIPT ${ubl_cpp} ${P_DEFS} -I${CMAKE_SOURCE_DIR}/src
       ${CMAKE_SOURCE_DIR}/ld/${in} -o ${CMAKE_BINARY_DIR}/${out}
     DEPENDS ${CMAKE_SOURCE_DIR}/ld/${in} ${CMAKE_SOURCE_DIR}/src/layout.h ${CMAKE_SOURCE_DIR}/src/stage0/stage0_board.h VERBATIM)
   add_custom_target(${out}_target DEPENDS ${CMAKE_BINARY_DIR}/${out})
@@ -145,8 +161,10 @@ function(add_stage0 name)
     COMMAND ${CMAKE_OBJCOPY} -O binary --gap-fill 0xFF ${name}.elf ${name}.bin
     COMMAND ${CMAKE_SIZE} ${name}.elf)
 endfunction()
+if(NOT UBL)
 add_stage0(stage0)
 add_stage0(stage0-1mb -DSTAGE0_1M)
+endif()
 
 # The resident loader (src/loader/, docs/loader-and-updates.md), linked once per slot: loader_a.bin, loader_b.bin
 function(add_loader name slot)
@@ -166,6 +184,7 @@ function(add_loader name slot)
     COMMAND ${CMAKE_OBJCOPY} -O binary ${name}.elf ${name}.bin
     COMMAND ${CMAKE_SIZE} ${name}.elf)
 endfunction()
+if(NOT UBL)
 add_loader(loader_a 0)
 add_loader(loader_b 1)
 
@@ -175,6 +194,10 @@ add_custom_command(OUTPUT loader_blobs.c
   DEPENDS loader_a loader_b ${CMAKE_SOURCE_DIR}/tools/mkslots.py ${CMAKE_SOURCE_DIR}/tools/oslayout.py)
 add_custom_target(loader_blobs DEPENDS ${CMAKE_BINARY_DIR}/loader_blobs.c)
 set_source_files_properties(${CMAKE_BINARY_DIR}/loader_blobs.c PROPERTIES GENERATED TRUE)
+else()
+  include(boot/ubl.cmake)
+endif()
+
 
 # One image from APP_SOURCES: NAME, its linker script and what is defined for it
 function(add_app name)
@@ -184,8 +207,14 @@ function(add_app name)
     list(REMOVE_ITEM sources src/usb.c)
     list(APPEND sources src/usb_comp.c src/usb_desc.c src/msc.c src/vfat.c src/usb_files.c src/usb_info.c src/scpi_chan.c)
   endif()
+  if(UBL)
+    list(REMOVE_ITEM sources src/loader_mgr.c src/loader_update.c src/slots.c src/flash.c src/flash_policy.c)
+    add_executable(${name} ${sources} ${A_EXTRA_SOURCES} boot/app.c)
+    add_dependencies(${name} check_hanzi)
+  else()
   add_executable(${name} ${sources} ${A_EXTRA_SOURCES} ${CMAKE_BINARY_DIR}/loader_blobs.c)
   add_dependencies(${name} loader_blobs check_hanzi)
+  endif()
   target_compile_definitions(${name} PRIVATE FLASH_FOR_APP ${A_DEFS})  # flash.c: one loader slot (dataflash.c: dataflash_policy.c)
   if(BOOT_MODE)  # the first screen: MODE_SCOPE (default), MODE_METER or MODE_GEN
     target_compile_definitions(${name} PRIVATE BOOT_MODE=${BOOT_MODE})
@@ -289,6 +318,7 @@ if(EXTERNAL_FONTS)
 endif()
 
 # The first install's image for each board; mkinstall.py checks app.bin's lead page and tags on the way
+if(NOT UBL)
 add_custom_command(OUTPUT install.bin install-1mb.bin
   COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tools/mkinstall.py stage0.bin loader_a.bin loader_b.bin app.bin
     install.bin
@@ -296,3 +326,7 @@ add_custom_command(OUTPUT install.bin install-1mb.bin
     install-1mb.bin
   DEPENDS stage0 stage0-1mb loader_a loader_b app ${CMAKE_SOURCE_DIR}/tools/mkinstall.py ${CMAKE_SOURCE_DIR}/tools/oslayout.py)
 add_custom_target(install_image ALL DEPENDS install.bin install-1mb.bin)
+else()
+  add_custom_target(ubl_images ALL COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/boot/package.py ${profile}
+    DEPENDS app loader stage0 VERBATIM)
+endif()

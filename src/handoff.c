@@ -15,6 +15,10 @@ bool handoff_vectors_ok(uint32_t base, uint32_t limit) {
 void handoff_jump(uint32_t base, uint32_t mailbox) {
     __disable_irq();
     SysTick->CTRL = 0;
+#if defined(UBL_PROFILE) && defined(FLASH_FOR_LOADER)
+    // The recovery UART ring lives in RAM that the next image immediately reuses.
+    if (RCU_AHBEN & RCU_AHBEN_DMA0) DMA_CHCTL(DMA0, 4) = 0;
+#endif
     bool was_attached = usb_detach();
     for (int i = 0; i < 8; i++) {
         NVIC->ICER[i] = 0xFFFFFFFFU;
@@ -31,6 +35,15 @@ void handoff_jump(uint32_t base, uint32_t mailbox) {
     for (uint32_t pass = 0; pass < n && DWT->CYCCNT - t0 < n; pass++) board_watchdog_feed();
     board_watchdog_feed();
     uint32_t sp = REG32(base), entry = REG32(base + 4U);
+#if defined(UBL_PROFILE) && UBL_PROFILE == 1 && defined(FLASH_FOR_LOADER)
+    if (base == APP_LINK_BASE && entry == 0x0800C945 && sp == 0x2000FFD8 && !mailbox) {
+        SCB->VTOR = base;
+        __DSB();
+        __ISB();
+        __asm volatile("msr msp, %0\n\tcpsie i\n\tbx %1" : : "r"(sp), "r"(entry) : "memory");
+        __builtin_unreachable();
+    }
+#endif
     __asm volatile("msr msp, %0\n\tbx %1" : : "r"(sp), "r"(entry) : "memory");  // nothing may touch the stack between
     __builtin_unreachable();
 }

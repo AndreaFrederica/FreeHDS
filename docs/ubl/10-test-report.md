@@ -1,0 +1,71 @@
+# UBL 验证报告
+
+## 构建和空间
+
+基线提交 bc9d5aa84d4418c2d193ff00285287b93c12eb1d，Arch WSL，Arm GNU Toolchain 15.3.Rel2，arm-none-eabi-gcc 15.3.1，CMake full，Unix Makefiles。下表使用 BIN 字节数。Loader 分区占用还包括 FF 补齐和 CRC，部署文件固定 40960 B。可用 RAM 是在前 64 KiB 内扣除 4096 B 栈和 16 B 邮箱后的链接余量。
+
+|配置|Stage0|Loader|APP|APP 余量|快区结束|快区余量|RAM 余量|
+|---|---:|---:|---:|---:|---|---:|---:|
+|V3 512 KiB|2040|2 × 24056|388460|2708|0803EA24|5596|676|
+|ve|3596|23324|360156|100644|0803D88C|10100|744|
+|vg|3648|23096|360156|618788|0803E08C|8052|744|
+|at|3644|23016|359276|619668|080149C4|46652|744|
+
+V3 Stage0 的 TEXT 为 1292 B，BIN 包含布局填充。V3 APP 的 DATA/BSS 为 1012/59732 B，三个 UBL APP 均为 1008/59672 B，_edata 为 2000ED08。VE APP 体积减少 28304 B，分区余量增加 97936 B，包含移除嵌入镜像、管理逻辑和布局调整的合计效果。没有把额外物理 SRAM 算入余量。
+
+基线可在不传 UBL 的独立目录使用 full 预设复编。三个配置使用独立构建目录，分别将下例的 ve 换成 vg 和 at。
+
+    cmake --preset full -G "Unix Makefiles" -DUBL=ve -B build-ve
+    cmake --build build-ve -j8
+    python tools/ublupdate.py ve build-ve/loader.ubl
+    python tools/ublupdate.py ve build-ve/app.bin
+
+build-ve、build-vg、build-at 中的 partitions.txt 包括 size 和地址检查，各自保存 stage0、loader、app 的 ELF/BIN/MAP/dis、loader.ubl、app.commit 和 ui-font.bin。原厂备份不参与构建。tools/check_layout.py、冷热常量检查、三份 Loader 和 APP 的离线验包均通过。
+
+## 主机回归
+
+WSL 主机编译器，C 测试启用 ASan/UBSan。选定的 17 项通过，未运行全部项目用例。实际记录见构建目录 build-ubl-full/tests.log。回归子集包括 mlog、fpgaflash_full、handoff、update、dataflash、ubl_transaction、ubl_recovery、ubl_host_1/2/3、fpgaflash、slots、loader_update、flash_policy、mkinstall、layout 和 cold_rodata。
+
+    cmake -S tests -B build-ubl-host-linux -G "Unix Makefiles"
+    cmake --build build-ubl-host-linux -j8 --target test_ubl_transaction test_ubl_recovery test_ubl_transport_1 test_ubl_transport_2 test_ubl_transport_3
+    ctest --test-dir build-ubl-host-linux -V -R '^ubl_'
+
+- tests/test_ubl_transaction.c 在擦除、写正文和提交三个操作逐一切断，分别遍历 0–4096 的前缀长度，共 12291 次，短写按请求长度封顶。另测单份与双份损坏、读失败、冲突、序号回绕、错误向量、MSP、Thumb 位、长度和 CRC。
+- tests/test_ubl_recovery.c 用真实 prepare/recover/confirm 和模拟存储执行 2463 个断电用例。在暂存、备份、事务和内部页替换的各次操作前、中、后模拟断电，包含确认和试运行失败两条路径，另有多次回滚中断、损坏和降级拒绝。内部页写以一次页操作模拟，未穷举所有半字和任意位翻转。旧 V3 loader_update 的 22256 个断电用例单列，不算作 UBL 覆盖。
+- tests/test_ubl_host.py 通过管道连接真实 C SCPI 和 Python 客户端，覆盖丢回复重传、未确认回滚、确认、APP 更新中断和错误标签。tests/ubl_transport.c 校验禁止写内部 Loader、校准和日志尾部。外部写入范围由 fake_ubl.h 断言，读可覆盖保留区。使用内存模拟，未验证 USB 物理时序。
+
+## ARM 指令仿真
+
+    python tests/ubl_arm.py build-ve build-vg build-at
+    python tests/ubl_arm.py --stock build-ve BACKUP
+    python tests/ubl_stock_boot.py SIMULATOR_DIR BACKUP
+
+前两项需 Unicorn，第三项还需本地 HDS272S 模型和同机备份。tests/ubl_arm.py 执行各自实际 Stage0、Loader 字节，模拟时钟就绪、芯片 ID、SPI0 和毫秒计数。每目标 8 个用例，合计 24 个。正常到达 0800C924 或 0800D124，坏 APP、坏提交、邮箱请求、SPI0 缺失或 JEDEC 错误均到达 usb_init。错误 MCU 和坏 Loader 在观察窗口内不进入 Loader。未模拟实际 USB 握手或内部 Flash 高压写入。
+
+原厂三例使用真实 APP 和校准，替代 SPI1 读数据、读状态、读 JEDEC 函数，实际执行准入、CRC 及交接代码。匹配时到达 0800C944，并验证 MSP、PRIMASK 和 VTOR。模拟改动设备记录及加入 Golden 时均进入救援。另在原厂模拟器用两种 SRAM 初值执行到 FPGA 轮询，见第 02 篇。未验证完整原厂 UI、DMM、采样、读保护所有路径或改板。原厂 APP 仅在仿真中验证。
+
+## 补充验证 · HDS272S 全功能实验台
+
+使用相邻 hds272s 工程的 simulator/lab.py、lab_board.py 和 ubl_lab.py，加载各自的 stage0.bin、loader.ubl、app.commit、app.bin、app.elf、ui-font.bin 和已有 WAVE0.AWG 测试波形。启动时从 Stage0 的 MSP/PC 开始运行，分别记录三个实际入口。使用本机校准系数与虚拟身份。ELF 回转 BIN 一致才加速 LCD 行传输和数据 NOR 读。三个目标的 APP SHA-256 均与日志一致。
+
+|配置|Stage0 → Loader → APP|Loader 返回的 APP 布局|通过|
+|---|---|---|---|
+|ve|08000984 → 080034AC → 0800C924|0800C800,460800,4,0|9/9|
+|vg|080009B8 → 080034AC → 0800D124|0800D000,978944,4,0|9/9|
+|at|0800099C → 080034AC → 0800D124|0800D000,978944,4,0|9/9|
+
+三套各跑 9 项。冷启动、前面板切换、万用表及设置重启持久化、AWG 回接、电流钳和断线重连、暂停步进、打断 U15 启动、APP 请求救援后返回、F1 和损坏输入救援。最后一项分四种情况测试 F1、APP 单字节损坏、提交损坏和无数据 NOR，全部留在可响应的无屏 Loader。无 NOR 时 INFO 的可用标志归零。SCPI 经仿真 USART/DMA 传输。
+
+实测模拟值为 3.3 V、220 V AC、悬空 35 mV、短接 0、100 Ω、100 nF、12 mA、0.65 V 及电流钳 5 A。1024 点文件加载至 8192 点发生器，1 kHz、1 Vpp 回接 DMM 为 0.3535 V AC。首次短按未打开菜单，固件 meter_ui_hold 需长按，且绘制 outline_glyph 时本模型的低指令预算会推迟主循环处理。最终使用 2100 ms 长按检查两个不同菜单。AT 在切换 mA 后 2650 ms 曾返回 NAN，LCD 为横线，延至 4500 ms 后读回 12 mA。不能用该结果证明实机切档延时。首轮和复测日志保留，没有修改固件或预置测量结果。
+
+另在 ve 上编译真实 V30 Loader，以虚拟 UART 发送 640 个 64 B 数据包，逐字节验证 40 KiB 新旧镜像。ARM Stage0 在模拟控制器中仅擦写 08002000、08007000、0800B800 三页。以同一试运行现场分别测试复位，未确认恢复 V29，确认后保留 V30。两者均重新进入 APP、得到 LCD 帧和 IDN。该试验为模拟复位和页写，未模拟真实电压下降。
+
+在 hds272s 根目录执行 .venv/Scripts/python.exe simulator/test_ubl_lab.py ../FreeHDS-UBL/build-ve/app.bin，vg 和 at 更换目录。VE 更新验证另用 simulator/test_ubl_upgrade.py，参数分别为原 APP 路径与 -DLOADER_VERSION=30 构建的 loader.bin。结果在各 build-*/lab-final.log、lab/ 和 build-ve/lab-upgrade.log。HDS272S-UBL-Lab.cmd 启动本机 8274 端口的 VE 实验台。
+
+VG 与 AT 仍使用 GD32 外设行为模型和前 64 KiB RAM，增补芯片 ID、容量与高地址设备记录，测试仅覆盖当前实际镜像。没有独立验证 AT 的 XMC、真实 Flash 控制器、扩展 RAM、USB 枚举、模拟前端、电气特性或原厂 APP 全功能运行。
+
+## HDS272S VE 首次 SWD 安装实测
+
+在一台 GD32F303 512 KiB 的 HDS272S 上，旧版 FreeHDS V3 的槽 A、B 分别为 V28、V29。MCU、选项字节、两颗外部 Flash 分别双读一致。数据 Flash 的 24 个目标扇区均空闲。使用 KiraLive CMSIS-DAP 和 OpenOCD 在 500 kHz 下安装 VE 的 V4 镜像。OpenOCD 的 STM32 驱动未自动识别容量，独立读取芯片 ID 0x414 和容量寄存器确认 512 KiB。整片回读与预期逐字节一致，包括保留的末尾 12 KiB。未刷写外部 Flash 或选项字节。
+
+核心复位后读回 Stage 0 向量入口 0x08000985、Loader V29（CRC32 0B81596C）、APP 0.26.0（CRC32 4518F2A6），VTOR 为 0x0800C800。src/main.c 的 status 位于 0x20000004，显示主频 120 MHz、FPGA 就绪、主循环及 LCD 帧计数递增。上述结果仅覆盖这一台设备的热复位启动，尚未验证完整断电冷启动、USB 救援、实际测量精度或实机回滚。备份与原始日志留在本地。

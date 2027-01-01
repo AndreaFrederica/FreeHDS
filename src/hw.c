@@ -50,12 +50,21 @@ uint32_t rcu_ck_sys(void) {
     }
     uint32_t src = IRC8M_HZ / 2U;
     if (cfg0 & RCU_CFG0_PLLSEL) {
+#ifdef FREEHDS_AT32F403A
+        src = HXTAL_HZ;
+        if (cfg0 & RCU_CFG0_PREDV0) src /= 2U + ((CRM_MISC3 >> 12) & 3U);
+#else
         src = (RCU_CFG1 & RCU_CFG1_PLLPRESEL) ? IRC48M_HZ : HXTAL_HZ;
         if (cfg0 & RCU_CFG0_PREDV0) src /= 2U;
+#endif
     }
     // PLLMF: bits 21:18, bit 4 in bit 27, bit 5 in bit 30; 0-13 give x2-x15, 14 and 15 x16, then +1, 63 x63
+#ifdef FREEHDS_AT32F403A
+    uint32_t mf = (((cfg0 >> 18) & 15U) | ((cfg0 >> 25) & 48U)) + 1U;
+#else
     uint32_t mf = ((cfg0 >> 18) & 0xFU) | ((cfg0 >> 23) & 0x10U) | ((cfg0 >> 25) & 0x20U);
     mf = mf < 15U ? mf + 2U : mf < 63U ? mf + 1U : 63U;
+#endif
     return src * mf;
 }
 
