@@ -48,7 +48,6 @@ bool stock_ready(void);
 bool stock_platform(uint32_t tail_crc);
 bool service_busy(void);
 #ifdef UBL_SPI1_AB
-bool stock_boot_ready(void);
 const char *service_mirror(void);
 bool service_trial(void);
 uint32_t service_received(void);

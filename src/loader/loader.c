@@ -9,6 +9,7 @@
 #include "board.h"
 #ifdef UBL_SPI1_AB
 #include "bios.h"
+#include "fpga_patch.h"
 #endif
 #ifdef UBL_PROFILE
 #include "recovery.h"
@@ -201,6 +202,16 @@ static void start_poll(bool *armed) {
 
 #endif
 
+#ifdef UBL_SPI1_AB
+// Every APP launch (including :LOAD:RUN and a one-time V3 lead) converges
+// here after validation. No FPGA configuration changes on INFO or BOOT?.
+static const char *launch_app(void) {
+    const char *error = patch_prepare_app();
+    if (error) return error;
+    handoff_jump(APP_ENTRY(), APP_MAIL());
+}
+#endif
+
 int main(void) {
     board_power_hold();
     board_watchdog_feed();
@@ -221,14 +232,13 @@ int main(void) {
     else if (MAILBOX[2] == 0x55424c54 && MAILBOX[3] == ~MAILBOX[2]) why = "UBL trial";
 #ifndef UBL_SPI1_AB
     else if (stock_ready()) handoff_jump(APP_LINK_BASE, 0);
+#endif
+#endif
+#ifdef UBL_SPI1_AB
+    else if (update_image_ok(&why)) why = launch_app();
 #else
-    else if (update_stock()) {
-        if (stock_boot_ready()) handoff_jump(APP_LINK_BASE, 0);
-        why = "Check OWON image and FPGA";
-    }
-#endif
-#endif
     else if (update_image_ok(&why)) handoff_jump(APP_ENTRY(), APP_MAIL());
+#endif
 
     uart_init();  // soon: the bridge sleeps after 1 s of a low TX line
     board_run_led_init(false);
@@ -274,7 +284,13 @@ int main(void) {
         if (!service_busy() && update_run_requested() && !usb_tx_busy()) {
             while (!(USART_STAT0(USART0) & USART_STAT0_TC)) {  // the last reply byte out of the shift register
             }
+#ifdef UBL_SPI1_AB
+            const char *error = launch_app();
+            update_launch_failed(error);
+            bios_init(error);
+#else
             handoff_jump(APP_ENTRY(), APP_MAIL());
+#endif
         }
     }
 }

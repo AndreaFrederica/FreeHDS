@@ -6,6 +6,8 @@
 #include "handoff.h"
 #include "recovery.h"
 #include "update.h"
+#include "spi1_hw.h"
+#include <string.h>
 
 _Static_assert(FF_GOLDEN < OWON864_SPI_BYTES && OWON864_SPI_BYTES < FF_GOLDEN + FF_SLOT &&
                FF_GOLDEN + FF_SLOT <= JOURNAL_A, "OWON window crosses Golden, not BIOS slots");
@@ -15,6 +17,18 @@ static uint32_t started;
 
 bool patch_freehds(void) {
     return fpga_read(FPGA_READY) == 1 && fpga_read(0) == 0x4648 && fpga_read(4) == 0x4453;
+}
+
+// V3/V4 are APP layouts. Both upstream and extended FPGA designs use map 1.
+const char *patch_running(void) {
+    if (fpga_read(FPGA_READY) != 1) return "Not ready";
+    if (!patch_freehds()) return "Ready / other";
+    if (fpga_read(5) != GWI_MAP_VERSION) return "Unknown FH map";
+    uint16_t features = fpga_read(0x0f);
+    bool runs = features != 0xffff && (features & 0x8000);
+    bool group = fpga_read(0x98) == 0x534d;
+    if (runs && group) return "Map 1 + AWG3 + group";
+    return runs ? "Map 1 + AWG3" : group ? "Map 1 + group" : "Map 1";
 }
 
 // A running map-v1 FreeHDS design can reconfigure its SRAM. A stock design
@@ -49,8 +63,10 @@ static bool request(uint32_t slot) {
     return true;
 }
 
-bool patch_primary_once(void) {
-    if (!request(FF_PRIMARY)) return false;
+static bool load_stock(bool owon) {
+    // OWON requires the full audited flash window. A stock-only FreeHDS
+    // application can use the original design from either verified slot.
+    if (!request(FF_PRIMARY) && (owon || !request(FF_GOLDEN))) return false;
     // Never retry on failure. Require a stable non-FreeHDS READY before handoff.
     uint32_t start = board_millis();
     while (board_millis() - start < 500) board_watchdog_feed();
@@ -61,6 +77,30 @@ bool patch_primary_once(void) {
         board_watchdog_feed();
     }
     return true;
+}
+
+// Use the same embedded capability string as the host updater. Bound the
+// search to the committed image, excluding stale bytes from a larger APP.
+static bool supports_map(void) {
+    const struct commit *c = (const struct commit *)COMMIT_PAGE;
+    const uint8_t *data = (const uint8_t *)APP_LINK_BASE;
+    if (c->length > APP_LINK_END - APP_LINK_BASE) return false;
+    for (uint32_t i = 0; i + sizeof(GWI_MAP_TEXT) <= c->length; ++i) {
+        if (data[i] == 'F' && !memcmp(data + i, GWI_MAP_TEXT, sizeof(GWI_MAP_TEXT))) return true;
+    }
+    return false;
+}
+
+const char *patch_prepare_app(void) {
+    bool owon = update_stock();
+    fpga_bus_init();
+    // FreeHDS also supports a dark display for host recovery. OWON does not.
+    if (!fpga_wait_ready(1500)) return owon ? "FPGA not ready" : NULL;
+    if (!patch_freehds()) return NULL;  // Both FreeHDS drivers support the stock design.
+    if (fpga_read(5) != GWI_MAP_VERSION) return "Unsupported FPGA map";
+    if (!owon && supports_map()) return NULL;
+    ff_init(&spi1_hw_bus, spi1_hw_hold);
+    return load_stock(owon) ? NULL : "Stock FPGA reload failed";
 }
 
 void patch_reload(void) {

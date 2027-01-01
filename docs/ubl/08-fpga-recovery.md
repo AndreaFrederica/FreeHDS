@@ -9,7 +9,7 @@ SPI1 主控可直接操作独立 2 MiB NOR，见 src/spi1_hw.c、fpgaflash.c。P
 
 特别注意，Golden 与原厂 APP 启动校验覆盖区重叠。即使把 Primary 恢复成出厂内容，也不能认为原厂 APP 的组合 CRC 自动恢复。见第 02 篇。
 
-## V35 运行时 FPGA 检查与临时重载
+## V37 运行时 FPGA 检查与临时重载
 
 仅针对 HDS272S VE 的 SPI1 A/B 版。Stage 1 的 src/loader/fpga_patch.c 通过现有 FPGA 配置接口请求重新加载，既不修改原厂 APP，也不擦写 SPI1 或设备记录。Stage 0 和主程序与 V33 的二进制一致。
 
@@ -25,11 +25,23 @@ SPI1 主控可直接操作独立 2 MiB NOR，见 src/spi1_hw.c、fpgaflash.c。P
 | 出厂备份，Golden 全 FF | E9967213 | 4CAA8647 | BE5BE167 | D0E2CC0A |
 | 只将 Primary 复制到 Golden | E9967213 | E9967213 | B2918367 | DC28AE0A |
 
+### 跳入 APP 前的选择
+
+自动开机、PLAY、无屏 F1、:LOAD:RUN 和 :UBL:BOOT 在校验后都经 src/loader/loader.c 的 launch_app 调用 patch_prepare_app。查询格式和地址不会发出重载命令。重载失败后会清除一次性启动请求，留在 BIOS 供重试。
+
+| 已验证的 APP | 当前为 FreeHDS Map 1 | 当前为原厂 FPGA |
+|---|---|---|
+| 带 FPGA-MAP:1 的 FreeHDS | 复用当前基础版或扩展版 | 沿用原厂驱动，不能热切到自研版 |
+| 未声明 Map 1 的 FreeHDS | 优先尝试已验证的原厂 Primary，其次 Golden | 沿用原厂驱动 |
+| OWON V8.6.4 | 仅当原厂环境通过完整准入时重载原厂 Primary | 原厂环境校验通过后交接 |
+
+V3、V4 描述 MCU 布局。已测上游 0.26.0、0.27.0 及原生 V4 都带有 FPGA-MAP:1。检测限于已提交长度，标记仅用于兼容性选择。基础和扩展逻辑的 VERSION 均为 1。扩展功能依据 src/gen.c 检查 0x0F 的位 15（排除全 1），依据 src/scope_hw_fh.c 检查 0x98 是否为 0x534D。F3 显示检测结果。两项均存在也不能证明某个特定构建。未知 FreeHDS 映射版本留在 BIOS。无 READY 时保留 FreeHDS 的无屏救援能力，禁止原厂启动。
+
 ### 操作和限制
 
 - F1 开机后选择 F3，按右键开始只读扫描，PLAY 重扫。绿色槽 CRC 表示匹配已知原厂内容，不能证明它正在运行。Ready / other 只表示就绪且未识别为 FreeHDS。扫描超过 15 秒会退出。
 - 正在运行 FreeHDS map v1 且找到原厂镜像时，右键进入二次确认，BACK 取消，PLAY 确认。优先选择原厂 Primary，其次 Golden。重新读取整槽、校验 CRC 和镜像头后释放 SPI1，再写入重载地址和命令，经过 Stage 0 返回 BIOS。命令本身不能证明重载成功。检查运行标识和原厂环境后再决定是否启动。
-- 正常启动已安装的 OWON864 时，只有 APP、同机记录、完整 SPI1 窗口匹配，且当前临时运行 FreeHDS 映射时才自动请求重载原厂 Primary。等待 500 ms，再等待最多 1500 ms 就绪，连续 20 ms 检查 READY 和标识。失败留在 BIOS，不循环尝试。查询、F1 救援及上传预检不触发重载。
+- 通过任一入口启动已安装的 OWON864 时，只有 APP、同机记录、完整 SPI1 窗口匹配，且当前临时运行 FreeHDS 映射时才自动请求重载原厂 Primary。等待 500 ms，再等待最多 1500 ms 就绪，连续 20 ms 检查 READY 和标识。失败留在 BIOS，不循环尝试。仅查询、进入 F1 救援及上传预检不触发重载。
 - 未知原厂逻辑有无反向重载命令，也没有确认 MCU 到 PROGRAMN 的连接。自研镜像保存在 Primary 时，通常需要完整断电开机才会重新加载。FreeHDS 仍按实际运行映射选择驱动。APP 仍是单槽。现有硬件没有实现两个 APP 各自配套 FPGA 的双向自动切换。
 
 | 模拟非原厂 Primary 与原厂 Golden | 手动确认 |
@@ -38,4 +50,4 @@ SPI1 主控可直接操作独立 2 MiB NOR，见 src/spi1_hw.c、fpgaflash.c。P
 
 ### 验证范围
 
-tests/ubl_patch_lab.py 依次接收模拟器目录、构建目录和同机备份目录。无第四参数时用合成的非原厂 Primary 测试取消、Golden 命令、返回救援和存储不变。第四参数可选 auto、failed、mismatch，分别测试自动重载、重载未响应、校验范围改变。ARM 运行实际 BIOS，模拟器在寄存器层模拟重载响应，未验证 FPGA 配置波形、真实时序、模拟前端或冷启动。CRC 只用于匹配，不认证镜像来源。
+tests/ubl_patch_lab.py 依次接收模拟器目录、构建目录和同机备份目录。无第四参数时用合成的非原厂 Primary 测试取消、Golden 命令、返回救援和存储不变。第四参数可选 auto、failed、mismatch，分别测试自动重载、重载未响应、校验范围改变。另用 play、run、boot、retry 验证按键、两种 SCPI 请求和失败重试。map1、extended、wrong-map 和 legacy 分别模拟基础版、扩展版、未知映射和无标记的测试镜像。ARM 运行实际 BIOS，模拟器在寄存器层模拟重载响应，未验证 FPGA 配置波形、真实时序、模拟前端或冷启动。CRC 只用于匹配，不认证镜像来源。

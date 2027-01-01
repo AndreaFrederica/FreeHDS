@@ -13,6 +13,8 @@ const struct patch_report *patch_report(void);
 void patch_scan(void);
 bool patch_poll(void);
 bool patch_freehds(void);
+const char *patch_running(void);
 const char *patch_target(void);
 void patch_reload(void);
-bool patch_primary_once(void);
+// Call only for a validated, committed application at the final handoff.
+const char *patch_prepare_app(void);

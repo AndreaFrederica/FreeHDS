@@ -75,15 +75,15 @@ These are offline checks. Replace `BACKUP` with your own double-read backup dire
 **Requires a different Stage 0.** The existing V29 SPI0 device cannot adopt this design through a Loader-only update. The SWD tool deliberately rejects this experimental package. Do not mix storage profiles.
 
 ```sh
-cmake --preset full -G "Unix Makefiles" -B build-bios-patch -DUBL=ve -DUBL_SPI1_AB=ON -DLOADER_VERSION=35
-cmake --build build-bios-patch -j8
-python3 tools/ublupdate.py ve build-bios-patch/loader.ubl
+cmake --preset full -G "Unix Makefiles" -B build-preboot -DUBL=ve -DUBL_SPI1_AB=ON -DLOADER_VERSION=37
+cmake --build build-preboot -j8
+python3 tools/ublupdate.py ve build-preboot/loader.ubl
 python3 tools/ublupdate.py ve path/to/upstream/app.bin --upstream
 ```
 
 Stage 0 occupies 3,704 bytes in this VE build. The linker caps it at 6 KiB within the existing 8 KiB reservation. The last 2 KiB stay unused to preserve the Stage 1 address and 4 KiB protection boundaries. Stage 1 provides recovery and BIOS commands over SCPI. Query `:UBL:BIOS?` for the validated format. Only one APP fits at a time.
 
-**V35 FPGA patch check.** From Hardware (F3), press Right to scan the running FPGA, Primary, Golden and the OWON CRC range. On a running FreeHDS map-v1 design, Right followed by PLAY requests a one-time reload of a verified stock image and returns to recovery. BACK cancels. The module never programs the NOR. A power cycle normally selects Primary again. Automatic reload is limited to a verified OWON installation with an intact stock flash range and a temporarily running FreeHDS FPGA. A stock Golden in the usual custom layout changes the OWON CRC range and cannot authorize OWON boot. Only simulated reconfiguration events have been tested.
+**V37 FPGA patch check.** From Hardware (F3), press Right to scan the running FPGA, Primary, Golden and the OWON CRC range. On a running FreeHDS map-v1 design, Right followed by PLAY requests a one-time reload of a verified stock image and returns to recovery. BACK cancels. The module never programs the NOR. A power cycle normally selects Primary again. Every launch path checks FPGA compatibility before entering the APP. V3 and V4 describe application layouts. The tested versions both advertise FPGA-MAP:1 and can keep either the baseline or extended map 1 design. FreeHDS can also run its stock driver. With map 1 running, a verified OWON installation requires the intact stock flash range and reloads verified stock Primary. FreeHDS images without a map 1 declaration can request verified stock Primary or Golden. A running stock design has no confirmed command to load the extended design. A stock Golden in the usual custom layout changes the OWON CRC range and cannot authorize OWON boot. Only simulated reconfiguration events have been tested.
 
 **Front panel.** Hold F1 at power-on, then release it. F1 opens Boot, F2 shows firmware and the SPI1 journal, F3 checks hardware and F4 opens Recovery. Select with Up/Down, use PLAY to run and BACK to return. The V3 lead and application entries start the same installed image. Recovery checks the APP or internal BIOS, or restarts through Stage 0 into recovery. The menu has no erase or restore command. A missing FPGA display leaves serial recovery available. Trial confirmation stays under host control.
 

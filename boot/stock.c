@@ -39,7 +39,7 @@ static bool stock_flash(uint32_t tail_crc) {
 bool stock_platform(uint32_t tail_crc) {
 #ifdef UBL_SPI1_AB
     fpga_bus_init();
-    if (!fpga_wait_ready(1500) || patch_freehds()) return false;
+    if (!fpga_wait_ready(1500) || (patch_freehds() && fpga_read(5) != GWI_MAP_VERSION)) return false;
 #endif
     return stock_flash(tail_crc);
 }
@@ -50,17 +50,6 @@ static bool stock_image(void) {
            REG32(APP_LINK_BASE) == 0x2000ffd8 && REG32(APP_LINK_BASE + 4) == 0x0800c945 &&
            crc32(0, (void *)APP_LINK_BASE, APP_LINK_END - APP_LINK_BASE) == token[1];
 }
-#ifdef UBL_SPI1_AB
-// Only a normal cold/soft boot may request a reload. Status queries and F1
-// must never trigger it. Keep the full OWON flash and unit checks intact.
-bool stock_boot_ready(void) {
-    if (!stock_image()) return false;
-    fpga_bus_init();
-    if (!fpga_wait_ready(1500) || !stock_flash(REG32(COMMIT_PAGE + 8))) return false;
-    if (patch_freehds() && !patch_primary_once()) return false;
-    return fpga_read(FPGA_READY) == 1 && !patch_freehds();
-}
-#endif
 #endif
 
 bool stock_ready(void) {

@@ -34,6 +34,8 @@ static void verify(void) {
 
 void bios_init(const char *why) {
     reason = why;
+    page = PAGE_BOOT;
+    screen = armed = patch_page = confirm_reload = false;
     fpga_bus_init();
     if (!service_trial()) verify();
 }
@@ -106,7 +108,7 @@ static void contents(void) {
         if (patch_page) {
             const struct patch_report *r = patch_report();
             text(14, 31, "FPGA patch check", UI_ACCENT);
-            row(0, "Running", patch_freehds() ? "FreeHDS" : "Ready / other", UI_CH2);
+            row(0, "Running", patch_running(), UI_CH2);
             if (!r->complete) {
                 row(1, "SPI1", "Scan failed", UI_RED);
             } else {
@@ -114,7 +116,7 @@ static void contents(void) {
                 row(2, "Golden CRC", hex8(buf, r->golden), r->golden == GWI_STOCK_CRC ? UI_GREEN : UI_TEXT);
                 row(3, "OWON range CRC", hex8(buf, r->window), r->window == OWON864_SPI_CRC ? UI_GREEN : UI_RED);
                 const char *status = r->window != OWON864_SPI_CRC || r->primary != GWI_STOCK_CRC ? "Flash mismatch" :
-                                     patch_freehds() ? "Wrong FPGA running" : "Flash matches";
+                                     patch_freehds() ? "Reload at launch" : "Flash matches";
                 row(4, "OWON V8.6.4", status, UI_TEXT);
             }
             if (confirm_reload) {
@@ -132,7 +134,7 @@ static void contents(void) {
         }
         row(0, "MCU ID", hex8(buf, REG32(0xe0042000U)), UI_TEXT);
         row(1, "Flash (KiB)", ui_fmt_fixed(buf, *(volatile uint16_t *)0x1ffff7e0, 0), UI_TEXT);
-        row(2, "FPGA", patch_freehds() ? "FreeHDS" : "Ready / other", UI_GREEN);
+        row(2, "FPGA", patch_running(), UI_GREEN);
         row(3, "SPI1 JEDEC", hex8(buf, jedec), jedec == FF_JEDEC ? UI_GREEN : UI_RED);
         row(4, "USB device", configured ? "Configured" : "Not configured", configured ? UI_GREEN : UI_MUTED);
         hint("PLAY rescans    RIGHT checks FPGA patch");

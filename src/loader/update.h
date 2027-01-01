@@ -23,6 +23,7 @@ bool update_receiving(void);             // between BEGin and END?, or until UPD
 void update_poll(uint32_t now_ms);       // every loop pass: ends a stalled job
 #ifdef UBL_SPI1_AB
 uint32_t update_entry(void);
+void update_launch_failed(const char *why);
 bool update_stock(void);
 int update_boot_once(uint32_t addr);
 uint32_t update_alternate(void);

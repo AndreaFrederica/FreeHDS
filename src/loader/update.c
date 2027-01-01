@@ -43,6 +43,12 @@ static bool vectors_ok(uint32_t len) { return update_vectors_ok(boardmap()->app_
 #define OWON_CRC 0x5b79d004U
 static uint32_t requested, unit_crc;
 static bool importing_stock;
+void update_launch_failed(const char *why) {
+    requested = 0;
+    run_requested = false;
+    state = IDLE;
+    reason = why;
+}
 bool update_stock(void) {
     uint32_t marker;
     memcpy(&marker, update_flash(COMMIT_PAGE), 4);
