@@ -73,7 +73,7 @@ overnight-run validation and the checks done since are in git history (tag `v0.9
   screen's last rows would show its top again. 0.26.0 also passed it with a clamp, REL and the debug line over a noisy trend (8,250; 8,299 under the Limit alarm page): 8,171 since the Min/Avg/Max row's fixed
   places, and that page fits. To do: fewer runs in the bars under a menu, then let `ui_preview` draw the menus over `full-meter-live` and `full-meter-clamp*`.
 - **BLE:** an update on battery without USB.
-- **USB:** Windows (drive letter, COM port, WinUSB on interface 0). The CDC serial port works on macOS (2026-12-02: `*IDN?`,
+- **USB:** on Windows the drive, the serial port and WinUSB on interface 0 are there (TheGiolly, issue #19, 2027-01-01). The CDC serial port works on macOS (2026-12-02: `*IDN?`,
   the screen readout and a 38,518-byte `DISP:DATA?` in 0.8 s over `/dev/cu.usbmodem*`).
 - **zoyi_gui's overview strip** is flat until clicked: the scope's side is checked (`zoyiconnect.py`); next its console at
   connect, over USB.
@@ -140,15 +140,22 @@ A portable scope: Bode, X-Y, math, masks and the pulse-width or runt trigger are
 the USB drive is built (item 10 above).
 
 - **The HDS242S with a 1 MB MCU** ([models.md](models.md#the-1-mb-boards)): one image for both boards since 2026-12-24, passed on one of each. Untried on the
-  1 MB one: `restore-app`, a deep read under stock's FPGA image, a loader slot written by the main image. Open after that: the browser flasher's install by probe (chosen by the chip, never by the model name); the scope's own gateware install (`GWI_STOCK_CRC` knows one stock
-  image); under our gateware the fast timebases, the ADC's phase (another ADC marking) and self calibration.
+  1 MB one: `restore-app` and the browser flasher's "Restore stock firmware", a deep read under stock's FPGA image, a loader slot written by the main image.
+  The scope's own gateware install, Restore Stock, the fast timebases, the ADC's phase and self calibration passed on TheGiolly's (issue #19, 2026-12-31), and so did the browser flasher's install by probe and an update from Windows through loader V29 (2027-01-01).
+- **The loader's `*IDN?` says HDS25S on every model** (owner, 2027-01-01): at the next loader change made for another reason, let it give the real one (`model_parse`, `scpi_set_model`, as `main.c`). Not a neutral name: the
+  bridge's `idn_ok` wants `FreeHDS,HDS`. Not worth a loader version of its own.
 - **ADC timing check** (owner, 2026-12-25): the ADC's sampling phase is fixed (`FH_ADC_PHASE`), measured on one HDS242S. The first step is built, a tool that only reports a unit's
   window and margin, normal and interleaved: `tools/host/adctiming.py` ([gateware-bench.md](gateware-bench.md#a-units-adc-timing)), GOOD on the HDS242S, warm, in four runs (2026-12-25, margins 3,250 ps and more: [gateware-registers.md](gateware-registers.md#adc-timing)). Left:
   - A cold run on that HDS242S (its window came about 125 ps earlier between 9 and 30 minutes on: how far it moves with heat, whether 1,000 ps is the right limit).
-  - An HDS25S, and the 1 MB HDS242S (its ADC marked MXT2144).
+  - An HDS25S. (One 1 MB HDS242S, whose ADC should be the MXT2144: GOOD, at least 2,875 ps, TheGiolly, issue #19, 2026-12-31. One HDS272: GOOD, at least 3,125 ps, MarenB, issue #22, 2027-01-01.)
   - Half A noisier than half B when interleaved (that HDS242S, 2026-12-25; cause open, no investigation for now; the `references` in a run's file would tell). Standard deviation in codes: half A on its own step
     0.94 and 0.73 at code 0, 0.81 and 0.76 at 64, 0.49 at -64, 0.05 at -32, never over 2 codes; beside its step, where the level was set for half B, 1.64 and 1.22 near -6, 1.15 and 1.11 near 26,
     0.89 and 0.84 near -37, 1.3 near 57, 0.87 and 1.12 near -67, there over 5-6 codes (-9 to -4, say). Half B 0.43-0.51. With two channels CH1 0.73-0.78 at 0 and 0.70 at 64, CH2 0.69-0.76 at 64 and -64.
+  - **Is the gain difference between the halves real, and does Self calibration take it out?** (owner, 2027-01-01: later.) Interleaved, `counts_per_dac` is about 13 % lower in half A than in half B on that HDS242S: 0.0254 and 0.0289
+    with 0.27.0 (image 88F7B640), the same in four runs of 2026-12-25 (0.25.0). It is a slope from two levels, and half A is the noisier, so it may be the tool; under stock's FPGA image the halves differed by 1.2-1.5 %
+    ([internals.md](internals.md#interleave-correction)). To do: Gen Out to CH1, CH2 off, a sine, the two halves' amplitudes and the image at fs/2 - f, before and after Self calibration's image step. The timing needs nothing: GOOD, 3,375 ps and more.
+  - **The halves' gain without the generator** (idea, 2027-01-01): an HDS272 has about 2.7 % between them and a factory half trim of 0, and its Self calibration can't do the image step. The position DAC could give the gain, as `adctiming.py`
+    reads it: a few levels, the slope of each half, `d5a` from their ratio. Under our gateware a step is 1/1024, so 2.7 % takes about 25, just past `ILV_D5A_MAX` (24).
   - Open until units have been measured (owner): whether Self calibration does this check, and whether a unit gets a stored phase of its own instead of the fixed one.
 - **CIC2 or CIC3 for High resolution** (owner, 2026-12-25): better alias rejection than the mean. CIC2 is in the gateware (FEATURES bit 14, the image with the I2C trigger) and the firmware uses it
   ([gateware-cic.md](gateware-cic.md#the-firmwares-part)); passed on an HDS242S on 2026-12-25. Open: the measurements' hysteresis in Hi-res at 100 us to 1 ms/div (`acquire.v`'s `unit`, for a later image). CIC3 stays a trial.

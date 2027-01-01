@@ -204,7 +204,7 @@ static void scope_log(void) {
 #else
 #define VERSION_C ""
 #endif
-#define VERSION "0.26.0" VERSION_E6 VERSION_G VERSION_L VERSION_C
+#define VERSION "0.27.0" VERSION_E6 VERSION_G VERSION_L VERSION_C
 
 static bool loader_requested, uart_loader_requested;
 

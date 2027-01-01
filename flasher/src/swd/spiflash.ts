@@ -4,7 +4,7 @@
 import type { Swd } from './adi';
 import { REG_PC } from './adi';
 import { DATA_FLASH, FPGA_FLASH, SPI_CODE, type SpiBus } from './spicode';
-import { backup, feed, FlashFailed, GPIOB_CTL1, holdPower, holdWatchdog, mayRun, Refused, same, sha256, STAGE0_BASE, type BackupMeta, type Report } from './gd32';
+import { backup, feed, FlashFailed, GPIOB_CTL1, holdPower, holdWatchdog, identify, mayRun, Refused, same, sha256, type BackupMeta, type Report } from './gd32';
 
 const TXBUF = 0x20000200, RXBUF = 0x20000400, CHUNK = 0x8000;
 const OPTIONS = 0x1ffff800, OPTIONS_LEN = 16;
@@ -52,7 +52,7 @@ async function spiFlashes(sw: Swd, r: Report): Promise<{ data: Uint8Array; fpga:
   let ctl1: number | null = null;
   await holdWatchdog(sw);
   if ((await sw.halted()) && !(await mayRun(sw))) throw new Refused('the scope is halted in an unfinished write: install or restore first');
-  if ((await sw.read32(STAGE0_BASE)) === 0xffffffff) throw new Refused('no firmware on the scope to start again afterwards: install or restore first');
+  if ((await sw.read32((await identify(sw)).board.stage0)) === 0xffffffff) throw new Refused('no firmware on the scope to start again afterwards: install or restore first');
   try {
     await sw.halt();
     await holdPower(sw);

@@ -24,6 +24,7 @@ DEFAULTS = {
     "CHAN1:BWL": "0",
     "CHAN2:DISP": "1",
     "TIM:SCAL": "0.0002",
+    "TIM:REF": "LEFT",  # an owner's: base() centres it (2027-01-01)
     "TIM:OFFS": "0",
     "ACQ:TYPE": "NORM",
     "ACQ:MDEP": "65536",

@@ -7,11 +7,23 @@ History was squashed on 2026-11-30 and again on 2026-12-01 (the old commits: tag
 ## Unreleased
 
 - **Meter volts on the scope screen:** Measure > Meter volts can show the live DC V, AC V, DC mV or AC mV reading beside the trace. It is off by default, has no current ranges or trend, and the meter screen keeps its previously selected function when the overlay is disabled.
+- **Fixed:** on a model without the generator, Self calibration asked for a cable from Gen Out, for a second step those models can't do. It is the zero step alone there. Reported by MarenB (#22).
+
+## 0.27.0 (2027-01-01)
+
+- **The browser flasher's first install by probe takes the HDS242S with a 1 MB MCU too:** it tells the board by its MCU, picks `install-1mb.bin` for it, backs up all of its
+  1 MB and restores stock from that. Backup and install tested by TheGiolly (#19) on a 1 MB HDS242S; its "Restore stock firmware" is untried there ([web-flasher.md](docs/web-flasher.md)).
+- **Loader V29: firmware updates over USB from Windows**, by `oscupdate.py` and the browser flasher, without another driver. Tested with the browser flasher by TheGiolly (#19). A scope with an older loader gets it
+  with the first update from macOS, Linux or over BLE, or by probe ([web-flasher.md](docs/web-flasher.md)).
+- **The HDS272 is tested:** MarenB (#22) runs 0.26.0 on one without the generator, sold as the Abestop AT252, with Owon's FPGA image and with ours, the ADC's timing GOOD ([models.md](docs/models.md#the-hds272)).
+- **Fixed:** System > About named a generator on the models without one. Reported by MarenB (#22).
+- **The host tools run on Windows:** `tools/host/hds25s.py` imported `fcntl`; its one-session lock uses `msvcrt.locking` there (TheGiolly, PR #20, from issue #19).
 - **New arrow keys on the meter screen:** HOR changes between the big and the trend view; Up and Down take the next higher or lower range (Measure still steps, Auto goes back to autorange); Left and Right set the
   trend's span in the trend view only, with a toast ([user guide](docs/user-guide.md)). Down and Up showed and hid the trend before.
 - **Capacitance has no ranges to choose any more:** the meter chip ignores the command there. Measure does nothing, and for hosts `RANG` and `AUTO OFF` answer `-221` at once, not after 4 s in vain; `SYST:DMM:RANG:LIST?` is `0`.
 - **The meter's trend goes on when the range is changed by hand**; it was started again. Min, Avg and Max still start again.
 - **For hosts: `DEC:PROT MIDI`**, OpenOSC's new decoder, is named among those not built: `-224`. Its bytes read as UART at 31250 baud, 8N1 ([scpi.md](docs/scpi.md)).
+- **For hosts: `SYST:SET "generator.keep_powered"`**, OpenOSC's new setting for its ZT706S's generator module, is an unknown path here: `-224`, as on its ZT703S ([scpi.md](docs/scpi.md#settings-paths)).
 - **The meter's HOLD, AUTO HOLD and REL show in the current functions too**, after `CURRENT` and the jack: a held or relative current looked live before.
 - **What the leads read while a reading is held:** beside HOLD and AUTO HOLD, `LIVE` with the live reading (`LIVE 12.351`), in the big view
   ([user guide](docs/user-guide.md#live-beside-hold)).
@@ -39,7 +51,12 @@ History was squashed on 2026-11-30 and again on 2026-12-01 (the old commits: tag
   `restore-app` refuses a dump with another bootloader, `--force` too; the SPI flash read refuses a scope with no firmware to start again; `oscupdate.py` sends nothing but `*IDN?` to a scope that isn't
   FreeHDS's, and no FPGA image after Restore Stock without `--anyway` (one that is stored already is installed from the scope's menu).
 - **An install by probe that was cut short, without a backup from before, can be finished:** `backup.py` keeps the MCU's flash alone there and prints the command that goes on with it.
-- **The browser flasher starts a scope again that the probe stopped on contact** also when it is a newer HDS242S (1 MB MCU) or read-protected. It still refuses to install on either.
+- **The browser flasher starts a scope again that the probe stopped on contact** also when it is a newer HDS242S (1 MB MCU) or read-protected. It still refuses to install on a read-protected one.
+- **`backup.py` says at once when the Arm GNU Toolchain or OpenOCD is missing**, before it reads anything; it ended in a traceback halfway. The README names the toolchain for an install without a build too, and
+  [models.md](docs/models.md#our-fpga-image-on-a-1-mb-board) has the steps by hand for our FPGA image on a 1 MB board, needed up to 0.26.0. Reported by TheGiolly (#19).
+- **The newer HDS242S with a 1 MB MCU installs our FPGA image by itself** too, and Restore Stock works there: the firmware knows that board's stock FPGA image now (V12.1.0's). Send it with `oscupdate.py` or the browser flasher, as
+  on the other scopes ([models.md](docs/models.md#our-fpga-image-on-a-1-mb-board)). Any other stock image is still refused. Tested by TheGiolly (#19) on a 1 MB HDS242S:
+  the install, Restore Stock, the ADC's timing (GOOD), timebases down to 5 ns/div and self calibration.
 
 ## 0.26.0 (2026-12-25)
 

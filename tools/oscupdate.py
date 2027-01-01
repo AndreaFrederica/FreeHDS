@@ -160,13 +160,32 @@ def only_freehds(idn: str):
         raise SystemExit(f"not a FreeHDS scope: {idn}. Nothing sent; the first install needs a probe (tools/re/mcuflash.py)")
 
 
+LOADER_FOR_WINDOWS = 29  # the first loader Windows can open (src/usb_desc.c); the browser flasher has the same
+
+
+def windows_check(s: hds25s.HDS25S):
+    """On Windows, ends the tool before a scope goes into a loader that Windows can't open. The higher of the two slots' starts."""
+    if sys.platform != "win32":
+        return
+    try:
+        slots = s.query(":SYSTem:LOADer:SLOTs?").split(",")
+    except hds25s.HDS25SError:
+        slots = []
+    v = max((int(x) for x in slots[1:3] if x.strip().isdigit()), default=0)
+    if v < LOADER_FOR_WINDOWS:
+        raise SystemExit(f"Windows can't reach this scope's loader (V{v or '?'}; it takes V{LOADER_FOR_WINDOWS} or later): nothing was sent. If the scope "
+                         "was updated just now, wait a minute and try again. Else update it once over Bluetooth (--ble) or from a Mac or "
+                         "Linux computer, or install it with a probe; later updates then work from Windows too")
+
+
 def into_loader() -> hds25s.HDS25S:
     s = connect()
-    idn = s.idn()
+    idn = idn_retry(s)
     if idn_is_loader(idn):
         return s
     try:
         only_freehds(idn)
+        windows_check(s)
     except SystemExit:
         s.close()
         raise

@@ -2,6 +2,7 @@
 // prompts and results in the scope screen's message box, the run in its progress box
 #include "selfcal_ui.h"
 
+#include "gen.h"
 #include "keys.h"
 #include "scope.h"
 #include "scope_ui.h"
@@ -13,9 +14,11 @@ static enum sc_ui scu;
 static bool scu_ui_run;  // the run was started from the menu: it goes on to the next step and shows the results
 static char sc_text[420];
 static const ui_key_t keys_zero[4] = {{"Start", "Zero", 0, true}, {"Skip", "Step 1", 0, true}, {0}, {"Back", "Quit", 0, true}};
+static const ui_key_t keys_only[4] = {{"Start", "Zero", 0, true}, {"Skip", "Zero", 0, true}, {0}, {"Back", "Quit", 0, true}};
 static const ui_key_t keys_image[4] = {{"Start", "Image", 0, true}, {"Skip", "Step 2", 0, true}, {0}, {"Back", "Quit", 0, true}};
 static const ui_key_t keys_reset[4] = {{"Reset", "Trims", UI_RED, true}, {0}, {0}, {"Dialog", "Cancel", 0, true}};
 static const char zero_text[] = "Disconnect both inputs. No cable\nfrom Gen Out (its off level is\nnot 0 V). Best: a 50 ohm\nterminator on each BNC, or each\nprobe tip on its ground clip.";
+static const char only_text[] = "Disconnect both inputs.\nBest: a 50 ohm terminator on\neach BNC, or each probe tip\non its ground clip.";
 static const char image_text[] = "Connect Gen Out to CH1 with a\nBNC cable (a 50 ohm feed-\nthrough on the cable is fine).";
 static const char reset_text[] = "The zero and image trims go\nback to zero (stock's values).";
 
@@ -24,8 +27,15 @@ static void sc_show(const char *title, const char *text, enum sc_ui kind, const 
     scu = kind;
 }
 
-void selfcal_ui_ask(void) { sc_show("Self calibration 1/2", zero_text, SCU_ASK_ZERO, keys_zero); }
-static void sc_ask_image(void) { sc_show("Self calibration 2/2", image_text, SCU_ASK_IMAGE, keys_image); }
+// A model without the generator has the zero step alone: the image step needs Gen Out
+void selfcal_ui_ask(void) {
+    if (gen_present()) sc_show("Self calibration 1/2", zero_text, SCU_ASK_ZERO, keys_zero);
+    else sc_show("Self calibration", only_text, SCU_ASK_ZERO, keys_only);
+}
+static void sc_after_zero(void) {
+    if (gen_present()) sc_show("Self calibration 2/2", image_text, SCU_ASK_IMAGE, keys_image);
+    else selfcal_ui_results();
+}
 void selfcal_ui_reset_ask(void) { sc_show("Reset trims?", reset_text, SCU_ASK_RESET, keys_reset); }
 
 static void sc_put(size_t *n, const char *s) {
@@ -88,7 +98,7 @@ static void ask_key(int key, uint32_t now) {
     scu = SCU_NONE;
     if (s == SCU_ASK_ZERO) {
         if (key == KEY_F1) selfcal_ui_start(SELFCAL_ZERO, now, true);
-        else if (key == KEY_F2) sc_ask_image();
+        else if (key == KEY_F2) sc_after_zero();
     } else if (s == SCU_ASK_IMAGE) {
         if (key == KEY_F1) selfcal_ui_start(SELFCAL_IMAGE, now, true);
         else if (key == KEY_F2) selfcal_ui_results();
@@ -107,7 +117,7 @@ void selfcal_ui_finished(uint32_t now) {
     } else if (!ok) {
         sc_failed("Self calibration stopped");
     } else if (zero) {
-        sc_ask_image();
+        sc_after_zero();
     } else {
         selfcal_ui_results();
     }

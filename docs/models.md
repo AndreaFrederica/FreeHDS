@@ -15,7 +15,7 @@ The HDS252 (50 MHz) is known only from Owon's firmware, which has limits for a "
 | Top rate, one channel | 250 MS/s | 500 MS/s | 500 MS/s | 1 GS/s |
 | ADC and clock setup at boot (`FE`/`FF` writes) | none | 34 | 44 | 44 |
 | FPGA | EG4X20, the same image on all with V8 firmware | same chip ID, another image | same chip ID, another image | same chip ID (OpenHDS), not seen by us |
-| FreeHDS | HDS25S, HDS242S (the newer one with 1 MB [too](#the-1-mb-boards)); the others prepared, untested | no | no | no |
+| FreeHDS | HDS25S, HDS242S (the newer one with 1 MB [too](#the-1-mb-boards)), [HDS272](#the-hds272); the others prepared, untested | no | no | no |
 
 The S is the generator. Every package carries the same FPGA IDCODE (`00014C35`), so the chip type is one; the images are
 not interchangeable, as the pins may be wired differently.
@@ -31,7 +31,7 @@ GD32F303VGT6, stock V12.1.0; from 2026-12-19). The present form, one image that 
 0.24.0 and the new tool, one cut short, down to 0.24.0 and up, the loader's move to V28, a start from either slot, the feature checks). **On the 1 MB HDS242S it passed
 too** (korneliuszm, 2026-12-24, `one-image-test1`, our FPGA image with it): `install-1mb.bin` by J-Link at 200 kHz, the board and its calibration record found, a power cycle, a start from either slot,
 an update over USB, one cut at 58 % and recovered without the probe, keys, meter, generator, trigger, deep read, UART and Modbus decoding. **`restore-app` has not been tried there**, nor this form under
-stock's FPGA image. OpenOCD's own probe calls that flash 512 KiB: no harm, as we write only the first bank. No other 1 MB board has been tried. What was found on that unit, from its backup, stock's program in the
+stock's FPGA image. OpenOCD's own probe calls that flash 512 KiB: no harm, as we write only the first bank. A second 1 MB HDS242S (TheGiolly, issue #19, 2026-12-31, stock V12.1.0) runs FreeHDS too; no other has been tried. What was found on korneliuszm's unit, from its backup, stock's program in the
 emulator and the hardware:
 
 | | 512 KB boards | HDS242S, 1 MB |
@@ -58,14 +58,19 @@ emulator and the hardware:
   Stock's program reaches into the second bank and its tail stays there, so `restore-app` brings stock back from the 1 MB dump by writing the first
   bank alone, after checking that the second still matches the dump.
 - FPGA bus, register map, the other MCU pins, the panel's setup values and the boot's register writes are the 512 KB board's. The ADC is marked MXT2144, not MXT2088.
-- Its FPGA image is another one (CRC-32 of the first `0xC0000` bytes `01DF5F91`), so the scope's own install of our gateware (`GWI_STOCK_CRC`), and with it
-  Restore Stock and the way back by itself, refuse it: left so on purpose. Our gateware itself, `freehds-fpga-0.24.0.fpga` written with
-  `tools/gateware.py`, runs on that unit: picture, both channels, generator, UART trigger. Its fast timebases, the ADC's phase and self calibration under it are unchecked.
+- Its FPGA image is another one: CRC-32 of the first `0xC0000` bytes `01DF5F91`, the same on both units whose owners read it (stock V12.1.0; PR #11, issue #19). So the scope's own install of
+  our gateware, Restore Stock and the way back by itself know it by `GWI_STOCK_CRC_1M` (`gwinstall.h`; owner, 2026-12-31). Firmware up to 0.26.0 refuses there, and a 1 MB scope with yet
+  another stock image is still refused. **Tested on one 1 MB HDS242S** (TheGiolly, issue #19,
+  2026-12-31, test build `gwinstall-1mb-test1`): Restore Stock from the menu, then the scope's own install of 0.26.0's image. Our gateware itself, written with `tools/gateware.py`, had run on two of them: 0.23.0's to
+  0.25.0's images (korneliuszm: picture, both channels, generator, triggers, decoding), 0.26.0's (TheGiolly: basic use).
+- The ADC's fixed phase suits TheGiolly's unit: `adctiming.py` says GOOD, at least 2,875 ps to spare on both sides on each channel and ADC half (same day and build, 0.26.0's image). Fast timebases down to 5 ns/div
+  looked clean on the probe compensation signal, and both steps of self calibration completed.
 - On slow timebases a deep read under stock's image waits about a record's length (0.8 s at 50 ms/div; from 100 ms/div it gives up after 1 s), so the decoder
   leaves at least twice that free between its reads there (`scope_ui.c` `decode_gap`).
 - **The model string is the same**, `HDS242S_1`, so it can't tell the boards apart. The command-line tools go by the file (an install image or a stage 0 by where it is linked, a dump by its
   size) and by the MCU: device ID and flash size must both be the board's, or every session but `resume`'s ends before anything is halted or written (`swd_guard.tcl` `right_chip`, which refuses a read-protected MCU too).
-- The browser flasher updates a 1 MB scope over USB; its install by probe still refuses one (`identify`). Its page carries the release's files for the 512 KB boards' install only.
+- The browser flasher updates a 1 MB scope over USB, and since 2026-12-31 installs, backs up and restores one by probe with the same rules (`flasher/src/swd/gd32.ts` `Board`): its page carries both install images and
+  takes the one for the MCU it finds. Backup and install ran on one 1 MB HDS242S (TheGiolly, issue #19, 2027-01-01, test build `gwinstall-1mb-test2`, from Windows), then a firmware update over USB. **Its "Restore stock firmware" is untried there.**
 
 First install (the backup comes first; the probe's interface as in [install-recovery.md](install-recovery.md)), then updates as on every scope:
 
@@ -73,6 +78,38 @@ First install (the backup comes first; the probe's interface as in [install-reco
     python3 tools/re/backup.py
     python3 tools/re/mcuflash.py write-app build/install-1mb.bin
     python3 tools/oscupdate.py build/app.bin
+
+### Our FPGA image on a 1 MB board
+
+With firmware after 0.26.0 the image goes in as on the other scopes: `oscupdate.py` or the browser flasher's Update over USB, and the scope installs it
+([gateware.md](gateware.md#install-from-the-scope)). Up to 0.26.0 the scope refuses, so it goes in with `tools/gateware.py`, over USB, in the repo's `.venv`. No TD is needed. A second HDS242S (stock V12.1.0) got 0.26.0's image with the same commands, but without step 1's map: its owner
+skipped that check for this one image (TheGiolly, issue #19, 2026-12-31). The image passes it (run here, 2026-12-31).
+
+1. Unzip [fabric-map.zip](https://github.com/user-attachments/files/37058399/fabric-map.zip) and put `fabric-map.json` in `out/fabric/`: `write` proves with it what an image can
+   drive, and refuses without it. Its SHA-256 is in [development.md](development.md).
+2. A release's `.fpga` file is a 64-byte header, then the image. Take the header off:
+
+       python -c "open('fpga.bin','wb').write(open('freehds-fpga-0.26.0.fpga','rb').read()[64:])"
+
+3. Once for each scope, with its backup in `out/backup/`: `keep`, `test-golden`, `restore` and `prove`, with the steps between them as in
+   [gateware.md](gateware.md#when-the-hardware-arrives), rows 4, 5, 7 and 8.
+4. `python tools/gateware.py write fpga.bin`, then switch the scope off and on. Where an image of ours runs already, `python tools/gateware.py reload` does instead.
+
+Back to Owon's image: `python tools/gateware.py restore`, then `reload` or off and on. Restore Stock in the menu refuses on this board up to 0.26.0.
+
+## The HDS272
+
+MarenB runs 0.26.0 on one (issue #22, 2027-01-01): an Abestop AT252, a rebadged HDS272 without the generator. Record `HDS272_1`, board HDS200-Main V3.3.1,
+GD32F303VET6 (512 KB), not read-protected. Installed by ST-Link with scripts of their own, after a full backup.
+
+- **Works, on Owon's FPGA image:** display, keys, CH1 and CH2, the trigger from CH2, the meter's volts and ohms, power off and on.
+- **Our FPGA image** (0.26.0's, `88F7B640`), installed by the scope itself, runs too. `adctiming.py`, cold: GOOD, at least 3,125 ps to spare on both sides on each channel and ADC half.
+  CH1 alone, interleaved, half B's gain is about 2.7 % above half A's (the line through all 20 levels in that file; MarenB saw it). Nothing corrects that on this unit: its record is valid (`+0x1E6` = `55`) with a
+  half trim of 0 (`+0x668`; -15 on the owner's HDS25S), so both halves get CH1's trim, *likely* under Owon's firmware too. Self calibration's image step would find it but needs the generator ([todo.md](todo.md)).
+- **0.27.0** runs too, written by ST-Link (2027-01-01); it takes the calibration record's values (`plausible` in the log). Interleave offsets -9 and -9, `D0` `12`, as on the HDS25S.
+- **Not tested:** the bandwidth, the accuracy against a reference.
+- It came with stock V8.4.0, whose FPGA image is another one: CRC-32 of the first `0xC0000` bytes `4487ECBC`. We don't know it, so the scope's own install of our gateware
+  refuses it. MarenB installed Owon's V8.8.1 package first, which brings the known image (`E9967213`, `GWI_STOCK_CRC`). FreeHDS over V8.4.0's image is untried.
 
 ## Why the 242/272 should work
 

@@ -144,7 +144,7 @@ static void row_fit(const ui_meter_view_t *v, row_t *r) {
     if (v->hv) right -= STATE_H + STATE_H / 4 + 6;
     if (v->clamp[0]) right -= gfx_text_width(v->clamp, &font_medium) + 8;
     r->loop_f = r->tag || v->rel ? &font_small : &font_medium;
-    for (r->loop = v->loop; gfx_text_width(r->loop, r->loop_f) > right - x;) {  // too wide: without its first parts (the state stays)
+    for (r->loop = v->loop; r->loop[0] && gfx_text_width(r->loop, r->loop_f) > right - x;) {  // too wide: without its first parts (the state stays)
         const char *next = strchr(r->loop, ' ');
         r->loop = next ? next + 1 : "";
     }

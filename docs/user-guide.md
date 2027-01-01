@@ -354,7 +354,7 @@ design run both steps once.
 
 Settings > System > **Self calibration** trims this unit's own errors, in two steps, each with a prompt (F1 starts it, F2
 skips it, Back or any other key quits). It needs no terminators and sends nothing stock's factory calibration does
-(AGENTS.md); about 30 s a step by the waits it makes (not timed on the scope). Not run on the scope yet (todo.md has the test plan).
+(AGENTS.md); about 30 s a step by the waits it makes (not timed on the scope). A model without the generator has the first step alone: the second needs Gen Out.
 
 1. **Zero** (prompt "Disconnect both inputs"): no cable from Gen Out (its off level is not 0 V: -8.7 counts at 10 mV/div on
    this unit), best a 50 ohm terminator on each BNC or each probe tip on its ground clip; open BNCs work but pick up hum. The
@@ -376,8 +376,8 @@ skips it, Back or any other key quits). It needs no terminators and sends nothin
    the gain difference is more than 24 steps). No signal, a clipped one, or no range with 20 counts is refused with
    nothing stored; the generator is off afterwards and its own settings are back.
 
-While a step runs the progress box shows it (Back cancels everything: trims and every setting come back); after the
-second step, **Trim results** shows per range the offset each zero trim removes (mV at the BNC, from the stored trim),
+While a step runs the progress box shows it (Back cancels it: its trims and every setting come back, a finished step's trims stay); after the
+last step, **Trim results** shows per range the offset each zero trim removes (mV at the BNC, from the stored trim),
 the `5A` trim and the image after it (dB below the tone, from the last run since power-on, else `--`). **Reset trims**
 (asks first) sets all zero and `5A` trims to zero, which are stock's registers. The zero trim fixes what is read from the mean (Mean, RMS, the position and the trigger level) but not Vpp, Max or Min, which
 include the noise (kept per range: `:SYSTem:TRIM:RESults?`). The trims are kept over power-off (not touched by Restore
@@ -390,7 +390,7 @@ after each step, and a screen or power change, or the loader, cancels it the sam
 ## FPGA image
 
 The scope can run FreeHDS's own image in its FPGA instead of stock's. A release carries it as `freehds-fpga-<version>.fpga`:
-take it with the same release's `app.bin`. It has run on an HDS242S; on the HDS25S it is untested. The browser flasher
+take it with the same release's `app.bin`. It has run on an HDS242S and an HDS272; on the HDS25S it is untested. The browser flasher
 (https://jlpoltrack.github.io/FreeHDS/) sends it with nothing to download: **Update over USB**, then **Update to
 <version>** gives the scope the latest release's firmware and FPGA image, whichever it lacks, says so when it has both,
 and shows the install until it is done, through the scope's restart with the new image (**Use my own files instead**

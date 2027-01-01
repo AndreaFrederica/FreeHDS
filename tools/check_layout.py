@@ -37,20 +37,18 @@ def assignments(path: Path) -> dict:
 
 
 def compare(fname: str, theirs: dict, layout: dict, least: int) -> int:
-    """How many of THEIRS differ from layout.h; a name without a board's suffix may be its 512 KB one (gd32.ts, which
-    installs on that board alone)."""
-    pairs = [(k, k if k in layout else k + "_512K") for k in sorted(theirs)]
-    pairs = [(k, n) for k, n in pairs if n in layout]
+    """How many of THEIRS differ from layout.h."""
+    shared = [k for k in sorted(theirs) if k in layout]
     bad = 0
-    if len(pairs) < least:
-        print(f"{fname}: shares {len(pairs)} layout constants (expected {least})")
+    if len(shared) < least:
+        print(f"{fname}: shares {len(shared)} layout constants (expected {least})")
         bad += 1
-    for k, n in pairs:
-        if theirs[k] != layout[n]:
-            print(f"{fname}: {k} = {theirs[k]:#x}, layout.h's {n} is {layout[n]:#x}")
+    for k in shared:
+        if theirs[k] != layout[k]:
+            print(f"{fname}: {k} = {theirs[k]:#x}, layout.h says {layout[k]:#x}")
             bad += 1
     if not bad:
-        print(f"{fname}: {len(pairs)} constants agree")
+        print(f"{fname}: {len(shared)} constants agree")
     return bad
 
 
@@ -73,7 +71,7 @@ def main() -> int:
             print(f"{fname}: LAYOUT_NUMBER {names.get('LAYOUT_NUMBER')}, layout.h says {layout['LAYOUT_NUMBER']}")
             bad += 1
     # The browser flasher's USB updater and SWD installer (TypeScript): `export const NAME = <number>;`
-    for ts, least in (("flasher/src/fw/update.ts", 15), ("flasher/src/swd/gd32.ts", 20)):
+    for ts, least in (("flasher/src/fw/update.ts", 15), ("flasher/src/swd/gd32.ts", 30)):
         theirs = {m[1]: int(m[2], 0) for m in re.finditer(r"^export const ([A-Z0-9_]+) = (0x[0-9a-fA-F]+|\d+);",
                                                           (ROOT / ts).read_text(), re.M)}
         bad += compare(ts, theirs, layout, least)

@@ -17,7 +17,7 @@ From the first release that carries it, the image is a file of the GitHub releas
 Send both with `python tools/oscupdate.py app.bin freehds-fpga-<version>.fpga` (or with the browser flasher): the firmware keeps the
 image in the scope's data flash and installs it into the FPGA's flash by itself, Owon's staying as the fallback. Leave the scope on
 until it says it is done. The first time, from Owon's design, it then asks you to switch it off and on (Owon's design can't load another);
-later images it loads by itself. **Tested on an HDS242S only: the HDS25S is untested under it**, where the
+later images it loads by itself. **Tested on an HDS242S, and it runs on an HDS272 ([models.md](models.md#the-hds272)); the HDS25S is untested under it**, where the
 ADC clock's timing and the relays' click may differ. Back to Owon's: Settings > System > FPGA image > Restore Stock, and always
 before installing FreeHDS 0.19.0 or older.
 
@@ -99,7 +99,7 @@ command, its expected output, the stop conditions and the measurements around th
 
 | # | Do | Expect |
 |---|---|---|
-| 1 | Scope on, probe wired ([hardware/README.md](hardware/README.md)): `python3 tools/re/backup.py` | `PASS` after about 15 minutes. Copy the folder to a second place |
+| 1 | Scope on, probe wired ([hardware/README.md](hardware/README.md)): `python3 tools/re/backup.py` (OpenOCD and the Arm GNU Toolchain on PATH) | `PASS` after about 15 minutes. Copy the folder to a second place |
 | 2 | `python3 tools/re/mcuflash.py write-app build/install.bin` (or the browser flasher), then the probe off | FreeHDS runs |
 | 3 | `python3 tools/re/fpgaio.py out/backup/<id>/fpgaflash.bin` | the traced balls and directions (`gateware/constraints/balls.csv`; `tools/gw_bench.py image` compares). **If not, stop**: the mapping gateware is built for those. Then `python3 tools/re/fabric/trace.py out/backup/<id>/fpgaflash.bin out/fabric/fabric-map.json` (20 s): the same table as [gateware-tracing.md](gateware-tracing.md#the-balls)'s. **A ball that differs: stop**, its package changes first |
 | 4 | `python tools/gateware.py status` | flash `C84015`, gateware `stock`, primary is the backup's image |
@@ -138,10 +138,10 @@ What an install does, in order, each step only if the one before was good:
 
 1. Sums the stored image. A wrong CRC: the header is erased and nothing is written to the FPGA's flash.
 2. Sums golden. If it isn't stock's, the primary slot must be: then it is copied to golden and compared. Stock's image is known by the
-   CRC-32 of its slot (`GWI_STOCK_CRC`: V8, the same on the owner's HDS25S and HDS242S; `tools/gateware.py check-crc` compares it with a backup file); any other image is refused.
+   CRC-32 of its slot (`GWI_STOCK_CRC`: V8, the same on the owner's HDS25S and HDS242S; on the 1 MB board `GWI_STOCK_CRC_1M`: V12.1.0; `tools/gateware.py check-crc` compares it with a backup file); any other image is refused.
 3. **On a unit's first install, proves the way back** (AGENTS.md's rule, as `gateware.py prove`): stock's image is written to the
    primary slot from golden, every sector erased and programmed although it was equal (`ff_prove`), compared, and its CRC checked
-   against `GWI_STOCK_CRC`, which stands for the verified backup. Then a mark goes into the data flash (`GWS_PROVEN`, with that CRC)
+   against the board's, which stands for the verified backup. Then a mark goes into the data flash (`GWS_PROVEN`, with that CRC)
    and later installs skip this. No mark, a damaged one or a golden copy made anew: proven again. If the proof fails, it stops
    there: nothing of ours is written, the primary slot holds no startable image unless it is stock's, golden is whole, and the box says
    "Proof failed, stock still runs".

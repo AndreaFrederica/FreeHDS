@@ -565,6 +565,20 @@ class OnlyFreeHds(unittest.TestCase):
         for idn in ("FreeHDS,HDS25S,1,0.26.0", "OpenHDS,HDS25S,1,0.9", "OpenScopemeter,HDS25S,1,0.6", "OpenOSC,HDS25S,1,loader V24 slot A"):
             oscupdate.only_freehds(idn)
 
+    def test_windows_needs_a_loader_it_can_open(self):  # V29 on, either slot; else the scope stays in its main image
+        main, loader = "FreeHDS,HDS25S,1,0.26.0", "FreeHDS,HDS25S,1,loader V29 slot A"
+        for system, slots, sent in (("win32", "A,28,28,28,0", False), ("win32", "NONE", False), ("win32", "A,28,29,29,0", True),
+                                    ("linux", "A,28,28,28,0", True)):
+            s = mock.Mock(**{"idn.side_effect": [main, loader], "query.return_value": slots})
+            with mock.patch.object(oscupdate, "connect", lambda *a: s), mock.patch.object(oscupdate.time, "sleep"), \
+                    mock.patch.object(oscupdate.sys, "platform", system):
+                if sent:
+                    self.assertIs(oscupdate.into_loader(), s)
+                else:
+                    with self.assertRaisesRegex(SystemExit, r"loader \(V(28|\?);.*nothing was sent"):
+                        oscupdate.into_loader()
+            self.assertEqual(s.write.called, sent, (system, slots))
+
     def test_a_stale_reply_is_no_identity(self):
         with mock.patch.object(oscupdate.time, "sleep"):
             s = mock.Mock(**{"idn.side_effect": ['0,"No error"', "50000,FD0A36C7,8D942482,1", "FreeHDS,HDS25S,1,0.26.0"]})

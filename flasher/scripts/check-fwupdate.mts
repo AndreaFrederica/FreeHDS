@@ -58,6 +58,7 @@ class FakeScope {
   max = APP_MAX_512K;
   corrupt = false; // flips a byte as it is written: END? fails its CRC
   begins = 0;
+  slots = 'A,28,27,28,CURRENT,NONE,A';
   opens = 0;
   lines: string[] = [];
 
@@ -196,6 +197,7 @@ class FakeScope {
     if (head === '*IDN?') return this.side === 'loader' ? LOADER_IDN : MAIN_IDN;
     if (is(head, ':SYSTem:ERRor?')) return this.errors.shift() ?? '0,"No error"';
     if (this.side === 'main') {
+      if (head === ':SYSTem:LOADer:SLOTs?') return this.slots;
       if (head === ':SYSTem:LOADer') this.reenumerate('loader');
       const r = this.takesFpga ? this.gateware(head, arg) : undefined;
       if (r !== undefined) return r;
@@ -339,6 +341,29 @@ assert.match(checkImage(install, v3)!, /app\.bin, not install\.bin/); check();
   d.dry = true;
   await assert.rejects(update(image(2048), d.opener, quiet), /rehearsal/); check();
   assert.equal(d.begins, 0); check();
+}
+
+// --- Windows opens a loader only from V29 on: with an older one nothing is sent; elsewhere it isn't asked
+{
+  const was = Object.getOwnPropertyDescriptor(globalThis, 'navigator')!;
+  const on = (userAgent: string) => Object.defineProperty(globalThis, 'navigator', { value: { userAgent }, configurable: true });
+  try {
+    for (const [ua, slots, goes] of [
+      ['Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'A,28,27,28,CURRENT,NONE,A', false], ['Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'B,28,29,29,CURRENT,DONE,B', true],
+      ['Mozilla/5.0 (Windows NT 10.0; Win64; x64)', '', false],
+      ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 'A,28,27,28,CURRENT,NONE,A', true], ['Mozilla/5.0 (X11; Linux x86_64)', 'A,28,27,28,CURRENT,NONE,A', true],
+    ] as const) {
+      on(ua);
+      const s = new FakeScope(), img = image(3000);
+      s.slots = slots;
+      if (goes) { await update(img, s.opener, quiet); assert.deepEqual(s.flash, img, ua + slots); }
+      else {
+        await assert.rejects(update(img, s.opener, quiet), /Windows can't reach this scope's loader \(V(28|\?);.*nothing was sent/);
+        assert.ok(!s.lines.includes(':SYSTem:LOADer') && s.side === 'main');
+      }
+      check();
+    }
+  } finally { Object.defineProperty(globalThis, 'navigator', was); }
 }
 
 // --- any OpenOSC identity (a genuine unit, or 2026-12-11's brief form, reverted): refused before :SYSTem:LOADer
@@ -701,11 +726,12 @@ const relApp = firmware(1, 6000);
 
 // --- release.json: read as the workflow writes it; anything malformed refused
 {
-  const { json, fetchFn } = await site('0.21.0', { 'app.bin': relApp, 'freehds-fpga-0.21.0.fpga': fpga, 'install.bin': install });
+  const { json, fetchFn } = await site('0.21.0', { 'app.bin': relApp, 'freehds-fpga-0.21.0.fpga': fpga, 'install.bin': install, 'install-1mb.bin': install.subarray(2048) });
   const rel = (await fetchRelease(RELEASE_DIR, fetchFn))!;
-  assert.deepEqual([rel.tag, rel.version, rel.files.length], ['v0.21.0', '0.21.0', 3]); check();
+  assert.deepEqual([rel.tag, rel.version, rel.files.length], ['v0.21.0', '0.21.0', 4]); check();
   assert.equal(releaseEntry(rel, 'fpga')?.name, 'freehds-fpga-0.21.0.fpga'); check();
   assert.equal(releaseEntry(rel, 'install.bin')?.size, install.length); check();
+  assert.equal(releaseEntry(rel, 'install-1mb.bin')?.size, install.length - 2048); check();
   const f0 = json.files[0];
   for (const [bad, why] of [
     [null, /not an object/], [{ ...json, tag: 'v0.20.0' }, /tag and version/], [{ ...json, files: 'x' }, /no file list/],

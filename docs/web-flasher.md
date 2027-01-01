@@ -41,7 +41,8 @@ build's name in the footer is the last commit that changed `flasher/`. Vite's `b
 to `main` that touch `flasher/`, and by hand: after each release, `gh workflow run flasher-pages.yml --ref main`, as only `main` may deploy), which runs only while the repository is public
 (`github.event.repository.visibility == 'public'`). It runs the checks, builds `main` with `--base /<repository name>/`,
 puts the latest release's files into `dist/release/` (section 4) and deploys `flasher/dist`. Pages is set to "GitHub
-Actions" in the repository's settings. No service worker: the page needs the network only to load.
+Actions" in the repository's settings. While the workflow's `TEST_BRANCH` names a branch (none now), that branch's page is
+served too, under `/test/`, for a tester without a build of their own (after a push to it, run the workflow by hand). No service worker: the page needs the network only to load.
 
 **Licence:** GPL-3.0 as the repository, except the files whose first line says they come from Fyfar's OpenOSC Panel
 (the check runner, `ts-resolve.mjs`, `check-asserts.mjs`, the check counter, `Btn` and `download`, the colours): MIT,
@@ -86,6 +87,7 @@ spare slot*. The same path finds a scope already in the loader (a cut-short upda
   image isn't sent". The firmware is still updated. The dialog then offers **Install our FPGA image anyway**, which
   sends the image alone (`anyway`); the same image as the one the choice was made over keeps the choice, and the
   dialog says to use the scope's menu.
+- **On Windows** a scope whose loaders are all older than V29 (`:SYSTem:LOADer:SLOTs?`) is refused before it is sent into its loader, which Windows couldn't open (section 2; `oscupdate.py` does the same); a probe install and the FPGA image work there with any.
 - `src/fw/webusb.ts`: the pipe: open, claim the vendor interface (never set the configuration again: it would reset the
   host's drivers on the other interfaces), one read loop into a line buffer.
 - `src/views/FwUpdate.tsx`: **Update to <version>**, from the release that comes with the page (section 4): its files are
@@ -93,7 +95,7 @@ spare slot*. The same path finds a scope already in the loader (a cut-short upda
   against the release's, and whether the FPGA runs the release image's BUILD (as above). Only what differs is sent,
   the firmware first; a bench build (`0.21.0+bench-e6`) is not the release's firmware, and a scope in its loader gets
   everything. Nothing differs: "Up to date", nothing sent. The newer HDS242S with a 1 MB MCU takes the same `app.bin`: `update.ts` knows it by `:LOADer:LAYout?`,
-  leaves out the file's lead page and refuses a file without one ([models.md](models.md#the-1-mb-boards)); the install by probe refuses that board. **Use my own files instead**: pick `app.bin`, the FPGA image,
+  leaves out the file's lead page and refuses a file without one ([models.md](models.md#the-1-mb-boards)). **Use my own files instead**: pick `app.bin`, the FPGA image,
   or both (told apart by content: the image starts `OSGW`), shown with size, CRC-32 and SHA-256, all sent. Then
   progress with what it counts, log; the install's outcome at the end. Its state lives in its own store
   (`useFwUpdate`), which the landing page opens.
@@ -117,14 +119,15 @@ spare slot*. The same path finds a scope already in the loader (a cut-short upda
   `oscupdate.py`; the loader's flash writes set the pace, not the USB round trips (16 lines a transfer changed nothing).
 - In Chrome on macOS (owner, 2026-12-07, in the panel): it claims the vendor interface while the OS holds the drive and
   the serial port. The first update asks once for WebUSB access; later ones reuse it.
-- Linux needs a udev rule giving the user 1209:0002; Windows needs the loader
-  descriptors (below).
+- Linux needs a udev rule giving the user 1209:0002; Windows needs loader V29 or later on the scope
+  (below).
 
-## 2. Loader WinUSB descriptors (to do)
+## 2. Windows: the loader's WinUSB descriptors (built 2026-12-31, run on Windows 2027-01-01)
 
-`src/usb.c`: device descriptor `bcdUSB` 0x0201, a BOS with the Microsoft OS 2.0 platform capability, and the MS OS 2.0
-descriptor set for the one interface, copied from `usb_comp.c`. Bump `LOADER_VERSION`; the main image installs the new
-loader into the other slot by itself. Test on Windows before release.
+Loaders up to V28 name no driver to Windows, so neither Chrome nor `oscupdate.py` over USB can open one there: a firmware update stops once the scope is in its loader
+(nothing is erased; off and on starts FreeHDS again). Loader V29 (`usb.c`, its descriptors in `usb_desc.c`) carries the main image's BOS and MS OS 2.0 set. Main image and loader share the USB IDs and
+the serial number, which to Windows are one device, so the loader is composite too (an empty second interface): the parent driver and WinUSB on interface 0 stay what they were.
+**A scope with an older loader gets V29 with the next firmware**, by the first install with a probe, or an update from macOS, Linux or over BLE (`oscupdate.py --ble`); after that Windows can update it.
 
 ## 3. First install with a probe (built and tried 2026-12-07)
 
@@ -139,10 +142,11 @@ ST-Link are not supported. mLRS-Web-Flasher (ST-Link only) was read for structur
   nRESET switches the scope off.
 - `src/swd/adi.ts`: line reset and JTAG-to-SWD, DPIDR, debug power-up, AP 0 (CSW, TAR, DRW), batched memory access,
   block reads that never cross a 1 KB TAR boundary; the core's halt, register access, VECTRESET (never SYSRESETREQ).
-- `src/swd/gd32.ts`: the target (device ID `0x414`, 512 KB, unit ID `0x1FFFF7E8`), backup, `check_install` (and
+- `src/swd/gd32.ts`: the target, told by device ID and flash size together (`0x414` with 512 KB, `0x430` with 1024 KB; anything else is refused) as one of two `Board`s, whose table holds every
+  address that differs, as `mcuflash.py`'s; the unit ID `0x1FFFF7E8`; backup, `check_install` (and
   `check_stage0`, `_slot_ok`, `_is_v1_install`, `_vectors_ok`, same messages; checked against `mcuflash.py` on
-  `build/install.bin` and seven damaged copies), `restore-app`, and one `guard()` every erase and program address
-  passes: whole halfwords or pages inside `0x0800C800`-`0x0807CFFF`. Layout constants repeated from `layout.h`
+  0.26.0's `install.bin`, `install-1mb.bin` and 48 damaged copies, 2026-12-31), `restore-app`, and one `guard()` every erase and program address
+  passes: whole halfwords or pages inside `0x0800C800`-`0x0807CFFF`, with 1 MB `0x0800D000`-`0x0807CFFF`, a restore there to `0x0807FFFF`. Layout constants repeated from `layout.h`
   (`tools/check_layout.py` compares them). SWD at 2 MHz (`SWD_HZ`; `mcuflash.py` stays at 500 kHz): on the owner's
   unit 1-8 MHz all read cleanly once the probe's ground was a real GND pin (2026-12-07).
 - No stage-0-only write, as `mcuflash.py write-stage0` has: Install and Restore write the whole app range. So its check
@@ -151,7 +155,7 @@ ST-Link are not supported. mLRS-Web-Flasher (ST-Link only) was read for structur
   without a valid slot still starts an intact main image). Should such a write be added, it takes `write-stage0`'s check too.
 - `src/swd/webusb.ts`: the probe chooser (2E8A:000C, or any vendor-class device, checked for a "CMSIS-DAP" interface
   after opening) and the bulk transport. `src/views/SwdInstall.tsx`: the dialog, state in its own store; it takes the
-  release's `install.bin` (section 4) unless one's own is picked.
+  release's `install.bin` or `install-1mb.bin`, as the connected MCU says (section 4), unless one's own is picked; a file for the other board can't be installed.
 
 The steps, as `mcuflash.py`:
 
@@ -160,13 +164,13 @@ The steps, as `mcuflash.py`:
    is halted. First the watchdog is held for a halted core (`DBGMCU_CTL` `|= 0x100`) and filled up: a probe can stop the
    core on contact (yapicoprobe, 2026-12-19), and the scope switched off 19 s later. A core found halted is started
    again, unless it stands in an unfinished write (the bootloader's entry with PRIMASK set, code in RAM, or an erased app
-   range), where running it would drop the power hold: the log then says to install or restore. On another MCU, the 1 MB HDS242S's too, it is
-   started again by that board's addresses (since 2026-12-28), and the install refused. Before that look, a read-protected MCU (`FMC_OBSTAT`
+   range), where running it would drop the power hold: the log then says to install or restore. On an MCU of neither board it is
+   started again (since 2026-12-28), and the install refused. Before that look, a read-protected MCU (`FMC_OBSTAT`
    `0x4002201C` bit 1) is refused by name (2026-12-28; stock V3.3.3 to V5.7.1 sets it: [models.md](models.md#stock-firmware-that-read-protects-the-mcu)): its flash can't be read, so there is no backup and no install, and taking the
    protection off erases the whole MCU with the calibration. A core the probe stopped there runs on, as with the SWD tools. Without the check such a scope, its core stopped, was taken for one in an unfinished write.
-2. Backup: everything (owner, 2026-12-23; before that the MCU's flash alone was the default). First the whole 512 KB read twice and compared,
+2. Backup: everything (owner, 2026-12-23; before that the MCU's flash alone was the default). First the MCU's whole flash (512 KB or 1 MB) read twice and compared,
    the firmware left running, with a sidecar (unit ID, SHA-256, CRC-32, date, the 16 param bytes at `0x0807D000`, the record's model and version at
-   `0x0807D83C`/`0x0807D814`, and the two bytes that name the display type, `0x0807D87C`: [re/bringup-notes.md](re/bringup-notes.md)). Install and Restore stay disabled until a backup of the connected unit was saved in this
+   `0x0807D83C`/`0x0807D814`, and the two bytes that name the display type, `0x0807D87C`; with 1 MB `0x080FC000` and the record at `0x080FD000`: [re/bringup-notes.md](re/bringup-notes.md)). Install and Restore stay disabled until a backup of the connected unit was saved in this
    session; the write path reads the unit ID again and refuses another.
    Then the rest, as `tools/re/backup.py` (*not yet run on a scope*): the
    option bytes, the data flash (8 MB) and the FPGA's flash (2 MB), each read twice, saved as `<model>-<unit ID>-backup.zip` (`HDS242S-…`; `scope-…` without a readable record) with
@@ -177,13 +181,14 @@ The steps, as `mcuflash.py`:
    middle, the scope stays stopped with its power held; connecting again finds that code in RAM and starts the scope. Estimated at about 5 minutes.
    **If the rest can't be read**, or there is no firmware to start again, the MCU's flash is saved alone (`<model>-<unit ID>-flash.bin` and `.json`), the page
    says why, and Install and Restore open all the same: only they repair a scope left in an unfinished write (`pageBackup`).
-3. Install `install.bin` (refused unless `check_install` passes and the record names a model FreeHDS runs on, `MODEL_RE`, `models.md`): `DBGMCU_CTL` `|= 0x100` (watchdog held) and fed, halt, PA1
+3. Install `install.bin`, or `install-1mb.bin` (refused unless `check_install` passes and the record names a model FreeHDS runs on, `MODEL_RE`, `models.md`): `DBGMCU_CTL` `|= 0x100` (watchdog held) and fed, halt, PA1
    high, core-only reset into a halt at the reset vector (`VC_CORERESET`, VECTRESET; the PC must be the bootloader's
-   entry), PA1 high again, PRIMASK set; unlock, erase the 225 pages (watchdog fed every 16), program halfword by
+   entry), PA1 high again, PRIMASK set; unlock, erase the 225 pages (224 with 1 MB; watchdog fed every 16), program halfword by
    halfword with a BUSY poll after each (erased halfwords skipped; fed every 32 KB; STAT0's error bits read per packet),
    lock, read back the whole app range and compare. Only then: `VC_CORERESET` cleared, VECTRESET, halt released.
    A failure locks the FMC and leaves the core halted with PA1 high: rerun (the bootloader is untouched).
-4. Restore stock: a 512 KB dump (other sizes refused) whose bootloader equals the unit's; Check shows whether the app
+4. Restore stock: a full dump of the unit's own size whose bootloader equals the unit's (with 1 MB stock's app runs on into flash bank 1, which is never written: that part must still equal the dump's, and
+   bank 0 is written to its end, as `restore-app`); Check shows whether the app
    range already holds it; a confirm box; then the same session as 3 with the dump's app range.
 
 Differences from `mcuflash.py`: it verifies before the reset, not after (`mcuflash.py` resets first and compares the
@@ -199,7 +204,7 @@ and PGERR, the debug registers, PA1, the watchdog) that throws on a write outsid
 session is complete, SYSRESETREQ, nRESET or a mass erase: backup equals the flash; install changes only the app range,
 in the session's order; a weak cell fails the verify and nothing runs; an erase that did nothing fails on PGERR; the
 refusals (a stage 0 over another layout's slots, swapped ones or none among them); restore; contact with a running core, one the probe stopped, three unfinished writes and a read-protected MCU; the full backup, its failures, the MCU's flash alone after one and an install on it, and one cut
-short (where the tools are there, its zip is unpacked by Python and `spi_xfer.S` assembled again and compared). `npm run hw:swd -- info`, `-- backup <out.bin>` and `-- full <folder>` run the reading part on a real probe (node-usb).
+short; then the 1 MB board at its own addresses, and each board's file refused on the other (where the tools are there, its zip is unpacked by Python and `spi_xfer.S` assembled again and compared). `npm run hw:swd -- info`, `-- backup <out.bin>` and `-- full <folder>` run the reading part on a real probe (node-usb).
 
 To test on hardware, in this order (the owner's unit, debugprobe wired as the picture):
 
@@ -226,11 +231,16 @@ Results (owner's unit, RP2040-Zero debugprobe, CMSIS-DAP 2.0.0, 64-byte packets 
   4 and 8 MHz; the flasher uses 2 MHz (`SWD_HZ`). The wiring step says to use the probe's GND pin.
 
 Not yet tried from the standalone page on hardware (2026-12-11): the code is the panel's, run by the same checks.
+On 2026-12-31 the built page ran in headless Chromium with the check's fake probe behind `navigator.usb`, for both boards with 0.26.0's files:
+connect, back up, install, restore.
+**On a 1 MB HDS242S** (TheGiolly, issue #19, 2027-01-01, Pico debugprobe, Windows, test build `gwinstall-1mb-test2`): Back up and Install with `install-1mb.bin` worked, then the page's USB update with
+`app.bin` through loader V29 (338,608 bytes in 14.2 s), with Windows' own WinUSB driver and no Zadig. "Restore stock firmware" is untried on that board.
+During the backup Windows may say "USB device not recognized" when the scope is plugged in over USB too: *likely* because the core is halted for the SPI flashes and can't answer, not confirmed. It did no harm there.
 
 ## 4. The release's files with the page (built 2026-12-21)
 
 Owner, 2026-12-21: no download step; it is all handled in the browser. The Pages build copies the latest GitHub
-release's `app.bin`, `install.bin` and FPGA image (`freehds-fpga-*.fpga`; a release may carry none) into
+release's `app.bin`, `install.bin`, `install-1mb.bin` and FPGA image (`freehds-fpga-*.fpga`; a release may carry none) into
 `dist/release/` (`gh release download` with the workflow's token, `contents: read`), and `npm run release:files`
 (`scripts/release-files.mts`) writes `release.json` beside them: tag, version (the tag without its `v`), and each file's
 name, size and SHA-256. The page fetches them from its own origin (release downloads send no CORS headers), with

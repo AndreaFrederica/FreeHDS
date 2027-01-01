@@ -232,6 +232,7 @@ if {{$crc != {zlib.crc32(dump[:n])}}} {{ error "refused: the dump's bootloader d
 # With the CRC the scope gave: the message, not the script's own text
 NO_BACKUP = r"refused: no backup of this scope \([0-9a-f]{8}\)"
 OTHER_BOOT = r"refused: the dump's bootloader differs from this scope's \([0-9a-f]{8}\)"
+OTHER_MODEL = r"refused: FreeHDS does not run on this model: (?!\$model)"
 
 
 def openocd(interface: str, script: str) -> subprocess.CompletedProcess:
@@ -342,7 +343,7 @@ def program_app(args, board: Board, data: bytes, end: int, check: str = "") -> i
               "--backup (its folder, or a dump of the MCU's flash). --no-backup installs without: then there is no way back.\n"
               "On a scope in an unfinished write backup.py keeps the MCU's flash alone and says how to go on with it")
         return 2
-    if check and "refused: FreeHDS does not run" in proc.stdout:
+    if check and re.search(OTHER_MODEL, proc.stdout):
         print("refused: not a model FreeHDS runs on; nothing was written")
         return 2
     if proc.returncode or not after.exists() or after.read_bytes() != data:

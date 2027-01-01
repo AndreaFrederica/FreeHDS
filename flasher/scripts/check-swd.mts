@@ -1,5 +1,5 @@
 // Self-check for src/swd/ (first install over SWD, as tools/re/mcuflash.py) against a fake CMSIS-DAP probe and a fake
-// GD32F303: DP/AP, 512 KB flash with the FMC's rules, the core's debug registers, PA1 and the watchdog. Run: `npm run check`.
+// GD32F303 of either board: DP/AP, 512 KB or 1 MB of flash with the FMC's rules, the core's debug registers, PA1 and the watchdog. Run: `npm run check`.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -9,9 +9,10 @@ import { crc32 } from '../src/fw/update.ts';
 import { Dap, type Transport } from '../src/swd/dap.ts';
 import { Swd } from '../src/swd/adi.ts';
 import {
-  MODEL_RE, APP_BASE, COMMIT_MAGIC, COMMIT_PAGE, FLASH, FLASH_END, FLASH_PAGE, FLASH_SIZE, LOADER_TAG_MAGIC, LOADER_TAG_OFF, SLOT_A_BASE,
-  SLOT_B_BASE, SLOT_MAGIC, SLOT_SIZE, STAGE0_BASE, STAGE0_BASE_1M, STAGE0_TAG_MAGIC, STAGE0_TAG_OFF, STAGE0_VERSION, SWD_HZ,
-  backup, backupName, checkDump, checkInstall, checkRestore, contact, guard, identify, install, restore,
+  APP_BASE_512K as APP_BASE, APP_TAG_MAGIC, APP_TAG_OFF, B1M, B512K, MODEL_RE, COMMIT_MAGIC, COMMIT_PAGE, FLASH, FLASH_END, FLASH_PAGE,
+  LOADER_TAG_MAGIC, LOADER_TAG_OFF, SLOT_A_BASE, SLOT_B_BASE, SLOT_MAGIC, SLOT_SIZE, STAGE0_BASE_512K as STAGE0_BASE, STAGE0_TAG_MAGIC,
+  STAGE0_TAG_OFF, STAGE0_VERSION_512K as STAGE0_VERSION, SWD_HZ,
+  backup, backupName, checkDump, checkInstall, checkRestore, contact, guard, identify, install, installBoard, restore, type Board,
 } from '../src/swd/gd32.ts';
 import { DATA_FLASH, FPGA_FLASH, SPI_CODE } from '../src/swd/spicode.ts';
 import { fullBackup, pageBackup } from '../src/swd/spiflash.ts';
@@ -21,6 +22,7 @@ import { check, passed } from './count.mts';
 const UID = [0x01234567, 0x89abcdef, 0x31323334];
 const UID_TEXT = '0123456789ABCDEF31323334';
 const BOOT_ENTRY = 0x08000144;
+const FLASH_SIZE = 0x80000; // the 512 KB board's
 const put32 = (b: Uint8Array, o: number, v: number) => new DataView(b.buffer, b.byteOffset).setUint32(o, v >>> 0, true);
 const get32 = (b: Uint8Array, o: number) => new DataView(b.buffer, b.byteOffset).getUint32(o, true);
 const fill = (b: Uint8Array, from: number, to: number, seed: number) => { for (let i = from; i < to; i++) b[i] = (i * 131 + seed) & 0xff; };
@@ -29,7 +31,9 @@ const chip = (log2: number, seed: number) => { const b = new Uint8Array(2 ** log
 
 // --- the fake GD32F303: what mcuflash's session touches, strict about everything else
 class FakeGd32 {
-  flash = new Uint8Array(FLASH_SIZE);
+  board: Board;
+  flash: Uint8Array;
+  appEnd = FLASH_END; // what may be written ends here; a restore on 1 MB goes on to the end of bank 0
   events: string[] = [];
   writes = 0; // memory writes of any kind
   halted = false; cHalt = false; debugen = false; demcr = 0; pc = 0x08003456; special = 0; dcrdr = 0;
@@ -50,20 +54,23 @@ class FakeGd32 {
   idcode = 0x21040414; kb = 0x200;
   garbled = new Map<number, number[]>(); // address: what its next reads give instead
 
-  constructor() {
+  constructor(board = B512K) {
+    this.board = board;
+    this.flash = new Uint8Array(board.top - FLASH);
+    [this.idcode, this.kb] = [0x21040000 | board.id, board.kb];
     this.chips.fpgaflash.set([0xcc, 0x55, 0xaa, 0x33, 0xf0, 0, 0, 6, 0, 1, 0x4c, 0x35], 0x20);
     this.chips.fpgaflash.fill(0xff, 0, 0x20);
-    fill(this.flash, 0, FLASH_SIZE, 7);
+    fill(this.flash, 0, this.flash.length, 7);
     put32(this.flash, 0, 0x2000fa68);
     put32(this.flash, 4, BOOT_ENTRY | 1);
-    const app = STAGE0_BASE - FLASH; // a "stock" app: vectors into the app range, an erased tail
-    put32(this.flash, app, 0x2000a000);
-    put32(this.flash, app + 4, 0x0800d101);
-    this.flash.fill(0xff, 0x7b760, 0x7d000);
+    const app = board.stage0 - FLASH, owon = board.owon - FLASH, rec = board.record - FLASH; // a "stock" app: vectors into the app range, an erased tail
+    put32(this.flash, app, board === B1M ? 0x20012000 : 0x2000a000); // on 1 MB past the first 64 KB of RAM
+    put32(this.flash, app + 4, board.stage0 + 0x901);
+    this.flash.fill(0xff, owon - 0x18a0, owon);
     this.flash.fill(0xff, 0x40000, 0x40400);
-    this.flash.set([0x13, 0x5f, 0xc5, 0x5c, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff], 0x7d000);
-    this.flash.set([...new TextEncoder().encode('V8.8.0'), 0, 0], 0x7d814);
-    this.flash.set([...new TextEncoder().encode('HDS2-25-2S_1'), 0, 0], 0x7d83c);
+    this.flash.set([0x13, 0x5f, 0xc5, 0x5c, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff], owon);
+    this.flash.set([...new TextEncoder().encode(board === B1M ? 'V12.1.0' : 'V8.8.0'), 0, 0], rec + 0x14);
+    this.flash.set([...new TextEncoder().encode(board === B1M ? 'HDS242S_1' : 'HDS2-25-2S_1'), 0, 0], rec + 0x3c);
   }
 
   // The RAM code's run: only spicode.ts, only in a safe session, with its bus's pins set up
@@ -102,12 +109,12 @@ class FakeGd32 {
   }
 
   private inApp(a: number, n: number, what: string) {
-    if (a < STAGE0_BASE || a + n > FLASH_END) throw new Error(`${what} at 0x${a.toString(16)}: outside the app range`);
+    if (a < this.board.stage0 || a + n > this.appEnd) throw new Error(`${what} at 0x${a.toString(16)}: outside the app range`);
   }
 
   read32(a: number): number {
-    if (this.spc && ((a >= FLASH && a < FLASH + FLASH_SIZE) || a === 0x1ffff7e0)) throw new Error('flash read on a read-protected MCU');
-    if (a >= FLASH && a < FLASH + FLASH_SIZE) return get32(this.flash, a - FLASH);
+    if (this.spc && ((a >= FLASH && a < FLASH + this.flash.length) || a === 0x1ffff7e0)) throw new Error('flash read on a read-protected MCU');
+    if (a >= FLASH && a < FLASH + this.flash.length) return get32(this.flash, a - FLASH);
     if (a >= 0x1ffff7e8 && a < 0x1ffff7f4) return UID[(a - 0x1ffff7e8) / 4];
     if (a >= 0x20000000 && a < 0x20010000) return get32(this.ram, a - 0x20000000);
     if (a >= 0x1ffff800 && a < 0x1ffff810) return 0x00ff5aa5 + a;
@@ -135,7 +142,7 @@ class FakeGd32 {
 
   write(a: number, v: number, size: 2 | 4) {
     this.writes++;
-    if (a >= FLASH && a < FLASH + FLASH_SIZE) return this.program(a, v, size);
+    if (a >= FLASH && a < FLASH + this.flash.length) return this.program(a, v, size);
     if (size !== 4) throw new Error(`halfword write to 0x${a.toString(16)}`);
     if (a >= 0x20000000 && a < 0x20010000) {
       if (!this.halted) throw new Error('RAM written while the firmware runs');
@@ -383,18 +390,20 @@ function loaderSlot(base: number, version: number, size = SLOT_SIZE) { // V1 slo
   return s;
 }
 
-function installImage() {
+function installImage(board = B512K) {
+  const { stage0: STAGE0_BASE, app: APP_BASE } = board;
   const d = new Uint8Array(COMMIT_PAGE + 16 - STAGE0_BASE).fill(0xff);
   fill(d, 8, 0x500, 1); // stage 0
   put32(d, 0, 0x2000fff0);
   put32(d, 4, STAGE0_BASE + 0x41);
   put32(d, STAGE0_TAG_OFF, STAGE0_TAG_MAGIC);
-  put32(d, STAGE0_TAG_OFF + 4, STAGE0_VERSION);
+  put32(d, STAGE0_TAG_OFF + 4, board.stage0Version);
   const app = APP_BASE - STAGE0_BASE, length = 0x9002;
   fill(d, app + 8, app + length, 3);
   d.fill(0xff, app + 0x2000, app + 0x2400); // erased halfwords are skipped, and must still verify
   put32(d, app, 0x2000fff0);
   put32(d, app + 4, APP_BASE + 0x141);
+  if (board === B1M) [APP_TAG_MAGIC, APP_BASE].forEach((v, i) => put32(d, app + APP_TAG_OFF + 4 * i, v));
   d.set(loaderSlot(SLOT_A_BASE, 17), SLOT_A_BASE - STAGE0_BASE);
   d.set(loaderSlot(SLOT_B_BASE, 16), SLOT_B_BASE - STAGE0_BASE);
   const crc = crc32(d.subarray(app, app + length));
@@ -424,27 +433,36 @@ const order = (events: string[], want: string[]) => {
 };
 
 // --- the guard at its edges
-assert.equal(guard(0x0800c7fe, 2, 2)?.startsWith('refused'), true); check();
-assert.equal(guard(0x0800c800, 2, 2), null); check();
-assert.equal(guard(0x0807cffe, 2, 2), null); check();
-assert.equal(guard(0x0807cfff, 1, 1), null); check();
-assert.equal(guard(0x0807cfff, 2, 2)?.startsWith('refused'), true); check(); // unaligned
-assert.equal(guard(0x0807d000, 2, 2)?.startsWith('refused'), true); check();
-assert.equal(guard(0x0807cffe, 4, 2)?.startsWith('refused'), true); check(); // overlaps the per-unit pages
-assert.equal(guard(0x0800c7fe, 4, 2)?.startsWith('refused'), true); check(); // overlaps the bootloader
-assert.equal(guard(0x0800c000, FLASH_PAGE, FLASH_PAGE)?.startsWith('refused'), true); check();
-assert.equal(guard(0x0800c800, FLASH_PAGE, FLASH_PAGE), null); check();
-assert.equal(guard(0x0807c800, FLASH_PAGE, FLASH_PAGE), null); check();
-assert.equal(guard(0x0807d000, FLASH_PAGE, FLASH_PAGE)?.startsWith('refused'), true); check();
-assert.equal(guard(0x0800cc00, FLASH_PAGE, FLASH_PAGE)?.startsWith('refused'), true); check(); // not a page start
-assert.equal(guard(STAGE0_BASE, FLASH_END - STAGE0_BASE, 2), null); check();
-assert.equal(guard(STAGE0_BASE, FLASH_END - STAGE0_BASE + 2, 2)?.startsWith('refused'), true); check();
-assert.equal(guard(0x0800c800, 0, 2)?.startsWith('refused'), true); check();
+const g512 = (a: number, n: number, step: number) => guard({ board: B512K, restore: false }, a, n, step);
+assert.equal(g512(0x0800c7fe, 2, 2)?.startsWith('refused'), true); check();
+assert.equal(g512(0x0800c800, 2, 2), null); check();
+assert.equal(g512(0x0807cffe, 2, 2), null); check();
+assert.equal(g512(0x0807cfff, 1, 1), null); check();
+assert.equal(g512(0x0807cfff, 2, 2)?.startsWith('refused'), true); check(); // unaligned
+assert.equal(g512(0x0807d000, 2, 2)?.startsWith('refused'), true); check();
+assert.equal(g512(0x0807cffe, 4, 2)?.startsWith('refused'), true); check(); // overlaps the per-unit pages
+assert.equal(g512(0x0800c7fe, 4, 2)?.startsWith('refused'), true); check(); // overlaps the bootloader
+assert.equal(g512(0x0800c000, FLASH_PAGE, FLASH_PAGE)?.startsWith('refused'), true); check();
+assert.equal(g512(0x0800c800, FLASH_PAGE, FLASH_PAGE), null); check();
+assert.equal(g512(0x0807c800, FLASH_PAGE, FLASH_PAGE), null); check();
+assert.equal(g512(0x0807d000, FLASH_PAGE, FLASH_PAGE)?.startsWith('refused'), true); check();
+assert.equal(g512(0x0800cc00, FLASH_PAGE, FLASH_PAGE)?.startsWith('refused'), true); check(); // not a page start
+assert.equal(g512(STAGE0_BASE, FLASH_END - STAGE0_BASE, 2), null); check();
+assert.equal(g512(STAGE0_BASE, FLASH_END - STAGE0_BASE + 2, 2)?.startsWith('refused'), true); check();
+assert.equal(g512(0x0800c800, 0, 2)?.startsWith('refused'), true); check();
+
+// 1 MB: the page before is Owon's bootloader's there; only a restore goes past our end, never into bank 1. On 512 KB it doesn't
+for (const [board, restore, lo, hi] of [[B1M, false, 0x0800d000, 0x0807d000], [B1M, true, 0x0800d000, 0x08080000], [B512K, true, 0x0800c800, 0x0807d000]] as const) {
+  const ok = (a: number, n: number, step: number) => guard({ board, restore }, a, n, step) === null;
+  assert.deepEqual([ok(lo, FLASH_PAGE, FLASH_PAGE), ok(lo - FLASH_PAGE, FLASH_PAGE, FLASH_PAGE), ok(lo - 2, 4, 2)], [true, false, false]); check();
+  assert.deepEqual([ok(hi - FLASH_PAGE, FLASH_PAGE, FLASH_PAGE), ok(hi, FLASH_PAGE, FLASH_PAGE), ok(hi - 2, 4, 2), ok(lo, hi - lo, 2)], [true, false, false, true]); check();
+  assert.ok(!ok(board.owon, 2, 2) && !ok(board.record, 2, 2)); check();
+}
 
 // --- install.bin checks (mcuflash.py check_install's messages)
 const img = installImage();
 assert.deepEqual(checkInstall(img), []); check();
-assert.match(checkInstall(img.subarray(0, 1000))[0], /^1000 bytes; an install image is 458768/); check();
+assert.match(checkInstall(img.subarray(0, 1000))[0], /^1000 bytes; an install image for the 512 KB board is 458768/); check();
 {
   const v1 = new Uint8Array(img.length).fill(0xff);
   v1.set(loaderSlot(0x0800d000, 9, 0xc000), 0x0800d000 - STAGE0_BASE);
@@ -470,7 +488,24 @@ assert.match(checkInstall(img.subarray(0, 1000))[0], /^1000 bytes; an install im
   assert.equal(checkInstall(appOnly).length, 6); check(); // stage 0 twice, slot A, slot B, no loader, no commit
 }
 assert.equal(checkDump(new Uint8Array(FLASH_SIZE)), null); check();
-assert.match(checkDump(new Uint8Array(0x70800))!, /expected a full 512 KB dump/); check();
+assert.equal(checkDump(new Uint8Array(2 * FLASH_SIZE)), null); check();
+const img1M = installImage(B1M);
+{
+  assert.deepEqual(checkInstall(img1M), []); check();
+  assert.deepEqual([installBoard(img), installBoard(img1M)], [B512K, B1M]); check();
+  assert.match(checkInstall(img1M.subarray(0, 1000))[0], /^1000 bytes; an install image for the 1 MB board is 456720/); check();
+  const pr11 = img1M.slice();
+  put32(pr11, STAGE0_TAG_OFF + 4, 3); // PR #11's stage 0 looks for its slots elsewhere
+  assert.match(checkInstall(pr11)[0], /^stage 0: no stage 0 version tag of 4/); check();
+  for (const [magic, link] of [[APP_TAG_MAGIC, APP_BASE], [0, 0]]) { // linked for the other board, or an image up to 0.24
+    const other = img1M.slice(), app = B1M.app - B1M.stage0, rec = COMMIT_PAGE - B1M.stage0, length = get32(other, rec + 4);
+    [magic, link].forEach((v, i) => put32(other, app + APP_TAG_OFF + 4 * i, v));
+    const crc = crc32(other.subarray(app, app + length));
+    [crc, ~(COMMIT_MAGIC ^ length ^ crc)].forEach((v, i) => put32(other, rec + 8 + 4 * i, v));
+    assert.deepEqual(checkInstall(other), ['a main image that is not for the 1 MB board']); check();
+  }
+}
+assert.match(checkDump(new Uint8Array(0x70800))!, /expected a full dump of the MCU's flash/); check();
 
 // --- the DAP layer never sends a reset
 {
@@ -524,21 +559,33 @@ const before = t.flash.slice();
 }
 
 // --- a core the probe stopped on another MCU: as swd_guard.tcl may_run (test_swd_guard.py), it runs again, but for an
-// unfinished write on the 1 MB board; the install by probe refuses each all the same
+// unfinished write on the 1 MB board
 for (const [what, idcode, kb, pc, special, app, runs] of [
   ['1 MB, its bootloader', 0x21040430, 1024, 0x08003456, 0, true, true], ['1 MB, flash bank 1', 0x21040430, 1024, 0x08090000, 0, true, true],
   ['1 MB, an unfinished write', 0x21040430, 1024, BOOT_ENTRY, 1, true, false], ['1 MB, no app', 0x21040430, 1024, 0x08003456, 0, false, false],
   ['1 MB, code in RAM', 0x21040430, 1024, 0x20000040, 0, true, false], ['an unknown MCU', 0x20036410, 128, 0x08003456, 0, true, true],
 ] as const) {
-  const u = new FakeGd32();
+  const u = new FakeGd32(kb === 1024 ? B1M : B512K);
   [u.idcode, u.kb, u.pc, u.special] = [idcode, kb, pc, special];
   u.halted = u.cHalt = u.debugen = true;
   u.flash.fill(0xff, STAGE0_BASE - FLASH, FLASH_END - FLASH);
-  if (app) put32(u.flash, STAGE0_BASE_1M - FLASH, 0x2000a000); // Owon's app starts a page further on than on ours
+  if (app) put32(u.flash, B1M.stage0 - FLASH, 0x2000a000); // Owon's app starts a page further on than on ours
   const { sw: s } = await session(u);
   assert.equal(await contact(s, quiet), runs ? 'resumed' : 'halted', what); check();
   assert.deepEqual([u.halted, u.events], [!runs, runs ? ['fwdgt-hold', 'run'] : ['fwdgt-hold']], what); check();
-  await assert.rejects(identify(s), /not the scope's GD32F303/, what); check();
+  if (kb === 1024) assert.equal((await identify(s)).board, B1M, what);
+  else await assert.rejects(identify(s), /not the scope's GD32F303/, what);
+  check();
+}
+{ // device ID and flash size must both be one board's; one garbled read doesn't refuse the right MCU
+  for (const [idcode, kb] of [[0x21040414, 1024], [0x21040430, 512]]) {
+    const u = new FakeGd32();
+    [u.idcode, u.kb] = [idcode, kb];
+    await assert.rejects(identify((await session(u)).sw), /not the scope's GD32F303/); check();
+  }
+  const u = new FakeGd32(B1M), { sw: s } = await session(u);
+  u.garbled.set(0xe0042000, [0xffffffff]);
+  assert.equal((await identify(s)).board, B1M); check();
 }
 
 // --- one garbled read, of the device ID or of the protection, must not start an unfinished write
@@ -763,14 +810,14 @@ assert.deepEqual(t.flash, before); check();
 
 // --- restore: size, this unit's bootloader, then the dump's app range; a retry after a failure works
 {
-  await assert.rejects(restore(sw, before.subarray(0, 0x70800), UID_TEXT, quiet), /expected a full 512 KB dump/); check();
+  await assert.rejects(restore(sw, before.subarray(0, 0x70800), UID_TEXT, quiet), /expected a full dump of the MCU's flash/); check();
   const other = before.slice();
   other[0x1000] ^= 0xff;
   t.events = [];
   await assert.rejects(restore(sw, other, UID_TEXT, quiet), /bootloader differs/); check();
   assert.deepEqual(t.events, []); check();
   const c = await checkRestore(sw, before, quiet);
-  assert.deepEqual([c.bootMatch, c.appMatch], [true, false]); check();
+  assert.deepEqual([c.bootMatch, c.restMatch, c.appMatch], [true, true, false]); check();
   await restore(sw, before, UID_TEXT, quiet);
   assert.deepEqual(t.flash, before); check();
   assert.equal(t.events.at(-1), 'run'); check();
@@ -788,6 +835,65 @@ await dap.disconnect();
   await install(s2.sw, img, b2.meta.uid, quiet);
   assert.deepEqual(range(t2.flash, STAGE0_BASE, STAGE0_BASE + img.length), img); check();
   assert.deepEqual(range(t2.flash, FLASH, STAGE0_BASE), range(b2.flash, FLASH, STAGE0_BASE)); check();
+}
+
+// --- the 1 MB board: the same steps at its own addresses
+{
+  const u = new FakeGd32(B1M), was = u.flash.slice(), { sw: s } = await session(u);
+  const id = await identify(s);
+  assert.deepEqual([id.board, id.app], [B1M, 'not FreeHDS: likely Owon stock firmware']); check();
+  const { files, meta: m } = await fullBackup(s, quiet);
+  assert.deepEqual([files[0].data, m.size], [was, 0x100000]); check();
+  assert.deepEqual([m.model, m.version, m.param], ['HDS242S_1', 'V12.1.0', '135fc55c0000000000000000ffffffff']); check();
+  assert.equal(m.panel, Buffer.from(was.subarray(0xfd07c, 0xfd07e)).toString('hex')); check();
+  assert.ok(!u.halted && u.events.at(-1) === 'run'); check();
+
+  // The other board's file, either way, and another model: refused, nothing halted or written
+  u.events = [];
+  u.writes = 0;
+  const { sw: s512 } = await session(new FakeGd32());
+  await assert.rejects(install(s, img, UID_TEXT, quiet), /for the board with 512 KB of flash, this scope's MCU has 1 MB/); check();
+  await assert.rejects(install(s512, img1M, UID_TEXT, quiet), /for the board with 1 MB of flash, this scope's MCU has 512 KB/); check();
+  await assert.rejects(restore(s, before, UID_TEXT, quiet), /for the board with 512 KB of flash/); check();
+  await assert.rejects(checkRestore(s, before, quiet), /for the board with 512 KB of flash/); check();
+  await assert.rejects(restore(s512, was, UID_TEXT, quiet), /for the board with 1 MB of flash/); check();
+  await assert.rejects(install(s, img1M, null, quiet), /no backup of this unit/); check();
+  u.flash.set(new TextEncoder().encode('HDS320S_1\0'), B1M.record + 0x3c - FLASH);
+  await assert.rejects(install(s, img1M, UID_TEXT, quiet), /does not run on this model \(HDS320S_1\)/); check();
+  u.flash.set(was);
+  assert.deepEqual([u.events, u.writes], [[], 0]); check();
+
+  await install(s, img1M, m.uid, quiet); // the fake throws on a write outside 0x0800D000-0x0807CFFF
+  const want = was.slice();
+  want.fill(0xff, B1M.stage0 - FLASH, FLASH_END - FLASH);
+  want.set(img1M, B1M.stage0 - FLASH);
+  assert.deepEqual(u.flash, want); check();
+  order(u.events, ['fwdgt-hold', 'halt', 'pa1-high', 'vectreset-halt', 'pa1-high', 'primask', 'unlock', 'erase', 'program', 'lock', 'vectreset', 'run']); check();
+  assert.ok(!u.halted && u.unheld === 0); check();
+  assert.equal((await identify(s)).app, 'FreeHDS (stage 0 V4)'); check();
+
+  // A failed install stays halted, and the retry goes through
+  u.corruptAt = B1M.app + 0x40;
+  await assert.rejects(install(s, img1M, m.uid, quiet), /verify: 0x0800d840.*bootloader untouched/); check();
+  assert.equal(await contact(s, quiet), 'halted'); check();
+  u.corruptAt = -1;
+  await install(s, img1M, m.uid, quiet);
+  assert.deepEqual(u.flash, want); check();
+
+  // Restore: bank 0 to its end; bank 1, where stock's app runs on, must still be the dump's
+  const bank1 = was.slice();
+  bank1[0x90000] ^= 1;
+  u.events = [];
+  await assert.rejects(restore(s, bank1, m.uid, quiet), /0x08080000-0x080fbfff \(flash bank 1.*differs from the dump/); check();
+  assert.deepEqual([(await checkRestore(s, bank1, quiet)).restMatch, u.events], [false, []]); check();
+  const boot = was.slice();
+  boot[0xc900] ^= 1; // the bootloader's last page, which on a 512 KB board is stage 0's
+  await assert.rejects(restore(s, boot, m.uid, quiet), /bootloader differs/); check();
+  assert.deepEqual(await checkRestore(s, was, quiet), { bootMatch: true, restMatch: true, appMatch: false }); check();
+  u.appEnd = 0x08080000;
+  await restore(s, was, m.uid, quiet);
+  assert.deepEqual(u.flash, was); check();
+  assert.equal(u.events.at(-1), 'run'); check();
 }
 
 passed('swd');
