@@ -10,6 +10,7 @@ static uint32_t mail[4];
 #ifdef UBL_SPI1_AB
 // Synthetic platform for transport tests. Real board checks run in the separate ARM lab.
 bool stock_platform(uint32_t tail) { return tail == 0x1234abcd; }
+const char *stock_reason(void) { return "OWON image or device mismatch"; }
 bool stock_ready(void) {
     uint32_t vectors[2];
     memcpy(vectors, update_flash(APP_LINK_BASE), sizeof vectors);
@@ -61,7 +62,7 @@ static void start_loader(void) {
 #endif
     update_register("test");
     pending = trial = receiving = false;
-    service_init(true);
+    service_init(true, true);
 }
 int main(int argc, char **argv) {
     (void)argc; (void)argv;

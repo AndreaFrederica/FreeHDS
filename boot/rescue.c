@@ -1,4 +1,7 @@
 #include "board.h"
+#ifdef UBL_BOOT_STATE
+#include "boot_state.h"
+#endif
 #include "hw.h"
 #include "recovery.h"
 // Link the single-interface WinUSB descriptors from rescue_desc.
@@ -21,6 +24,9 @@ static const uint8_t config[] = {9, 2, 18, 0, 1, 1, 0, 0x80, 50, 9, 4, 0, 0, 0, 
 static int repair(struct storage *s, bool nor) {
     if (received != sizeof image || !intact(image))
         return 2;
+#ifdef UBL_BOOT_STATE
+    if (!boot_interlock()) return 3;
+#endif
     for (unsigned i = 0; i < sizeof image; i += FLASH_PAGE)
         if (!s->replace(SLOT_A_BASE + i, image + i))
             return 3;

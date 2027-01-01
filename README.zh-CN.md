@@ -30,7 +30,8 @@ Stage 0 负责校验 BIOS 和处理升级恢复。Stage 1 在 MCU 内部运行�
 
 | MCU 地址范围，右端不含 | 容量 | 用途 |
 |---|---:|---|
-| `0x08000000–0x08002000` | 8 KiB | Stage 0 预留区，代码上限 6 KiB |
+| `0x08000000–0x08001800` | 6 KiB | Stage 0 代码 |
+| `0x08001800–0x08002000` | 2 KiB | V47 SPI1 A/B 启动状态 |
 | `0x08002000–0x0800C000` | 40 KiB | Stage 1 BIOS 执行区，含 CRC |
 | `0x0800C000–0x0800C800` | 2 KiB | APP 提交记录页 |
 | `0x0800C800–0x0807D000` | 450 KiB | 当前安装的 APP |
@@ -69,7 +70,7 @@ python3 tools/ublupdate.py ve path/to/upstream/app.bin --upstream
 | 原生 FreeHDS V4、已测试的上游 V3 0.26.0 和 0.27.0 | 这些 APP 均声明支持 Map 1。若正在运行 FreeHDS Map 1，则继续使用。若原厂逻辑已就绪，则使用原厂驱动。 |
 | OWON V8.6.4、V8.8.2 和 OpenHDS HDS272S V8 Build 30469525 | 核对同机记录和已知 SPI1 布局。若正在运行 FreeHDS Map 1，则从校验通过的原厂槽重载。自研 Primary 配原厂 Golden 时选择 Golden。 |
 
-补丁保留 APP 原始字节，只改变 FPGA 当前运行的配置。校验失败、FreeHDS 映射未知或重载超时，BIOS 会停止交接。**切回 FreeHDS Primary 通常需要完全断电再开机**，原厂逻辑无法执行 FreeHDS 的重载命令。V3 和 V4 表示 MCU 存储布局，不能据此判断 FPGA 版本。
+切换 FPGA 时保留 APP 原始字节，只改变 FPGA 当前运行的配置。校验失败、FreeHDS 映射未知或重载超时，BIOS 会停止交接。**切回 FreeHDS Primary 通常需要完全断电再开机**，原厂逻辑无法执行 FreeHDS 的重载命令。V3 和 V4 表示 MCU 存储布局，不能据此判断 FPGA 版本。
 
 **大容量 MCU 双系统规划**　当前 512 KiB 机型只保留一套 APP。后续若支持能同时容纳两套 APP 的 MCU，计划让用户在 BIOS 中选择 FreeHDS 或 OWON / OpenHDS，并根据所选系统调整 FPGA 加载流程。届时会验证能否在启动 FreeHDS 前自动切回自研 Primary，省去手动断电。
 
@@ -82,17 +83,17 @@ python3 tools/ublupdate.py ve path/to/upstream/app.bin --upstream
 - **F1 Boot** 选择已校验的入口，按 PLAY 启动，仅本次生效。
 - **F2 Firmware** 查看镜像格式、入口、长度、CRC 和 BIOS 事务记录。
 - **F3 Hardware** 检查 MCU、USB 和 FPGA。按右键查看 FPGA 槽位和手动重载选项。正常启动时 BIOS 自动检查兼容性。
-- **F4 Recovery** 校验镜像或重新进入恢复模式。按右键打开实验性的 [U 盘升级](docs/ubl/13-bios-disk.md)。V42 起，将更高版本的 `full.ubl` 直接拖到根目录，安全弹出后按 PLAY 安装。松开按键，试启动后 60 秒内再按 PLAY 确认。按 BACK 或超时会一起回退 BIOS 和 U 盘模块。
+- **F4 Recovery** 校验镜像或重新进入恢复模式。按右键打开实验性的 [U 盘升级](docs/ubl/13-bios-disk.md)。V42 起，将更高版本的 `full.ubl` 直接拖到根目录，在电脑上安全弹出。如果电脑已移除设备而 BIOS 仍在等待，V44 起可再按一次右方向键确认弹出。看到 Ejected 后按 PLAY 校验并安装。松开按键，试启动后 60 秒内再按 PLAY 确认。按 BACK 或超时会一起回退 BIOS 和 U 盘模块。
 
 ## 构建与离线验包
 
 分支和 CMake 预设都叫 `full`。预设负责选择 APP 功能和字体，**全新构建默认仍是 V3**。要构建 VE SPI1 A/B 版本，请显式指定以下参数。需要 CMake 3.25+、Arm GNU Toolchain 15.3.Rel2 和 Python 3。
 
 ```sh
-cmake --preset full -B build-v43 -DUBL=ve -DUBL_SPI1_AB=ON -DLOADER_VERSION=43
-cmake --build build-v43 --target ubl_images -j8
-python3 tools/ublupdate.py ve build-v43/full.ubl
-python3 tools/ublupdate.py ve build-v43/app.bin
+cmake --preset full -B build-v47 -DUBL=ve -DUBL_SPI1_AB=ON -DLOADER_VERSION=47
+cmake --build build-v47 --target ubl_images -j8
+python3 tools/ublupdate.py ve build-v47/full.ubl
+python3 tools/ublupdate.py ve build-v47/app.bin
 ```
 
 以上命令仅构建和离线验包。请将 `app.commit` 与 `app.bin` 放在同一目录。更新 BIOS 使用包含 U 盘模块的 `full.ubl`，另行保留外置字库 `ui-font.bin`。BIOS U 盘默认内置 [UPP 流式解析器](src/loader/upp.c)。请按[U 盘升级指南](docs/ubl/13-bios-disk.md)为目标仪器准备 SCOPE.UPP 和 VERIFY.OK。
@@ -102,10 +103,10 @@ python3 tools/ublupdate.py ve build-v43/app.bin
 **仅适用于 VE SPI1 A/B，默认关闭，救援入口和 USB 传输尚未实机验证。** 在上面的 CMake 配置命令末尾加上 `-DSTAGE_USB_RESCUE=ON`，再构建 `ubl_images`。设备必须已通过 SWD 安装带救援功能的 `stage0.bin`。日常更新 `full.ubl` 不会替换 Stage 0。请保留 SWD 恢复条件。
 
 1. 按住 **SAVE + SYSTEM** 开机，进入后松开。正常恢复流程返回 `STOP` 时也会自动进入救援。用 USB 数据线连接电脑，设备使用 WinUSB 控制端点 EP0（`1209:0003`），不会出现 U 盘。
-2. 运行 `python3 tools/ubl_rescue.py build-v43/full.ubl` 离线验包。确认使用可信的本机兼容固件后，安装 PyUSB 和 libusb，在命令末尾加 `--apply` 才会写入。写入期间保持供电，成功后松开救援按键并重新开机。
+2. 运行 `python3 tools/ubl_rescue.py build-v47/full.ubl` 离线验包。确认使用可信的本机兼容固件后，安装 PyUSB 和 libusb，在命令末尾加 `--apply` 才会写入。写入期间保持供电，成功后松开救援按键并重新开机。
 3. [救援程序](boot/rescue.c) 先在 SRAM 中收齐 40 KiB Loader 核心，检查镜像头和 CRC32，再写入内部 Flash、读回比对并重置 A/B 记录。**即使传入完整包，也不会修复 `loader.disk`。** 磁盘模块不匹配时，U 盘功能仍可能不可用。若外部记录重置失败，旧镜像可能在下次启动时恢复。
 
-Arch WSL 下 Arm GCC 15.3.1 的 `-Os` 和 `-Oz` 构建结果相同。Stage 0 从 3704 B 增至 5309 B，距 6 KiB 链接上限还剩 835 B，静态 RAM 占用 40968 B。[离线测试](tests/ubl_rescue.c) 覆盖分包、异常输入、写入失败和镜像恢复。USB 枚举、按键和断电恢复仍需实机验证。
+V47 启用 USB 救援后，Stage 0 占用 5849 B，距 6 KiB 上限还有 295 B，静态 RAM 占用 40968 B（Arch WSL，Arm GCC 15.3.1）。通过 SWD 安装新版 Stage 0 后，已确认且 CRC 匹配的 BIOS 可跳过 Stage 0 的 SPI1 探测。Stage 1 仍会检查 FPGA。[离线测试](tests/ubl_rescue.c) 覆盖分包、异常输入、写入失败和镜像恢复。USB 枚举、按键和断电恢复仍需实机验证。
 
 ## 安装、更新与恢复
 
@@ -118,6 +119,20 @@ Arch WSL 下 Arm GCC 15.3.1 的 `-Os` 和 `-Oz` 构建结果相同。Stage 0 从
 [OWON 和 OpenHDS 兼容实验](docs/ubl/02-stock-app-compatibility.md) 仅覆盖已审计的部分 V8 镜像，需要同机记录和匹配的 FPGA 内容。导入 APP 不会恢复原厂引导程序。通过 U 盘导入时还需按[操作说明](docs/ubl/13-bios-disk.md)准备校验文件。
 
 ## 硬件验证范围
+
+### V47 启动耗时
+
+在同一台 HDS272S VE 上保持 BIOS 和 FPGA Flash 布局不变，只更换 APP 和对应的提交记录。从 SWD 内核复位开始计时，到 VTOR 指向 APP 入口 0x0800C800 为止。数据不含断电冷启动和 APP 自身的界面初始化。
+
+| APP | 安装后首次复位 | 再次复位 |
+|---|---:|---:|
+| FreeHDS V4 | 157 ms | 138 ms |
+| OpenHDS 30469525 | 3170 ms | 3165 ms |
+| OWON V8.6.4 | 3169 ms | 3184 ms |
+
+另一次 OWON 实机采样显示，Stage 1 **读取并校验 1600 KiB SPI1 Flash 用了约 3 秒**。OpenHDS 也走这段检查。只有满足切换条件才会重载 FPGA，重载耗时尚未单独测量。详见[采样方法和数据](docs/ubl/08-fpga-recovery.md#v47-spi1-trace)。
+
+### 其他测试和限制
 
 - **V43 实机验证**已通过 SWD 安装启用 USB 救援的 Stage 0、BIOS 和配套 U 盘模块。HDS272S VE 的 512 KiB MCU 回读一致，内核复位后原有 APP 正常运行，帧计数递增，FPGA 就绪。本次测试覆盖正常启动路径。
 - **一台 HDS272S VE 实机**已通过 SWD 从 V29 SPI0 迁移到 V40 SPI1 A/B。512 KiB 整片读回一致，末尾 12 KiB 保持不变。内核复位后原生 APP 在 `0x0800C800` 运行，主循环计数持续增加，FPGA 报告就绪。

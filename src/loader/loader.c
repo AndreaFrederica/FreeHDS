@@ -298,12 +298,15 @@ int main(void) {
     update_register(why);
     update_set_dry_run(dry);
 #ifdef UBL_SPI1_AB
-    service_init(usb_init());
-    bios_init(asked && mail == MAILBOX_LOADER ? "Recovery requested" : why);
+    // The FPGA shares SPI1 during configuration. Keep USB recovery even if READY times out.
+    fpga_bus_init();
+    bool ready = fpga_wait_ready(1500);
+    service_init(usb_init(), ready);
+    bios_init(asked && mail == MAILBOX_LOADER ? "BIOS menu requested" : why);
 #else
     stay_why = why;
 #ifdef UBL_PROFILE
-    service_init(usb_init());
+    service_init(usb_init(), true);
     image_ok = update_image_ok(&why);
 #else
     usb_init();

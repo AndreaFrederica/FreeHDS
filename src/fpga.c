@@ -19,7 +19,15 @@ void fpga_bus_init(void) {
 
 bool fpga_wait_ready(uint32_t timeout_ms) {
     uint32_t start = board_millis();
+#ifdef UBL_BOOT_STATE
+    uint32_t low = start;
+    for (;;) {
+        uint32_t now = board_millis();
+        if (fpga_read(FPGA_READY) != 1U) low = now;
+        if (now - low >= 5) break;
+#else
     while (fpga_read(FPGA_READY) != 1U) {
+#endif
         board_watchdog_feed();
         if (board_millis() - start > timeout_ms) {
             return false;

@@ -1,4 +1,7 @@
 #include "board.h"
+#ifdef UBL_BOOT_STATE
+#include "boot_state.h"
+#endif
 #include "fpgaflash.h"
 #include "gwinstall.h"
 #include "handoff.h"
@@ -19,6 +22,13 @@ static bool available, receiving, pending;
 static uint32_t offset, stamp;
 #ifdef UBL_SPI1_AB
 static uint32_t destination;
+static bool usb_ready;
+// Retry only a failed initial probe. Leave active jobs and the journal alone.
+bool service_reprobe(void) {
+    if (!usb_ready || available || receiving || pending || update_receiving() || ff_active()) return false;
+    available = nor_open(&store);
+    return available;
+}
 #ifdef BIOS_PAIR
 static uint32_t disk_for(uint32_t slot) {
     return slot == EXT_A ? DISK_A : slot == EXT_B ? DISK_B : 0;
@@ -218,6 +228,9 @@ bool service_keep(void) {
     if (!service_disk_ok()) return false;
 #endif
     if (!confirm(&store)) return false;
+#ifdef UBL_BOOT_STATE
+    boot_confirmed(*(const uint32_t *)(SLOT_A_BASE + SLOT_IMAGE_MAX));
+#endif
     trial = false;
     MAILBOX[2] = 0;
     return true;
@@ -234,8 +247,11 @@ static const scpi_cmd_t commands[] = {
                                       {":UBL:INFO", NULL, info, NULL},   {":UBL:START", start, NULL, NULL},
                                       {":UBL:PUT", NULL, put, NULL},     {":UBL:END", NULL, end, NULL},
                                       {":UBL:GOLD", golden, NULL, NULL}, {":UBL:FPGA", NULL, status, NULL}};
-void service_init(bool usb_ok) {
-    available = usb_ok && nor_open(&store);
+void service_init(bool usb_ok, bool storage_ready) {
+#ifdef UBL_SPI1_AB
+    usb_ready = usb_ok;
+#endif
+    available = usb_ok && storage_ready && nor_open(&store);
     ff_init(&spi1_hw_bus, spi1_hw_hold);
     SCPI_REGISTER(commands);
     if (MAILBOX[2] == 0x55424c54 && MAILBOX[3] == ~MAILBOX[2]) {

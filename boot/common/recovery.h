@@ -42,7 +42,7 @@ bool prepare(struct storage *s);
 enum action recover(struct storage *s);
 bool confirm(struct storage *s);
 bool nor_open(struct storage *s);
-void service_init(bool usb_ok);
+void service_init(bool usb_ok, bool storage_ready);
 void service_poll(void);
 // Whole VE APP region, including erased trailing pages.
 #define OWON_CRC 0x5b79d004U
@@ -57,6 +57,8 @@ bool stock_platform(uint32_t tail_crc);
 bool service_busy(void);
 #ifdef UBL_SPI1_AB
 const char *service_mirror(void);
+bool service_reprobe(void);
+const char *stock_reason(void);
 bool service_trial(void);
 uint32_t service_received(void);
 #endif

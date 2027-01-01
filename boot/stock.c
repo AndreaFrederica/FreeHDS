@@ -40,8 +40,18 @@ static bool stock_record(uint32_t tail_crc) {
     return false;
 }
 
-static bool checksum(uint32_t addr, uint32_t size, uint32_t *out) {
-    if (!ff_crc(addr, size)) return false;
+static bool checksum(struct ff_status *out) {
+#ifdef UBL_SPI1_AB
+    // READY can precede NOR bus release. Retry only job start, never a bad CRC.
+    uint32_t since = board_millis();
+    while (!ff_layout_crc(OWON864_SPI_BYTES)) {
+        if (ff_active() || board_millis() - since >= 1000) return false;
+        uint32_t pause = board_millis();
+        while (board_millis() - pause < 50) board_watchdog_feed();
+    }
+#else
+    if (!ff_crc(0, OWON864_SPI_BYTES)) return false;
+#endif
     uint32_t start = board_millis();
     while (ff_active()) {
         if (board_millis() - start > 6000) {
@@ -51,14 +61,14 @@ static bool checksum(uint32_t addr, uint32_t size, uint32_t *out) {
         ff_poll();
         board_watchdog_feed();
     }
-    struct ff_status result;
-    ff_status(&result);
-    *out = result.crc;
-    return result.state == FF_DONE;
+    ff_status(out);
+    return out->state == FF_DONE;
 }
 
 #ifdef UBL_SPI1_AB
 static uint32_t selected;
+static const char *failure;
+const char *stock_reason(void) { return failure; }
 uint32_t stock_slot(void) { return selected; }
 
 uint32_t stock_layout(uint32_t primary, uint32_t golden, uint32_t window) {
@@ -72,20 +82,24 @@ uint32_t stock_layout(uint32_t primary, uint32_t golden, uint32_t window) {
 #endif
 
 static bool stock_flash(uint32_t tail_crc) {
+#ifdef UBL_SPI1_AB
+    failure = "Device record mismatch";
+#endif
     if (ff_active() || memcmp((const void *)(OWON_REC_512K + 0x3c), "HDS272S", 7) ||
         memcmp((const void *)(OWON_REC_512K + 0x14), "V8.6.4", 6) || !stock_record(tail_crc))
         return false;
-    ff_init(&spi1_hw_bus, spi1_hw_hold);
-    uint32_t window;
-    if (!checksum(0, OWON864_SPI_BYTES, &window)) return false;
 #ifdef UBL_SPI1_AB
-    uint32_t primary, golden = 0;
-    if (!checksum(FF_PRIMARY, FF_SLOT, &primary) ||
-        (window != OWON864_SPI_CRC && !checksum(FF_GOLDEN, FF_SLOT, &golden))) return false;
-    selected = stock_layout(primary, golden, window);
+    failure = "SPI1 flash not ready";
+#endif
+    ff_init(&spi1_hw_bus, spi1_hw_hold);
+    struct ff_status st;
+    if (!checksum(&st)) return false;
+#ifdef UBL_SPI1_AB
+    failure = "FPGA image CRC mismatch";
+    selected = stock_layout(st.primary, st.golden, st.window);
     return selected != FF_SIZE;
 #else
-    return window == OWON864_SPI_CRC;
+    return st.crc == OWON864_SPI_CRC;
 #endif
 }
 
@@ -93,7 +107,10 @@ bool stock_platform(uint32_t tail_crc) {
 #ifdef UBL_SPI1_AB
     selected = FF_SIZE;
     fpga_bus_init();
-    if (!fpga_wait_ready(1500) || (patch_freehds() && fpga_read(5) != GWI_MAP_VERSION)) return false;
+    failure = "FPGA not ready";
+    if (!fpga_wait_ready(1500)) return false;
+    failure = "Unsupported FPGA map";
+    if (patch_freehds() && fpga_read(5) != GWI_MAP_VERSION) return false;
 #endif
     return stock_flash(tail_crc);
 }
@@ -108,6 +125,9 @@ static bool stock_image(void) {
 
 bool stock_ready(void) {
 #if UBL_PROFILE == 1
+#ifdef UBL_SPI1_AB
+    failure = "APP CRC or header mismatch";
+#endif
     return stock_image() && stock_platform(REG32(COMMIT_PAGE + 8));
 #else
     return false;

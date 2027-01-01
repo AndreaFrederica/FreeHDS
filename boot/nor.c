@@ -4,6 +4,7 @@
 #include <string.h>
 #ifdef UBL_SPI1_AB
 #include "spi1_hw.h"
+#include "fpga.h"
 #include "gd32f303.h"
 #define B spi1_hw_bus
 // Release the shared configuration bus between commands, including all error paths.
@@ -36,17 +37,38 @@ bool nor_open(struct storage *s) {
     CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
     DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
     uint32_t start = DWT->CYCCNT;
+#ifdef UBL_BOOT_STATE
+    fpga_bus_init();
+    unsigned tries = 0;
+retry:
+    ;
+    uint32_t low = DWT->CYCCNT;
+    for (unsigned i = 0;; i++) {
+        uint32_t now = DWT->CYCCNT;
+        if (now - start > 240000000U || i >= 24000000U) return false;
+        if (fpga_read(FPGA_READY) != 1) low = now;
+        if (now - low >= 600000U) break; // 5 ms continuously ready at 120 MHz
+        B.feed();
+    }
+#else
     for (unsigned i = 0; DWT->CYCCNT - start < 60000000U; i++) {
         if (i >= 60000000U) return false;
         if (!(i % 65536U)) B.feed();
     }
 #endif
+#endif
 #else
     spi_hw_init();
 #endif
     // An absent chip pulls MISO high. Avoid a full erase timeout at every boot.
-    if (cmd(5) == 255 || !wait_ready())
+#if defined(UBL_BOOT_STATE) && defined(FLASH_FOR_STAGE0)
+    if (cmd(5) & 1) {
+        if (++tries < 40) goto retry;
         return false;
+    }
+#else
+    if (cmd(5) == 255 || !wait_ready()) return false;
+#endif
     select_bus(true);
     B.xfer(0x9f);
     uint32_t id = 0;
@@ -54,6 +76,9 @@ bool nor_open(struct storage *s) {
         id = id * 256 + B.xfer(255);
     select_bus(false);
 #ifdef UBL_SPI1_AB
+#if defined(UBL_BOOT_STATE) && defined(FLASH_FOR_STAGE0)
+    if (id != FF_JEDEC && ++tries < 40) goto retry;
+#endif
     if (id != FF_JEDEC) return false;
 #else
     if (id != DF_JEDEC_GD && id != DF_JEDEC_MX)

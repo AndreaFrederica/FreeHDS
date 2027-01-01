@@ -42,6 +42,14 @@ static bool vectors_ok(uint32_t len) { return update_vectors_ok(boardmap()->app_
 #define OWON_COMMIT 0x384e574fU
 static uint32_t requested, unit_crc;
 static bool importing_stock;
+static const char *stock_check_error;
+static bool stock_result_pending;
+bool update_stock_result(const char **error) {
+    if (!stock_result_pending) return false;
+    stock_result_pending = false;
+    *error = stock_check_error;
+    return true;
+}
 
 const char *update_stock_name(void) {
     uint32_t id;
@@ -142,9 +150,11 @@ bool update_image_ok(const char **why) {
     memcpy(&c, update_flash(COMMIT_PAGE), sizeof c);
 #ifdef UBL_SPI1_AB
     if (c.magic == OWON_COMMIT) {
-        if (stock_ready()) return true;
-        *why = "OWON image or device mismatch";
-        return false;
+        bool ok = stock_ready();
+        stock_check_error = ok ? NULL : stock_reason();
+        stock_result_pending = true;
+        if (!ok) *why = stock_check_error;
+        return ok;
     }
 #endif
     if (c.magic != COMMIT_MAGIC || c.check != ~(c.magic ^ c.length ^ c.crc)) *why = "no committed image";

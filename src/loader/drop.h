@@ -19,6 +19,7 @@ bool service_keep(void);
 #endif
 extern bool drop_active, drop_ejected;
 bool drop_enter(void);
+bool drop_manual_eject(void);
 bool drop_leave(bool install);
 bool drop_open(void);
 bool drop_close(bool install);

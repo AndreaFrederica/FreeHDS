@@ -6,6 +6,9 @@
 #include "flash_policy.h"
 #include "gd32f303.h"
 #include "layout.h"
+#ifdef UBL_BOOT_STATE
+#include "boot_state.h"
+#endif
 
 // GD32F30x UM 2.4 and AT32F403A RM 5. Bank 1 starts at 512 KiB.
 #if defined(UBL_PROFILE) && UBL_PROFILE != 1
@@ -32,10 +35,18 @@ static void select_bank(uint32_t addr) { bank = addr >= 0x08080000U ? 0x40U : 0;
 // Each image gets the narrowest range it needs, fixed at build time (CMakeLists.txt sets one of these)
 #if defined(FLASH_FOR_STAGE0)
 static bool allowed(uint32_t a, size_t n) {
+#ifdef UBL_BOOT_STATE
+    if (a >= STATE_PAGE && a < SLOT_A_BASE) return n <= SLOT_A_BASE - a;
+#endif
     return a >= SLOT_A_BASE && a < COMMIT_PAGE && n <= COMMIT_PAGE - a;
 }
 #elif defined(FLASH_FOR_LOADER)
-static bool allowed(uint32_t addr, size_t n) { return flash_policy_loader(boardmap(), addr, n); }
+static bool allowed(uint32_t addr, size_t n) {
+#ifdef UBL_BOOT_STATE
+    if (addr >= STATE_PAGE && addr < SLOT_A_BASE) return n <= SLOT_A_BASE - addr;
+#endif
+    return flash_policy_loader(boardmap(), addr, n);
+}
 #elif defined(FLASH_FOR_APP)
 // The one loader slot the slot writer has armed (loader_update.c)
 static int armed_slot = -1;

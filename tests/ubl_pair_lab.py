@@ -27,6 +27,8 @@ for action in ('play', 'back', 'timeout'):
     b = Panel('freehds', old / 'app.bin', bytes([255])*0x800000, bytes([255])*0x200000)
     install(b, old)
     pages = writable_loader(b)
+    b.cpu.mem_protect(0x08001000, 4096, 7)
+    b.cpu.mem_write(0x08001800, bytes([255])*2048)
     nor = b.peripherals.nor1.image
     a, d = [(p / 'full.ubl').read_bytes() for p in (old, new)]
     nor[0x192000:0x1a6000] = a[:40960] + d[:40960]
@@ -55,4 +57,7 @@ for action in ('play', 'back', 'timeout'):
     expected = d if action == 'play' else a
     assert slot(b) == expected[:40960]
     assert ask(b, ':UBL:INFO?') == f"1,{unpack_from('<I', expected, 260)[0]},1,0"
+    if unpack_from('<I', expected, 260)[0] >= 47:
+        check = crc32(expected[:40956])
+        assert b.cpu.mem_read(0x08001800, 16) == pack('<II', check, ~check & 0xffffffff) + bytes([255])*8
     print(action, 'OK', flush=True)

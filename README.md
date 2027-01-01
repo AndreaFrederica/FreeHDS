@@ -30,7 +30,8 @@ Stage 0 checks the BIOS and handles recovery. Stage 1 runs from internal flash, 
 
 | MCU address range, end excluded | Size | V4 purpose |
 |---|---:|---|
-| `0x08000000–0x08002000` | 8 KiB | Stage 0 reservation, 6 KiB code limit |
+| `0x08000000–0x08001800` | 6 KiB | Stage 0 code |
+| `0x08001800–0x08002000` | 2 KiB | V47 SPI1 A/B boot state |
 | `0x08002000–0x0800C000` | 40 KiB | Stage 1 BIOS execution area including CRC |
 | `0x0800C000–0x0800C800` | 2 KiB | APP commit page |
 | `0x0800C800–0x0807D000` | 450 KiB | One installed APP |
@@ -63,7 +64,7 @@ Since V41, the HDS272S VE Stage 1 BIOS runs an FPGA compatibility patch before l
 | Native FreeHDS V4 and tested upstream V3 releases 0.26.0 and 0.27.0 | All three declare Map 1 support. Keep FreeHDS Map 1 running if active. If stock logic is already ready, the APP uses its stock driver. |
 | OWON V8.6.4, OWON V8.8.2 and OpenHDS HDS272S V8 build 30469525 | Check this unit’s records and the known SPI1 layout. If FreeHDS Map 1 is running, reload the validated stock slot. With custom Primary and stock Golden, the BIOS selects Golden. |
 
-The patch leaves the APP bytes intact and changes only the running FPGA configuration. Failed checks, an unknown FreeHDS map or a reload timeout stop the handoff. **Returning to FreeHDS Primary usually requires a full power cycle** because stock logic cannot issue the FreeHDS reload command. V3 and V4 identify MCU layouts and do not determine the FPGA version.
+FPGA switching leaves the APP bytes intact and changes only the running FPGA configuration. Failed checks, an unknown FreeHDS map or a reload timeout stop the handoff. **Returning to FreeHDS Primary usually requires a full power cycle** because stock logic cannot issue the FreeHDS reload command. V3 and V4 identify MCU layouts and do not determine the FPGA version.
 
 **Dual boot on larger MCUs.** The current 512 KiB model holds one APP. If we add support for an MCU with enough flash for two APPs, we plan to let users select FreeHDS or an OWON/OpenHDS installation in the BIOS. We will adapt FPGA loading to that choice and test whether the BIOS can restore FreeHDS Primary without a full power cycle.
 
@@ -76,17 +77,17 @@ Hold **F1 at power-on** or choose **Settings → System → Reboot to BIOS** in 
 - **F1 Boot** selects a verified entry for this launch. Press PLAY to start.
 - **F2 Firmware** shows the image format, address, size, CRC and BIOS journal status.
 - **F3 Hardware** checks the MCU, USB and FPGA. Press RIGHT to inspect FPGA slots and manual reload options. The BIOS checks compatibility automatically during startup.
-- **F4 Recovery** verifies images and restarts recovery. RIGHT opens the experimental [USB update disk](docs/ubl/13-bios-disk.md). On V42+, copy a newer `full.ubl` directly to the root. Eject, press PLAY to install, release it and press PLAY again in the trial BIOS within 60 seconds. BACK or timeout restores the previous BIOS and disk module.
+- **F4 Recovery** verifies images and restarts recovery. RIGHT opens the experimental [USB update disk](docs/ubl/13-bios-disk.md). On V42+, copy a newer `full.ubl` directly to the root. Eject on the computer. If the host has removed the disk but the BIOS is still waiting, press RIGHT again to confirm removal (V44+). Once Ejected appears, press PLAY to verify and install, release it and press PLAY again in the trial BIOS within 60 seconds. BACK or timeout restores the previous BIOS and disk module.
 
 ## Build and check packages
 
 The branch and the CMake preset share the name `full`. The preset selects APP features and fonts. **A fresh build defaults to V3.** Select the VE SPI1 A/B boot layout explicitly with CMake 3.25+, Arm GNU Toolchain 15.3.Rel2 and Python 3.
 
 ```sh
-cmake --preset full -B build-v43 -DUBL=ve -DUBL_SPI1_AB=ON -DLOADER_VERSION=43
-cmake --build build-v43 --target ubl_images -j8
-python3 tools/ublupdate.py ve build-v43/full.ubl
-python3 tools/ublupdate.py ve build-v43/app.bin
+cmake --preset full -B build-v47 -DUBL=ve -DUBL_SPI1_AB=ON -DLOADER_VERSION=47
+cmake --build build-v47 --target ubl_images -j8
+python3 tools/ublupdate.py ve build-v47/full.ubl
+python3 tools/ublupdate.py ve build-v47/app.bin
 ```
 
 These commands build and check files offline. Keep `app.commit` beside `app.bin`. Use `full.ubl` for paired BIOS updates. Keep any external `ui-font.bin` with the build. The BIOS disk includes the [streaming UPP reader](src/loader/upp.c) by default. Use the [disk guide](docs/ubl/13-bios-disk.md) to prepare SCOPE.UPP and VERIFY.OK for the target unit.
@@ -96,10 +97,10 @@ These commands build and check files offline. Keep `app.commit` beside `app.bin`
 **VE SPI1 A/B only. Disabled by default. The rescue entry and USB transfer still need hardware testing.** Append `-DSTAGE_USB_RESCUE=ON` to the CMake configure command above, then build `ubl_images`. The device must already have the rescue-enabled `stage0.bin` installed via SWD. Routine `full.ubl` updates leave Stage 0 untouched. Keep SWD available.
 
 1. Hold **SAVE + SYSTEM** at power-on and release them after entering rescue. Rescue also starts if normal recovery returns `STOP`. Connect a USB data cable. The device uses WinUSB control transfers on EP0 (`1209:0003`) and exposes no disk.
-2. Run `python3 tools/ubl_rescue.py build-v43/full.ubl` to check the package offline. For a trusted image compatible with this unit, install PyUSB and libusb and append `--apply` to write it. Keep power connected during the write. After success, release the rescue keys and power cycle.
+2. Run `python3 tools/ubl_rescue.py build-v47/full.ubl` to check the package offline. For a trusted image compatible with this unit, install PyUSB and libusb and append `--apply` to write it. Keep power connected during the write. After success, release the rescue keys and power cycle.
 3. [Rescue](boot/rescue.c) buffers the 40 KiB Loader core in SRAM, checks the header and CRC32, writes internal flash, verifies readback and resets the A/B journal. **Even with a full package, rescue leaves `loader.disk` untouched.** A mismatched module can leave USB disk mode unavailable. If the external journal reset fails, the old mirror may return on the next boot.
 
-Arm GCC 15.3.1 on Arch WSL produced identical `-Os` and `-Oz` binaries. Stage 0 grew from 3704 B to 5309 B, leaving 835 B under the 6 KiB link limit. Static RAM usage was 40968 B. [Offline tests](tests/ubl_rescue.c) cover packet handling, invalid input, write failures and mirror recovery. USB enumeration, keys and power loss still need hardware testing.
+V47 with USB rescue uses 5849 B of the 6144 B Stage 0 budget and 40968 B of static RAM (Arch WSL, Arm GCC 15.3.1). Install Stage 0 over SWD to enable fast boot. A confirmed Loader with a matching CRC skips the Stage 0 SPI1 probe. Stage 1 still checks the FPGA. [Offline tests](tests/ubl_rescue.c) cover packet handling, invalid input, write failures and mirror recovery. USB enumeration, keys and power loss still need hardware testing.
 
 ## Install, update, restore
 
@@ -112,6 +113,20 @@ Arm GCC 15.3.1 on Arch WSL produced identical `-Os` and `-Oz` binaries. Stage 0 
 [OWON and OpenHDS compatibility](docs/ubl/02-stock-app-compatibility.md) is a separate experiment limited to audited V8 images, same-unit records and compatible FPGA content. The APP import does not restore the factory bootloader. The disk workflow requires the verification file described in the [disk guide](docs/ubl/13-bios-disk.md).
 
 ## Verification and limits
+
+### V47 boot time on one HDS272S VE
+
+We kept the BIOS and FPGA flash layout fixed and changed only the installed APP and its commit record. Times run from an SWD core reset until VTOR points to the APP at 0x0800C800. They exclude cold power-up and the APP’s own display initialization.
+
+| APP | First reset after installation | Next reset |
+|---|---:|---:|
+| FreeHDS V4 | 157 ms | 138 ms |
+| OpenHDS 30469525 | 3170 ms | 3165 ms |
+| OWON V8.6.4 | 3169 ms | 3184 ms |
+
+A separate OWON trace showed about **3 seconds reading and checking 1600 KiB of SPI1 flash** in Stage 1. OpenHDS uses the same check. An FPGA reload is conditional and its duration was not measured. [Trace and method](docs/ubl/08-fpga-recovery.md#v47-spi1-trace)
+
+### Other tests and limits
 
 - **V43 on HDS272S VE** booted the existing native APP after an SWD installation of the rescue-enabled Stage 0, BIOS and disk module. The full 512 KiB MCU readback matched, the frame counter advanced and the FPGA reported ready. This test covered normal startup after a core reset.
 - **One HDS272S VE** migrated from V29 SPI0 to V40 SPI1 A/B over SWD. The full 512 KiB readback matched, including the preserved 12 KiB. After a core reset the native APP ran at `0x0800C800`, its loop counter advanced and the FPGA reported ready.

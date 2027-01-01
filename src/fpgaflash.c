@@ -16,6 +16,9 @@ static struct {
     void (*hold)(bool on);
     struct ff_status st;
     enum phase phase;
+#ifdef UBL_SPI1_AB
+    uint32_t window_end;
+#endif
     uint32_t base, len, at;   // the range being summed
     uint32_t sum, want;
     uint32_t src, dst;        // a copy's slots
@@ -134,6 +137,9 @@ static bool start(enum ff_job job) {
         return false;
     }
     memset(&F.st, 0, sizeof F.st);
+#ifdef UBL_SPI1_AB
+    F.window_end = 0;
+#endif
     F.prove = false;
     F.st.state = FF_BUSY;
     F.st.job = job;
@@ -189,6 +195,17 @@ bool ff_read(uint32_t addr, void *buf, size_t n) {
     F.hold(false);
     return ok;
 }
+
+#ifdef UBL_SPI1_AB
+// The primary and OWON checksums are prefixes. Golden overlaps the OWON window.
+bool ff_layout_crc(uint32_t end) {
+    _Static_assert(FF_PRIMARY == 0 && !(FF_SLOT % PIECE) && !(FF_GOLDEN % PIECE), "SPI1 boundaries");
+    if (end <= FF_GOLDEN || end > FF_GOLDEN + FF_SLOT || end % PIECE || !ff_crc(0, FF_GOLDEN + FF_SLOT))
+        return false;
+    F.window_end = end;
+    return true;
+}
+#endif
 
 bool ff_crc(uint32_t addr, uint32_t len) {
     if (len == 0 || len > FF_SIZE || addr > FF_SIZE - len || ff_active() || !start(FF_CRC)) return false;
@@ -261,6 +278,13 @@ static bool sum_step(void) {
         uint32_t n = F.len - F.at < PIECE ? F.len - F.at : PIECE;
         read_bytes(F.base + F.at, b, n);
         F.sum = crc32(F.sum, b, n);
+#ifdef UBL_SPI1_AB
+        if (F.window_end) {
+            if (F.at + n == FF_SLOT) F.st.primary = F.sum;
+            if (F.at + n == F.window_end) F.st.window = F.sum;
+            if (F.at >= FF_GOLDEN) F.st.golden = crc32(F.st.golden, b, n);
+        }
+#endif
         F.at += n;
         F.st.done += n;
     }

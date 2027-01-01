@@ -2,7 +2,7 @@
 #include "bios.h"
 #ifdef BIOS_DISK
 #include "drop.h"
-static bool last_eject;
+static bool last_eject, eject_busy;
 #else
 #define BIOS_PAYLOAD SLOT_BYTES
 #endif
@@ -54,7 +54,7 @@ static void display(void) {
 }
 
 static const char *format(void) {
-    if (!valid) return "No valid APP";
+    if (!valid) return update_stock() ? "Check failed" : "No valid APP";
     if (update_stock()) return update_stock_name();
     return update_alternate() ? "FreeHDS upstream V3" : "FreeHDS native V4";
 }
@@ -96,7 +96,7 @@ static void contents(void) {
             hint(update_dry_run() ? "Rehearsal / launch disabled" : update_alternate() ? "Up / Down select    PLAY starts once" : "PLAY starts the verified application");
         } else {
             text(14, 88, reason, UI_TEXT);
-            text(14, 119, "Upload a matching APP over USB or UART.", UI_TEXT);
+            text(14, 119, update_stock() ? "F2 then PLAY to recheck" : "Upload a matching APP over USB or UART.", UI_TEXT);
             hint("F4 opens recovery tools");
         }
         break;
@@ -107,7 +107,7 @@ static void contents(void) {
         row(2, "Image bytes", valid ? ui_fmt_fixed(buf, update_stock() ? APP_LINK_END-APP_LINK_BASE : c->length, 0) : "-", UI_TEXT);
         row(3, "APP CRC32", valid ? hex8(buf, update_stock() ? c->length : c->crc) : "-", UI_CH2);
         row(4, "SPI1 journal", mirror, UI_TEXT);
-        hint("One application slot   /   450 KiB");
+        hint(valid ? "One application slot   /   450 KiB" : reason);
         break;
     }
     case PAGE_HARDWARE:
@@ -155,6 +155,8 @@ static void contents(void) {
             text(14, 93, "APP + VERIFY.OK or LOADER.UBL", UI_TEXT);
 #endif
             text(14, 123, drop_ejected ? "Ejected. PLAY verifies and installs" : "Eject on computer when done", UI_CH1);
+            if (!drop_ejected)
+                text(14, 150, eject_busy ? "USB busy. Retry RIGHT after eject" : "Already ejected? Press RIGHT", UI_WHITE);
             hint("BACK cancels and returns to BIOS");
             break;
         }
@@ -208,6 +210,7 @@ static void input(int key) {
     dirty = true;
 #ifdef BIOS_DISK
     if (drop_active) {
+        if (key == KEY_RIGHT && !drop_ejected) eject_busy = !drop_manual_eject();
         if (key == KEY_BACK || (key == KEY_PLAY && drop_ejected && !msc_busy())) {
             text(14, 153, "Working... Keep power connected", UI_CH1);
             lcd_flush();
@@ -220,6 +223,7 @@ static void input(int key) {
     if (page == PAGE_RECOVERY && key == KEY_RIGHT) {
         text(14, 31, "Checking disk space...", UI_CH1);
         lcd_flush();
+        eject_busy = false;
         result = drop_enter() ? NULL : "Check BIOS disk image / log space";
         return;
     }
@@ -251,6 +255,11 @@ static void input(int key) {
         result = NULL;
     } else if (key == KEY_PLAY) {
         if (page == PAGE_HARDWARE) jedec = ff_jedec();
+        if (page == PAGE_INFO) {
+            verify();
+            if (valid) reason = "Application verified";
+            mirror = service_mirror();
+        }
         if (page == PAGE_BOOT && valid && !update_dry_run()) {
             if (update_boot_once(choice ? update_alternate() : update_entry()) != SCPI_OK) verify();
         } else if (page == PAGE_RECOVERY) {
@@ -275,7 +284,17 @@ void bios_poll(uint32_t now, bool link_idle) {
     }
 #endif
     if (patch_poll()) dirty = true;
+    static uint32_t probe_time;
+    bool recovered = false;
+    if (link_idle && now - probe_time >= 500U) {
+        probe_time = now;
+#ifdef BIOS_DISK
+        if (!drop_active)
+#endif
+            recovered = fpga_read(FPGA_READY) == 1 && service_reprobe();
+    }
     if (service_trial()) {
+        if (recovered) trial = false;
 #ifdef BIOS_PAIR
         if (!link_idle) { armed = false; return; }
         if (!trial) {
@@ -306,6 +325,20 @@ void bios_poll(uint32_t now, bool link_idle) {
     struct update_progress p;
     update_progress(&p);
     bool busy = service_busy() || update_receiving();
+    if (!busy && link_idle && previous == p.state) {
+        if (recovered && !valid && update_stock()) {
+            verify();
+            if (valid) reason = "Application verified";
+        }
+        // SCPI validation and the panel must agree without a second full FPGA scan.
+        const char *error;
+        if (update_stock_result(&error) && update_stock() && (valid != !error || (error && reason != error))) {
+            valid = !error;
+            reason = error ? error : "Application verified";
+            dirty = true;
+        }
+    }
+    if (recovered && page == PAGE_INFO) { mirror = service_mirror(); dirty = true; }
     if ((busy && !patch_report()->running) || previous != p.state) patch_page = confirm_reload = false;
     int key = keys_number(keys_code());
     if (!key) armed = true;

@@ -2,6 +2,12 @@
 
 [English overview](../../README.md#experimental-spi1-ab-and-upstream-applications) · [中文首页](../../README.zh-CN.md)
 
+## V47 正常启动和恢复
+
+通过 SWD 安装新版 Stage 0。单独更新 full.ubl 只更新 BIOS 和 U 盘模块。内部 0x08001800 至 0x08001FFF 的 2 KiB 页可追加 128 条记录。Stage 0 和 Loader 均为 V47 或更新版本、最近记录中的 CRC 和反码匹配、没有待处理标记且内部 Loader 完整时，Stage 0 直接交接，不访问 SPI1，也不写状态页。Stage 1 仍校验 APP 和所需 FPGA 镜像。
+
+外部 SPI1 日志仍负责升级和回滚。在发布 INSTALL 之前先使当前快速启动记录失效。首次安装、记录不匹配或写入中断时，Stage 0 查询外部日志。首次正常启动、确认或回滚完成后再记录有效 CRC，页满时才回收。旧版 Loader 继续走外部日志路径。
+
 ## V37 的启动分工
 
 Stage 0 负责复位、事务恢复和交接。VE 实测 3704 B，4 KiB 与 6 KiB 链接结果逐字节相同。采用 6 KiB 上限，末尾留空 2 KiB，保持 4 KiB 保护粒度和既有分区。Stage 1 实测 37160 B，负责图形菜单、SCPI、校验、更新和选择入口。正常开机直接启动有效 APP。菜单使用内置英文字体，不依赖外部字库。

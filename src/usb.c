@@ -552,6 +552,18 @@ bool usb_init(void) {
     return true;
 }
 
+#ifdef BIOS_DISK
+// Some hosts remove the USB device without sending START STOP UNIT.
+// Silence alone never counts as eject. Freeze the disk before allowing PLAY.
+bool drop_manual_eject(void) {
+    if (!drop_active || drop_ejected || board_millis() - msc_last_activity() < 750U) return false;
+    uint32_t lock = irq_lock();
+    if (!msc_busy() && !disk_tx && !(U_EPCS(1) & EP_STRX) && usb_detach()) drop_ejected = true;
+    irq_unlock(lock);
+    return drop_ejected;
+}
+#endif
+
 bool usb_detach(void) {
     if (!started) return false;
     NVIC_DisableIRQ(USBD_LP_CAN0_RX0_IRQn);

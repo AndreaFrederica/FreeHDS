@@ -1,5 +1,5 @@
 """Run the linked Stage 1 RAM overlay, panel and UART return path. No USB peripheral model."""
-import re
+import subprocess
 import sys
 from pathlib import Path
 from unicorn import UC_HOOK_CODE
@@ -16,7 +16,13 @@ disk = Path(sys.argv[3]).read_bytes()
 
 
 class Panel(Machine):
+    ep1_rx = 0
+
     def read(self, cpu, off, size, base):
+        # The generic MMIO model echoes writes. EP_STRX is write-zero-to-clear,
+        # so an EP setup write of 1 must not synthesize a pending OUT packet.
+        if base + off == 0x40005c04:
+            return self.ep1_rx
         if base + off == 0xe0001004:
             self.cycles += 100000
         return super().read(cpu, off, size, base)
@@ -38,13 +44,15 @@ def copy(cpu, pc, size, ctx):
     cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
 
 
-pc = int(re.search(r'^([0-9a-f]+) <rd[.]constprop[.]0>:', (build / 'loader.dis').read_text(), re.M)[1], 16)
+symbols = subprocess.check_output(['arm-none-eabi-nm', build / 'loader.elf'], text=True)
+addr = {parts[2]: int(parts[0], 16) for line in symbols.splitlines() if len(parts := line.split()) == 3}
+pc = addr['rd.constprop.0']
 b.cpu.hook_add(UC_HOOK_CODE, copy, begin=pc, end=pc)
 wait(b, lambda: b.frame_count > 0, 15000)
 b.settle()
 b.press('f4')
 b.settle()
-for good in (False, True, True):
+for attempt, good in enumerate((False, True, True)):
     port = b.peripherals.nor1.image
     port[0x1a6000:0x1a6000+len(rom)] = rom
     if not good:
@@ -56,6 +64,30 @@ for good in (False, True, True):
         wait(b, lambda: b.cpu.mem_read(0x20000000, len(rom)) == rom, 25000)
         b.settle(1900)
         (build / 'bios-disk.png').write_bytes(b.picture())
+        if 'eject_busy' in addr:
+            def flag(name):
+                return b.cpu.mem_read(addr[name], 1)[0]
+            assert not flag('drop_ejected')
+            if attempt == 1:
+                b.press('play')
+                b.settle()
+                assert flag('drop_active') and not flag('drop_ejected')
+                b.cpu.mem_write(addr['disk_tx'], bytes([1]))
+                b.press('right')
+                b.settle()
+                assert flag('eject_busy') and not flag('drop_ejected')
+                (build / 'bios-usb-busy.png').write_bytes(b.picture())
+                b.cpu.mem_write(addr['disk_tx'], bytes([0]))
+                b.ep1_rx = 0x8000
+                b.press('right')
+                b.settle()
+                assert flag('eject_busy') and not flag('drop_ejected')
+                b.ep1_rx = 0
+                b.press('right')
+                b.settle()
+                assert flag('drop_active') and flag('drop_ejected') and not flag('eject_busy')
+                (build / 'bios-manual-eject.png').write_bytes(b.picture())
+                print('Premature PLAY, busy guard and manual eject OK', flush=True)
         b.press('back')
         b.settle(800)
     assert ask(b, ':UBL:BIOS?').endswith('FREEHDS_V4')

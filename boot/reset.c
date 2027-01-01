@@ -1,4 +1,7 @@
 #include "board.h"
+#ifdef UBL_BOOT_STATE
+#include "boot_state.h"
+#endif
 #include "flash.h"
 #include "gd32f303.h"
 #include "recovery.h"
@@ -93,13 +96,24 @@ void boot_reset(void) {
         for (;;)
             board_watchdog_feed();
     struct storage s = {.internal = (const uint8_t *)SLOT_A_BASE, .replace = replace};
-    bool nor = nor_open(&s);
 #ifdef STAGE_USB_RESCUE
     extern bool rescue_keys(void);
     extern void rescue_usb(struct storage *, bool) __attribute__((noreturn));
-    if (rescue_keys()) rescue_usb(&s, nor);
+    if (rescue_keys()) rescue_usb(&s, nor_open(&s));
 #endif
+#ifdef UBL_BOOT_STATE
+    enum action a = BOOT;
+    bool nor = false;
+    if (REG32(SLOT_A_BASE + 260) < 47 || !boot_normal(REG32(SLOT_A_BASE + SLOT_IMAGE_MAX)) || !intact(s.internal)) {
+        nor = nor_open(&s);
+        a = nor ? recover(&s) : (intact(s.internal) ? RESCUE : STOP);
+        if (a == BOOT && REG32(SLOT_A_BASE + 260) >= 47)
+            boot_confirmed(REG32(SLOT_A_BASE + SLOT_IMAGE_MAX));
+    }
+#else
+    bool nor = nor_open(&s);
     enum action a = nor ? recover(&s) : (intact(s.internal) ? RESCUE : STOP);
+#endif
 #ifdef STAGE_USB_RESCUE
     if (a == STOP) rescue_usb(&s, nor);
 #endif

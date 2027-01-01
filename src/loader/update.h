@@ -25,6 +25,8 @@ void update_poll(uint32_t now_ms);       // every loop pass: ends a stalled job
 uint32_t update_entry(void);
 void update_launch_failed(const char *why);
 bool update_stock(void);
+// Consume a completed OWON/OpenHDS check, including one requested over SCPI.
+bool update_stock_result(const char **error);
 const char *update_stock_name(void);
 int update_boot_once(uint32_t addr);
 uint32_t update_alternate(void);

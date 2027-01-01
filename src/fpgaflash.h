@@ -38,6 +38,9 @@ struct ff_status {
     const char *why;
     uint32_t done, total;  // progress, in bytes
     uint32_t crc;          // of the last range summed
+#ifdef UBL_SPI1_AB
+    uint32_t primary, window, golden;
+#endif
     uint32_t next;         // the offset ff_put takes next
 };
 
@@ -53,6 +56,9 @@ bool ff_read(uint32_t addr, void *buf, size_t n);  // not while a job runs
 
 // Jobs: false when refused (one is running, a bad range, not our chip, or it is still busy). Then ff_poll every main-loop pass
 bool ff_crc(uint32_t addr, uint32_t len);
+#ifdef UBL_SPI1_AB
+bool ff_layout_crc(uint32_t window_end);
+#endif
 bool ff_keep(uint32_t crc);     // primary to golden, if the primary slot has this CRC and golden is empty or a part of it
 bool ff_restore(uint32_t crc);  // golden to primary, if golden has this CRC
 bool ff_prove(uint32_t crc);    // the same, but every sector is erased and written even where both are equal already

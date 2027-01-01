@@ -12,7 +12,7 @@
 _Static_assert(FF_GOLDEN < OWON864_SPI_BYTES && OWON864_SPI_BYTES < FF_GOLDEN + FF_SLOT &&
                FF_GOLDEN + FF_SLOT <= JOURNAL_A, "OWON window crosses Golden, not BIOS slots");
 static struct patch_report report;
-static unsigned step;
+
 static uint32_t started;
 
 bool patch_freehds(void) {
@@ -71,11 +71,12 @@ static bool load_stock(bool owon) {
     } else if (!request(FF_PRIMARY) && !request(FF_GOLDEN)) return false;
     // Never retry on failure. Require a stable non-FreeHDS READY before handoff.
     uint32_t start = board_millis();
-    while (board_millis() - start < 500) board_watchdog_feed();
-    if (!fpga_wait_ready(1500)) return false;
-    start = board_millis();
-    while (board_millis() - start < 20) {
-        if (fpga_read(FPGA_READY) != 1 || patch_freehds()) return false;
+    uint32_t unstable = start;
+    for (;;) {
+        uint32_t now = board_millis();
+        if (now - start > 2000) return false;
+        if (fpga_read(FPGA_READY) != 1 || patch_freehds()) unstable = now;
+        if (now - unstable >= 20) break;
         board_watchdog_feed();
     }
     return true;
@@ -116,13 +117,13 @@ const struct patch_report *patch_report(void) { return &report; }
 
 void patch_scan(void) {
     if (service_busy() || update_receiving() || update_run_requested()) return;
-    report = (struct patch_report){.running = ff_crc(FF_PRIMARY, FF_SLOT)};
+    report = (struct patch_report){.running = ff_layout_crc(OWON864_SPI_BYTES)};
     started = board_millis();
-    step = 0;
+
 }
 
-// Called immediately after service_poll(), before the next transport poll. Each new
-// range takes the SPI1 bus before another command can start a job on it.
+// Called after service_poll() and before the next transport poll.
+
 bool patch_poll(void) {
     if (!report.running) return false;
     if (board_millis() - started > 15000U) {
@@ -135,16 +136,9 @@ bool patch_poll(void) {
     ff_status(&st);
     report.running = false;
     if (st.job != FF_CRC || st.state != FF_DONE) return true;
-    if (step == 0) {
-        report.primary = st.crc;
-        report.running = ff_crc(FF_GOLDEN, FF_SLOT);
-    } else if (step == 1) {
-        report.golden = st.crc;
-        report.running = ff_crc(0, OWON864_SPI_BYTES);
-    } else {
-        report.window = st.crc;
-        report.complete = true;
-    }
-    step++;
-    return !report.running;
+    report.primary = st.primary;
+    report.golden = st.golden;
+    report.window = st.window;
+    report.complete = true;
+    return true;
 }

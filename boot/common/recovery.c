@@ -1,5 +1,8 @@
 #include "recovery.h"
 #include "crc32.h"
+#ifdef UBL_BOOT_STATE
+#include "boot_state.h"
+#endif
 #include <string.h>
 static uint32_t word(const uint8_t *p) {
     uint32_t v;
@@ -76,6 +79,9 @@ bool prepare(struct storage *s) {
     if (!ubl_txn_load(&s->io, &j) || !j.valid || !active(s, &j.record)) return false;
     uint32_t slot = other(j.record.target);
     if (!valid(s, slot, &sum, &v) || v <= word(s->internal + 260)) return false;
+#ifdef UBL_BOOT_STATE
+    if (!boot_interlock()) return false;
+#endif
     struct ubl_record r = {j.record.sequence + 1, UBL_TXN_INSTALL, UBL_IMAGE_LOADER, slot, SLOT_BYTES,
                            sum, j.record.target, SLOT_BYTES, j.record.image_crc};
     return ubl_txn_store(&s->io, &r);
