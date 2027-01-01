@@ -104,9 +104,9 @@ GD32F303VET6 (512 KB), not read-protected. Installed by ST-Link with scripts of 
 
 - **Works, on Owon's FPGA image:** display, keys, CH1 and CH2, the trigger from CH2, the meter's volts and ohms, power off and on.
 - **Our FPGA image** (0.26.0's, `88F7B640`), installed by the scope itself, runs too. `adctiming.py`, cold: GOOD, at least 3,125 ps to spare on both sides on each channel and ADC half.
-  MarenB noticed half B's span, CH1 alone and interleaved, some 3 % larger than half A's: 2 to 3 % in that file by DAC values. *Likely* not this model's: the file's `counts_per_dac` says 2 % there and 13 % on
-  an HDS242S (2027-01-01, as in four runs on 0.25.0's image, 2026-12-25), a slope from two levels, with half A the noisier, so it is no measure of the gain. Open: the real difference, and whether this record has the
-  factory's trim for half B (`+0x1E6` = `55`; without it 0.26.0 could take the record for a damaged one, issue #15). The log's `cal 59=` line with 0.27.0 tells.
+  CH1 alone, interleaved, half B's gain is about 2.7 % above half A's (the line through all 20 levels in that file; MarenB saw it). Nothing corrects that on this unit: its record is valid (`+0x1E6` = `55`) with a
+  half trim of 0 (`+0x668`; -15 on the owner's HDS25S), so both halves get CH1's trim, *likely* under Owon's firmware too. Self calibration's image step would find it but needs the generator ([todo.md](todo.md)).
+- **0.27.0** runs too, written by ST-Link (2027-01-01); it takes the calibration record's values (`plausible` in the log). Interleave offsets -9 and -9, `D0` `12`, as on the HDS25S.
 - **Not tested:** the bandwidth, the accuracy against a reference.
 - It came with stock V8.4.0, whose FPGA image is another one: CRC-32 of the first `0xC0000` bytes `4487ECBC`. We don't know it, so the scope's own install of our gateware
   refuses it. MarenB installed Owon's V8.8.1 package first, which brings the known image (`E9967213`, `GWI_STOCK_CRC`). FreeHDS over V8.4.0's image is untried.

@@ -154,6 +154,8 @@ the USB drive is built (item 10 above).
   - **Is the gain difference between the halves real, and does Self calibration take it out?** (owner, 2027-01-01: later.) Interleaved, `counts_per_dac` is about 13 % lower in half A than in half B on that HDS242S: 0.0254 and 0.0289
     with 0.27.0 (image 88F7B640), the same in four runs of 2026-12-25 (0.25.0). It is a slope from two levels, and half A is the noisier, so it may be the tool; under stock's FPGA image the halves differed by 1.2-1.5 %
     ([internals.md](internals.md#interleave-correction)). To do: Gen Out to CH1, CH2 off, a sine, the two halves' amplitudes and the image at fs/2 - f, before and after Self calibration's image step. The timing needs nothing: GOOD, 3,375 ps and more.
+  - **The halves' gain without the generator** (idea, 2027-01-01): an HDS272 has about 2.7 % between them and a factory half trim of 0, and its Self calibration can't do the image step. The position DAC could give the gain, as `adctiming.py`
+    reads it: a few levels, the slope of each half, `d5a` from their ratio. Under our gateware a step is 1/1024, so 2.7 % takes about 25, just past `ILV_D5A_MAX` (24).
   - Open until units have been measured (owner): whether Self calibration does this check, and whether a unit gets a stored phase of its own instead of the fixed one.
 - **CIC2 or CIC3 for High resolution** (owner, 2026-12-25): better alias rejection than the mean. CIC2 is in the gateware (FEATURES bit 14, the image with the I2C trigger) and the firmware uses it
   ([gateware-cic.md](gateware-cic.md#the-firmwares-part)); passed on an HDS242S on 2026-12-25. Open: the measurements' hysteresis in Hi-res at 100 us to 1 ms/div (`acquire.v`'s `unit`, for a later image). CIC3 stays a trial.
