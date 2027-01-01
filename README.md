@@ -24,7 +24,37 @@ The [upstream baseline](https://github.com/jlpoltrack/FreeHDS/tree/c8c3ddcc17aa6
 
 **A/B protects the BIOS. There is one APP slot.** Installing an upstream APP replaces the native APP. To switch back, install your saved native package. An interrupted APP write may require uploading the APP again.
 
-### Boot and flash layout
+## Using the BIOS
+
+Hold **F1 at power-on** or choose **Settings → System → Reboot to BIOS** in the native SPI1 A/B APP. F1 confirms and F4 cancels the reboot. Confirming stops measurements and turns off generator output.
+
+On a normal boot, Stage 0 checks and starts the BIOS. The BIOS validates the APP, checks FPGA compatibility and hands control to the APP. **Routine measurements need no BIOS interaction.** If the APP fails to start, hold F1 at power-on to inspect or reinstall it.
+
+| Goal | BIOS controls |
+|---|---|
+| Start the installed APP | **F1 Boot** → UP/DOWN to choose an entry → PLAY. The choice applies once. Both entries for an imported V3 image start the same APP. |
+| Check the installed image | **F2 Firmware** shows the format, entry address, length, CRC and BIOS update state. Press PLAY to verify the APP again. |
+| Identify the running FPGA | **F3 Hardware** shows the running design. RIGHT scans Primary and Golden. Slot CRCs identify stored contents. The active design may have loaded from either slot. |
+| Diagnose a failed boot | **F4 Recovery** → UP/DOWN to select APP or internal BIOS verification → PLAY. If APP verification fails, upload a compatible package again. |
+
+### Update the BIOS or APP over USB
+
+These steps apply to instruments already running **VE SPI1 A/B V42+**. For a first migration from OWON or V3, read [installation and recovery](#install-update-restore). Disconnect measurement leads and outputs and keep power connected.
+
+| Target | Files to copy to the BIOS disk root | Effect |
+|---|---|---|
+| Newer BIOS | A single `full.ubl` | Updates the BIOS core and matching disk module together. Preserves Stage 0 and the APP. |
+| Native V4 or upstream V3 APP | `APP.BIN` and `VERIFY.OK` | Replaces the only APP. Prepare upstream images with `--upstream` first. |
+| Supported OWON or OpenHDS package | `SCOPE.UPP` and `VERIFY.OK` | Installs only the MCU application. Preserves FPGA flash and the boot chain. Requires the original backup from this instrument. |
+
+1. Follow the [USB disk guide](docs/ubl/13-bios-disk.md) to prepare APP or UPP files with `tools/ubl_disk.py`. The BIOS rejects standalone BIN and UPP files. For BIOS updates, use `full.ubl` directly.
+2. Press **F4 → RIGHT** to open the experimental USB disk. Copy one row of files and safely eject on the computer. If the host has removed the disk and the BIOS still waits, press RIGHT again on V44+.
+3. When **Ejected** appears, press **PLAY** to verify and install. BACK cancels before installation.
+4. **For BIOS updates only**, release PLAY and wait for the trial screen. Press PLAY again within 60 seconds to keep the update. BACK or timeout restores the previous BIOS and disk module. If an APP write is interrupted, upload it again. BIOS rollback cannot restore the previous APP.
+
+The disk temporarily borrows free SPI0 sectors and excludes measurement logs. If space runs out, use the [WinUSB updater](tools/ublupdate.py). If the BIOS itself fails to start, check whether your installed Stage 0 supports [USB rescue](#stage-0-usb-rescue-experimental). Otherwise use SWD.
+
+## Boot and flash layout
 
 Stage 0 checks the BIOS and handles recovery. Stage 1 runs from internal flash, validates the APP and checks FPGA compatibility before handing over control. Normal boots go straight to the valid APP. The BIOS stops running after handoff.
 
@@ -64,20 +94,13 @@ Since V41, the HDS272S VE Stage 1 BIOS runs an FPGA compatibility patch before l
 | Native FreeHDS V4 and tested upstream V3 releases 0.26.0 and 0.27.0 | All three declare Map 1 support. Keep FreeHDS Map 1 running if active. If stock logic is already ready, the APP uses its stock driver. |
 | OWON V8.6.4, OWON V8.8.2 and OpenHDS HDS272S V8 build 30469525 | Check this unit’s records and the known SPI1 layout. If FreeHDS Map 1 is running, reload the validated stock slot. With custom Primary and stock Golden, the BIOS selects Golden. |
 
-FPGA switching leaves the APP bytes intact and changes only the running FPGA configuration. Failed checks, an unknown FreeHDS map or a reload timeout stop the handoff. **Returning to FreeHDS Primary usually requires a full power cycle** because stock logic cannot issue the FreeHDS reload command. V3 and V4 identify MCU layouts and do not determine the FPGA version.
+FPGA switching leaves the APP bytes intact and changes only the running FPGA configuration. Failed checks, an unknown FreeHDS map or a reload timeout stop the handoff. V3 and V4 identify MCU layouts and do not determine the FPGA version.
+
+**Return to FreeHDS Primary (V48)** — With stock logic running, press F3 → RIGHT to scan. If the BIOS recognizes a FreeHDS Primary and stock Golden pair, press RIGHT again. BACK cancels. PLAY rechecks the layout and powers off. Turn the instrument on manually and hold F1 to inspect the FPGA in BIOS. OWON or OpenHDS may select stock again at launch. This uses a cold start because no stock hot reload command has been verified.
 
 **Dual boot on larger MCUs.** The current 512 KiB model holds one APP. If we add support for an MCU with enough flash for two APPs, we plan to let users select FreeHDS or an OWON/OpenHDS installation in the BIOS. We will adapt FPGA loading to that choice and test whether the BIOS can restore FreeHDS Primary without a full power cycle.
 
 ARM simulation covers automatic switching. Physical reload timing remains unverified. See [supported FPGA layouts and switching conditions](docs/ubl/08-fpga-recovery.md) and [stock APP compatibility](docs/ubl/02-stock-app-compatibility.md).
-
-## Using the BIOS
-
-Hold **F1 at power-on** or choose **Settings → System → Reboot to BIOS** in the native SPI1 A/B APP. F1 confirms and F4 cancels the reboot. The screenshots above are from the ARM simulator.
-
-- **F1 Boot** selects a verified entry for this launch. Press PLAY to start.
-- **F2 Firmware** shows the image format, address, size, CRC and BIOS journal status.
-- **F3 Hardware** checks the MCU, USB and FPGA. Press RIGHT to inspect FPGA slots and manual reload options. The BIOS checks compatibility automatically during startup.
-- **F4 Recovery** verifies images and restarts recovery. RIGHT opens the experimental [USB update disk](docs/ubl/13-bios-disk.md). On V42+, copy a newer `full.ubl` directly to the root. Eject on the computer. If the host has removed the disk but the BIOS is still waiting, press RIGHT again to confirm removal (V44+). Once Ejected appears, press PLAY to verify and install, release it and press PLAY again in the trial BIOS within 60 seconds. BACK or timeout restores the previous BIOS and disk module.
 
 ## Build and check packages
 

@@ -59,6 +59,8 @@ V3、V4 描述 MCU 布局。已测上游 0.26.0、0.27.0 及原生 V4 都带有 
 
 ### 操作和限制
 
+V48 在 F3 扫描结果为 Ready / other 且 Primary、Golden 和原厂窗口 CRC 符合已知双镜像组合时提供切回 FreeHDS 的选项。再次按右键，BACK 取消，PLAY 重新扫描。确认方向和布局仍有效后，BIOS 释放 PA1 电源保持信号。手动开机时按住 F1 可检查 Primary，直接启动 OWON 或 OpenHDS 可能再次加载 Golden。[ARM 测试](../../tests/ubl_switch_lab.py) 依次接收模拟器目录、构建目录和含 BC9D5AAF 与原厂 Golden 的 SPI1 备份文件。测试覆盖取消、方向变化、两槽损坏、PA1 写入和 Golden 重载命令。实际掉电和上电配置仍需实机验证。
+
 - F1 开机后选择 F3，按右键开始只读扫描，PLAY 重扫。绿色槽 CRC 表示匹配已知原厂内容，不能证明它正在运行。Ready / other 只表示就绪且未识别为 FreeHDS。扫描超过 15 秒会退出。
 - 正在运行 FreeHDS map v1 且找到原厂镜像时，右键进入二次确认，BACK 取消，PLAY 确认。优先选择原厂 Primary，其次 Golden。重新读取整槽、校验 CRC 和镜像头后释放 SPI1，再写入重载地址和命令，经过 Stage 0 返回 BIOS。命令本身不能证明重载成功。检查运行标识和原厂环境后再决定是否启动。
 - 通过任一入口启动已安装的 OWON864 时，只有 APP、同机记录、完整 SPI1 窗口匹配，且当前临时运行 FreeHDS 映射时才自动请求重载原厂 Primary。V47 从请求发出起最多等待 2 秒，只有 READY 连续为 1 且 FreeHDS 标识持续消失 20 ms 才继续。失败留在 BIOS，不循环尝试。仅查询、进入 F1 救援及上传预检不触发重载。

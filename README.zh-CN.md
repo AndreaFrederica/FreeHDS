@@ -24,6 +24,36 @@ FreeHDS 为 OWON 手持仪器提供双通道示波器、万用表和信号发生
 
 **A/B 双槽用于 BIOS，主程序只有一个槽。** 安装上游 APP 会替换当前 APP。切回 full 时需要重新安装原生包。主程序写入期间断电，可能需要在 BIOS 中重新上传。
 
+## 进入和使用 BIOS
+
+**按住 F1 开机**，或在原生 SPI1 A/B 主程序的示波器、万用表、信号发生器模式下进入 **Settings → System → Reboot to BIOS**。按 F1 确认，F4 取消。确认后将结束测量并关闭信号源输出。
+
+正常开机时，Stage 0 检查并启动 BIOS，BIOS 校验主程序、检查 FPGA，然后把控制权交给 APP。**日常测量无需进入 BIOS**。如果 APP 无法启动，仍可按住 F1 开机检查或重新安装 APP。
+
+| 想做什么 | 在 BIOS 中操作 |
+|---|---|
+| 启动当前 APP | **F1 Boot** → 上下键选择入口 → PLAY。选择仅本次有效。导入 V3 后，两个入口指向同一份 APP。 |
+| 确认安装了哪个版本 | **F2 Firmware** 查看格式、入口、长度、CRC 和 BIOS 更新状态。按 PLAY 重新校验 APP。 |
+| 查看正在运行的 FPGA | **F3 Hardware** 查看运行标识。按右键扫描 Primary 和 Golden。槽位 CRC 反映存储内容，当前运行的逻辑可能来自另一个槽。 |
+| 排查启动失败 | **F4 Recovery** → 上下键选择校验 APP 或内部 BIOS → PLAY。APP 校验失败时可重新上传匹配的包。 |
+
+### 用 USB 更新 BIOS 或 APP
+
+以下操作适用于已经安装 **VE SPI1 A/B V42+** 的仪器。首次从原厂或 V3 迁移请先看[安装与恢复](#安装更新与恢复)。更新前断开测量线和输出，保持供电。
+
+| 要安装的内容 | 复制到 BIOS U 盘根目录的文件 | 安装后会改变什么 |
+|---|---|---|
+| 更高版本的 BIOS | 单个 `full.ubl` | BIOS 核心和配套 U 盘模块一起更新，保留 Stage 0 和当前 APP。 |
+| 原生 V4 或上游 V3 APP | `APP.BIN` 和 `VERIFY.OK` | 替换唯一的 APP。上游镜像需要先用 `--upstream` 转换。 |
+| 受支持的 OWON / OpenHDS 升级包 | `SCOPE.UPP` 和 `VERIFY.OK` | 只安装 MCU 主程序，保留 FPGA Flash 和现有引导。需要这台仪器的原厂备份。 |
+
+1. 按[U 盘指南](docs/ubl/13-bios-disk.md)用 `tools/ubl_disk.py` 准备 APP 或 UPP。裸 BIN 和 UPP 会被拒绝。更新 BIOS 可直接使用 `full.ubl`。
+2. 按 **F4 → 右键** 打开实验性 U 盘，一次只复制表中一组文件。在电脑上安全弹出。若电脑已移除磁盘但 BIOS 仍在等待，V44 起可再按右键确认。
+3. 屏幕显示 **Ejected** 后按 **PLAY** 校验并安装。安装前可按 BACK 取消。
+4. **仅更新 BIOS 时**，松开 PLAY，等待新版试运行页面，60 秒内再按一次 PLAY 保留新版。按 BACK 或超时将回退 BIOS 和 U 盘模块。APP 写入中断需要重新上传，无法通过 BIOS 回退恢复旧 APP。
+
+U 盘临时借用 SPI0 空闲扇区，避开测量记录。空间不足时可用 [WinUSB 更新工具](tools/ublupdate.py)。如果 BIOS 本身无法进入，请检查是否已安装支持 [Stage 0 USB 救援](#stage-0-usb-救援实验性)的版本，否则需要 SWD。
+
 ## V4 存储布局
 
 Stage 0 负责校验 BIOS 和处理升级恢复。Stage 1 在 MCU 内部运行，检查 APP 和 FPGA 的兼容性，再把控制权交给主程序。正常开机会自动启动有效的 APP，交接后 BIOS 不再运行。
@@ -70,20 +100,13 @@ python3 tools/ublupdate.py ve path/to/upstream/app.bin --upstream
 | 原生 FreeHDS V4、已测试的上游 V3 0.26.0 和 0.27.0 | 这些 APP 均声明支持 Map 1。若正在运行 FreeHDS Map 1，则继续使用。若原厂逻辑已就绪，则使用原厂驱动。 |
 | OWON V8.6.4、V8.8.2 和 OpenHDS HDS272S V8 Build 30469525 | 核对同机记录和已知 SPI1 布局。若正在运行 FreeHDS Map 1，则从校验通过的原厂槽重载。自研 Primary 配原厂 Golden 时选择 Golden。 |
 
-切换 FPGA 时保留 APP 原始字节，只改变 FPGA 当前运行的配置。校验失败、FreeHDS 映射未知或重载超时，BIOS 会停止交接。**切回 FreeHDS Primary 通常需要完全断电再开机**，原厂逻辑无法执行 FreeHDS 的重载命令。V3 和 V4 表示 MCU 存储布局，不能据此判断 FPGA 版本。
+切换 FPGA 时保留 APP 原始字节，只改变 FPGA 当前运行的配置。校验失败、FreeHDS 映射未知或重载超时，BIOS 会停止交接。V3 和 V4 表示 MCU 存储布局，不能据此判断 FPGA 版本。
+
+**V48 切回 FreeHDS Primary**　运行原厂逻辑时，按 F3 → 右键扫描。如果 BIOS 识别出已知的 FreeHDS Primary 和原厂 Golden 组合，再按右键进入确认页。BACK 取消，PLAY 复核布局并关机。手动开机时按住 F1 可在 BIOS 查看当前 FPGA。启动 OWON 或 OpenHDS 时可能再次自动加载原厂逻辑。目前尚未验证原厂逻辑可用的热重载命令，因此这里采用冷启动。
 
 **大容量 MCU 双系统规划**　当前 512 KiB 机型只保留一套 APP。后续若支持能同时容纳两套 APP 的 MCU，计划让用户在 BIOS 中选择 FreeHDS 或 OWON / OpenHDS，并根据所选系统调整 FPGA 加载流程。届时会验证能否在启动 FreeHDS 前自动切回自研 Primary，省去手动断电。
 
 自动切换已在 ARM 仿真中测试，实机重载时序仍待验证。详见[已验证的 FPGA 布局和切换条件](docs/ubl/08-fpga-recovery.md)与[原厂 APP 兼容范围](docs/ubl/02-stock-app-compatibility.md)。
-
-## 进入和使用 BIOS
-
-**按住 F1 开机**，或在原生 SPI1 A/B 主程序的示波器、万用表、信号发生器模式下进入 **Settings → System → Reboot to BIOS**。按 F1 确认，F4 取消。上图来自 ARM 仿真。
-
-- **F1 Boot** 选择已校验的入口，按 PLAY 启动，仅本次生效。
-- **F2 Firmware** 查看镜像格式、入口、长度、CRC 和 BIOS 事务记录。
-- **F3 Hardware** 检查 MCU、USB 和 FPGA。按右键查看 FPGA 槽位和手动重载选项。正常启动时 BIOS 自动检查兼容性。
-- **F4 Recovery** 校验镜像或重新进入恢复模式。按右键打开实验性的 [U 盘升级](docs/ubl/13-bios-disk.md)。V42 起，将更高版本的 `full.ubl` 直接拖到根目录，在电脑上安全弹出。如果电脑已移除设备而 BIOS 仍在等待，V44 起可再按一次右方向键确认弹出。看到 Ejected 后按 PLAY 校验并安装。松开按键，试启动后 60 秒内再按 PLAY 确认。按 BACK 或超时会一起回退 BIOS 和 U 盘模块。
 
 ## 构建与离线验包
 

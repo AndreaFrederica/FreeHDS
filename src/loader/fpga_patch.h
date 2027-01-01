@@ -16,7 +16,8 @@ bool patch_freehds(void);
 uint32_t stock_layout(uint32_t primary, uint32_t golden, uint32_t window);
 uint32_t stock_slot(void);
 const char *patch_running(void);
-const char *patch_target(void);
-void patch_reload(void);
+enum patch_action { PATCH_NONE, PATCH_STOCK, PATCH_FREEHDS_COLD };
+enum patch_action patch_target(void);
+void patch_reload(enum patch_action confirmed);
 // Call only for a validated, committed application at the final handoff.
 const char *patch_prepare_app(void);

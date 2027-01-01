@@ -14,6 +14,7 @@ _Static_assert(FF_GOLDEN < OWON864_SPI_BYTES && OWON864_SPI_BYTES < FF_GOLDEN + 
 static struct patch_report report;
 
 static uint32_t started;
+static bool power_after_scan;
 
 bool patch_freehds(void) {
     return fpga_read(FPGA_READY) == 1 && fpga_read(0) == 0x4648 && fpga_read(4) == 0x4453;
@@ -33,11 +34,16 @@ const char *patch_running(void) {
 
 // A running map-v1 FreeHDS design can reconfigure its SRAM. A stock design
 // cannot be assumed to implement those registers. Never write the NOR here.
-const char *patch_target(void) {
+enum patch_action patch_target(void) {
     if (!report.complete || update_dry_run() || service_busy() || update_receiving() ||
-        update_run_requested() || !patch_freehds() || fpga_read(5) != GWI_MAP_VERSION) return NULL;
-    if (report.primary == GWI_STOCK_CRC) return "Primary";
-    return report.golden == GWI_STOCK_CRC ? "Golden" : NULL;
+        update_run_requested() || fpga_read(FPGA_READY) != 1) return PATCH_NONE;
+    if (!patch_freehds()) {
+        // Only a known FreeHDS Primary + stock Golden qualifies for a cold start.
+        return stock_layout(report.primary, report.golden, report.window) == FF_GOLDEN
+                   ? PATCH_FREEHDS_COLD : PATCH_NONE;
+    }
+    if (fpga_read(5) != GWI_MAP_VERSION) return PATCH_NONE;
+    return report.primary == GWI_STOCK_CRC || report.golden == GWI_STOCK_CRC ? PATCH_STOCK : PATCH_NONE;
 }
 
 static bool request(uint32_t slot) {
@@ -106,8 +112,13 @@ const char *patch_prepare_app(void) {
     return load_stock(owon) ? NULL : "Stock FPGA reload failed";
 }
 
-void patch_reload(void) {
-    if (!patch_target()) return;
+void patch_reload(enum patch_action confirmed) {
+    if (!confirmed || confirmed != patch_target()) return;
+    if (confirmed == PATCH_FREEHDS_COLD) {
+        patch_scan();
+        power_after_scan = report.running;
+        return;
+    }
     if (request(report.primary == GWI_STOCK_CRC ? FF_PRIMARY : FF_GOLDEN))
         handoff_jump(0x08000000, MAILBOX_LOADER);
     report.complete = false;
@@ -117,6 +128,7 @@ const struct patch_report *patch_report(void) { return &report; }
 
 void patch_scan(void) {
     if (service_busy() || update_receiving() || update_run_requested()) return;
+    power_after_scan = false;
     report = (struct patch_report){.running = ff_layout_crc(OWON864_SPI_BYTES)};
     started = board_millis();
 
@@ -140,5 +152,8 @@ bool patch_poll(void) {
     report.golden = st.golden;
     report.window = st.window;
     report.complete = true;
+    // Stock has no known MBOOT command. Release PA1 only after the second
+    // full scan and a fresh check that the confirmed action is still valid.
+    if (power_after_scan && patch_target() == PATCH_FREEHDS_COLD) board_power_off();
     return true;
 }

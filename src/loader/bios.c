@@ -22,7 +22,8 @@ static bool last_eject, eject_busy;
 #define STR_(n) #n
 #define STR(n) STR_(n)
 static enum { PAGE_BOOT, PAGE_INFO, PAGE_HARDWARE, PAGE_RECOVERY } page;
-static bool patch_page, confirm_reload;
+static bool patch_page;
+static enum patch_action confirm_reload;
 static bool screen, armed, valid, dirty, configured;
 static unsigned choice;
 static uint32_t last_draw, jedec;
@@ -41,7 +42,8 @@ static void verify(void) {
 void bios_init(const char *why) {
     reason = why;
     page = PAGE_BOOT;
-    screen = armed = patch_page = confirm_reload = false;
+    screen = armed = patch_page = false;
+    confirm_reload = PATCH_NONE;
     fpga_bus_init();
     if (!service_trial()) verify();
 }
@@ -125,14 +127,24 @@ static void contents(void) {
                 row(4, "OWON / OpenHDS", slot == FF_SIZE ? "Flash mismatch" :
                     slot == FF_GOLDEN ? "Stock: Golden" : "Stock: Primary", UI_TEXT);
             }
-            if (confirm_reload) {
+            enum patch_action action = patch_target();
+            if (confirm_reload == PATCH_FREEHDS_COLD) {
+                gfx_fill(10, 58, 300, 120, UI_PANEL);
+                text(18, 67, "Switch to FreeHDS FPGA?", UI_CH1);
+                text(18, 94, "PLAY checks flash and powers off.", UI_TEXT);
+                text(18, 120, "Power on to load Primary.", UI_TEXT);
+                text(18, 146, "Hold F1 at power-on for BIOS.", UI_MUTED);
+                hint("PLAY powers off    BACK cancels");
+            } else if (confirm_reload) {
                 gfx_fill(10, 58, 300, 120, UI_PANEL);
                 text(18, 67, "Load stock FPGA once?", UI_CH1);
                 text(18, 94, "Returns to BIOS. No flash writes.", UI_TEXT);
                 text(18, 120, "Power cycle to load Primary again.", UI_TEXT);
                 text(18, 146, "OWON APP checks still apply.", UI_MUTED);
                 hint("PLAY confirms    BACK cancels");
-            } else if (patch_target()) {
+            } else if (action == PATCH_FREEHDS_COLD) {
+                hint("RIGHT FreeHDS (power off)    PLAY rescan");
+            } else if (action == PATCH_STOCK) {
                 hint(r->primary == GWI_STOCK_CRC ? "RIGHT loads stock Primary    PLAY rescans" :
                                                      "RIGHT loads stock Golden    PLAY rescans");
             } else hint("F3 returns    PLAY rescans");
@@ -229,12 +241,12 @@ static void input(int key) {
     }
 #endif
     if (patch_page && confirm_reload) {
-        confirm_reload = false;
-        if (key == KEY_PLAY) patch_reload();
+        if (key == KEY_PLAY) patch_reload(confirm_reload);
+        confirm_reload = PATCH_NONE;
         return;
     }
     if (patch_page && key == KEY_RIGHT) {
-        confirm_reload = patch_target() != NULL;
+        confirm_reload = patch_target();
         return;
     }
     if (page == PAGE_HARDWARE && (key == KEY_RIGHT || (key == KEY_PLAY && patch_page))) {
@@ -339,7 +351,10 @@ void bios_poll(uint32_t now, bool link_idle) {
         }
     }
     if (recovered && page == PAGE_INFO) { mirror = service_mirror(); dirty = true; }
-    if ((busy && !patch_report()->running) || previous != p.state) patch_page = confirm_reload = false;
+    if ((busy && !patch_report()->running) || previous != p.state) {
+        patch_page = false;
+        confirm_reload = PATCH_NONE;
+    }
     int key = keys_number(keys_code());
     if (!key) armed = true;
     else if (busy) armed = false;  // never queue a launch across an update
