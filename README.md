@@ -1,128 +1,115 @@
-# FreeHDS
+# FreeHDS · full
 
-Open-source replacement firmware for Owon's HDS25, HDS242 and HDS272 (with or without the generator, S): handheld
-oscilloscopes with a multimeter (GD32F303VET6 MCU, Anlogic EG4X20 FPGA). It replaces Owon's application and leaves Owon's bootloader and the unit's
-calibration untouched. It also has its own FPGA design, [custom gateware](#custom-fpga-gateware) in place of Owon's (in development, released since 0.21.0). Its UI and SCPI commands follow [OpenOSC](https://github.com/bve/OpenOSC) (ZOYI ZT703S/ZT706S);
-the hardware is too different to fork it.
+FreeHDS 是 OWON HDS 系列手持示波器的开源固件，集成双通道示波器、万用表和 S 型号的信号发生器。本分支包含数学通道、任意波形播放、可选的 FPGA 设计，以及采用 **V4 分区布局的通用引导程序（UBL）**。
 
-**Status:** the firmware is developed and tested on an HDS25S (board HDS200-MAIN-V3.3.2, stock V8.8.0) and runs on an HDS242S;
-the gateware is tested on the HDS242S only. The HDS272 and the models without the S share the firmware and
-the FPGA image and are prepared, untested. The 100 and 200 MHz models (HDS2102, HDS2202) have another ADC: FreeHDS
-refuses to install on them ([docs/models.md](docs/models.md)). Open checks: [docs/todo.md](docs/todo.md).
+[仪器使用指南](docs/user-guide.md) · [V4 首板与恢复指南](docs/ubl/11-bringup-guide.md) · [验证报告](docs/ubl/10-test-report.md) · [SCPI 命令](docs/scpi.md)
 
 > [!WARNING]
-> **FreeHDS is in active development.** Use the stock firmware if you need its established operation.
->
-> **I take no responsibility for bricked or damaged devices.** You install this firmware entirely
-> at your own risk.
+> **V4 首次安装会替换原厂 Bootloader 和当前应用。** 安装中断可能需要拆机通过 SWD 恢复。先保存同一台仪器的完整备份，确保探针和供电可靠。V3 的网页刷写器、安装包和更新命令不能用于 V4。实验固件可能导致设备无法启动或测量结果异常，使用者需自行承担风险。
 
-> [!IMPORTANT]
-> **Going back to stock needs your own backup.** Owon publishes no firmware file for the HDS25S, and FreeHDS can't hand
-> Owon's packages for the other models to their updater ([docs/models.md](docs/models.md)), so the only way back
-> is the full flash backup you take over SWD before the first install (a debug probe and the case open; see
-> [Install, update, restore](#install-update-restore)). FreeHDS never writes Owon's bootloader or the unit's
-> per-unit record (serial, calibration); [keep a copy of it](docs/user-guide.md#keep-a-copy-of-the-calibration) too.
+## 先确认设备布局
 
-| | |
+Git 分支 `full` 和 CMake 预设 `full` 同名。预设选择应用功能和外部字库。**新构建目录默认使用 V3**，只有显式设置 `-DUBL=ve`、`vg` 或 `at` 才构建 V4。不同布局请使用独立的构建目录。
+
+| 当前设备 | 要做的事 | 对应入口 |
+|---|---|---|
+| 原厂系统 | 了解机型支持与首次备份 | [机型列表](docs/models.md) · [SWD 接线](docs/hardware/README.md#connecting-to-the-mcu-swd) |
+| FreeHDS V3 | 保留原厂引导和双 Loader 槽，更新应用 | [V3 安装与恢复](docs/install-recovery.md) · [V3 更新器](tools/oscupdate.py) |
+| HDS272S V3，512 KiB | 评估迁移到 V4 | [同机备份与 SWD 预检](docs/ubl/11-bringup-guide.md) |
+| 已安装 V4 | 检查或更新 APP、Loader | [V4 更新器](tools/ublupdate.py) · [协议与确认流程](docs/ubl/07-update-protocol.md) |
+
+同一台 HDS272S 迁移前后都可能显示 FreeHDS 0.26.0 和 Loader V29。进入 Loader 后查询 `:LOAD:LAY?`，返回值第三项是布局号。VE 的 V4 正常响应为 `0800C800,460800,4,0`。无法确定布局时先停止写入。
+
+## 硬件验证范围
+
+| V4 配置 | 目标 | 当前证据 |
+|---|---|---|
+| `ve` | GD32F303，512 KiB | 一台 HDS272S 从 V3 经 SWD 迁移成功。整片回读一致，核心复位后进入 APP，FPGA 就绪，主循环和 LCD 帧计数持续增加 |
+| `vg` | GD32F303，1 MiB | 构建和仿真通过，尚未实机验证 |
+| `at` | AT32F403A，1 MiB | 实验性移植，仿真复用 GD32 外设模型，尚未实机验证，见 [AT32 移植说明](docs/ubl/09-at32-porting.md) |
+
+VE 仍需验证完整断电冷启动、USB 救援、实机回滚和测量精度。原厂 HDS272S V8.6.4 APP 仅在指定备份和模拟环境中验证过引导，依赖匹配的设备记录与 FPGA 内容。V4 只保留一个 APP 区，不能在原厂 APP 和 FreeHDS 之间直接切换。详见[原厂兼容条件](docs/ubl/02-stock-app-compatibility.md)。
+
+原有 V3 项目覆盖 HDS25、HDS242 和 HDS272 系列，具体板型和实测范围见[机型说明](docs/models.md)。HDS2102、HDS2202 使用不同 ADC，不支持安装。
+
+## 仪器功能
+
+| 双通道示波器与 UART 解码 | 万用表 |
 |---|---|
-| ![Scope with UART decode](docs/images/scope-decode.png) | ![Meter](docs/images/meter.png) |
-| ![Generator](docs/images/gen.png) | ![Settings menu](docs/images/menu-root.png) |
+| ![示波器](docs/images/scope-decode.png) | ![万用表](docs/images/meter.png) |
+| ![信号发生器](docs/images/gen.png) | ![设置菜单](docs/images/menu-root.png) |
 
-*(Screenshots of an HDS242S with FreeHDS 0.26.0; the scope screen with Thin trace on.)*
+以上为 HDS242S 运行 FreeHDS 0.26.0 的界面示例。
 
-## Custom FPGA gateware
+- **示波器**支持触发、光标、自动测量、滚动显示和 UART、I²C、SPI、CAN 等协议解码。在 **F4 → Analyze → MATH** 中可叠加 FFT、双通道加减、平均或包络。数学通道与协议解码共用工作内存，同一时间只能启用一项。查看[数学通道操作](docs/user-guide.md#math-channel-on-the-scope)。
+- **万用表**支持电压、电流、电阻、通断、二极管、电容和频率测量，以及读数保持、相对值、趋势记录和限值报警。
+- **信号发生器**支持正弦、方波、脉冲、斜坡、三角波和 AWG2 任意波形。AWG2 最多 8192 点，AWG3 定时序列需要匹配的 FPGA 设计。开机时输出关闭。
+- **连接与存储**支持 USB SCPI、截图盘、AWG 文件盘和串口。安装 ESP32-C3 桥接板后可通过 BLE 控制。日常操作可用 [主机工具](tools/host/) 或 [OpenOSC Panel](docs/panel.md)。界面与命令设计参考 [OpenOSC](https://github.com/bve/OpenOSC)。
 
-Releases up to 0.20 ran on Owon's closed FPGA design. FreeHDS now has its own for the same chip, written from scratch in Verilog
-([`gateware/`](gateware/)). **Status: in development, released since 0.21.0; tested on an HDS242S, untested on the
-HDS25S.** Run on an HDS242S on 2026-12-20:
+## FPGA 与应用固件
 
-- **Records:** up to 65,536 samples with one channel and 32,768 each with two, against 8,000 each
-- **Triggers:** pulse width, runt, window, slope, timeout and Nth edge beside the edge (rising, falling or either), holdoff up to 1 s, noise reject and low-frequency reject
-- **High resolution:** averages neighbouring samples for less noise, and since 0.26.0 filters out most of the false signals that sampling makes of faster ones
-- **Captures:** up to 7,500 a second, all of them on the screen; persistence keeps what the trace has reached until you clear it
-- **Install:** by the scope itself, without opening the case again. Owon's design stays in the FPGA's flash as a fallback, and
-  Settings > System > FPGA image > Restore Stock brings it back
+FPGA 负责采集、触发和波形绘制。MCU 识别正在运行的 FPGA 设计并绘制其余界面。可选的 [FreeHDS FPGA 设计](gateware/) 提供深存储、分段采集、余辉和更多触发方式。下图展示原厂与自研设计的差异，具体板型实测见[台架记录](docs/gateware-bench.md)。
 
-- **Averaging** (2x to 32x) and **segmented memory** (2 to 200 records of one trigger each)
-- **UART trigger** (from 0.24.0): on a byte, the Nth after a pause, a start or stop bit, a parity or framing error
-- **I2C trigger** (from 0.26.0): on a START or STOP, an address, a data byte or a missing acknowledge
-- **Thin trace** (from 0.25.0): one pixel instead of three, the default since 0.26.0
+![原厂与 FreeHDS FPGA 设计对比](docs/images/gateware-vs-stock.svg)
 
-![Owon's FPGA design and FreeHDS's compared](docs/images/gateware-vs-stock.svg)
+MCU 迁移工具不会安装 FPGA 镜像。菜单中恢复原厂 FPGA 只影响 FPGA，不能恢复原厂 MCU 引导程序或应用。操作前阅读 [FPGA 安装与恢复](docs/gateware.md)。
 
-Details: [docs/gateware.md](docs/gateware.md) (overview, install), [docs/gateware-design.md](docs/gateware-design.md) (structure),
-[docs/gateware-bench.md](docs/gateware-bench.md) (tests on the scope), [docs/gateware-plan.md](docs/gateware-plan.md) (what is next).
+## V4 存储布局
 
-## Features
+HDS272S VE 将 V3 的两个内部 Loader 槽改为单个常驻 Loader，APP 空间从 382 KiB 增至 **450 KiB**。以下地址均为起始地址。
 
-With Owon's FPGA design, as released:
+| MCU 地址 | 大小 | 内容 |
+|---|---:|---|
+| `0x08000000` | 8 KiB | Stage 0，复位入口和 Loader 恢复逻辑 |
+| `0x08002000` | 40 KiB | 常驻 Loader，包含末尾 CRC |
+| `0x0800C000` | 2 KiB | APP 提交记录 |
+| `0x0800C800` | 450 KiB | 一个应用镜像 |
+| `0x0807D000` | 12 KiB | 保留原机升级标志、设备记录和校准数据 |
 
-- **Scope:** 5 ns-10 s/div, two channels at 10 mV-10 V/div, DC/AC/GND coupling, 20 MHz limit, edge trigger, peak detect,
-  roll, cursors, measurements (a 7-digit hardware counter among them), Auto Setup, self calibration; UART, RS-232, RS-485, LIN, CAN and CAN FD, Modbus RTU, 1-Wire, I2C, SPI, MDIO, IR remotes (NEC, RC-5, RC-6) and WS2812 LEDs
-  decode. OpenOSC's key scheme.
-- **Meter:** voltage, current, resistance, continuity, diode, capacitance, frequency; hold, auto hold, relative,
-  min/max/average, a trend from 10 s to 1 h, a 4-20 mA loop view, amperes from a current clamp, a limit alarm. Current is never selected unasked.
-- **Generator** (the S models): sine to 25 MHz, square and pulse to 10 MHz, ramp and triangle to 1 MHz; the output always starts off.
-- **Connectivity:** OpenOSC's SCPI over USB (also a read-only screenshot drive, a writable AWG drive and a serial port, for zoyi_gui)
-  and over BLE through an ESP32-C3 inside the case. Every setting has a command. Fyfar's
-  [OpenOSC Panel](https://github.com/Fyfar/openosc-panel) works with it as built from the fork
-  [jlpoltrack/openosc-panel](https://github.com/jlpoltrack/openosc-panel) ([docs/panel.md](docs/panel.md)).
-- **Everyday:** settings kept over power-off, dim, auto off and wake on activity, 20 screenshots in flash (Save key).
-- **Safe updates:** a resident loader in two slots; an update cut short leaves the loader in charge, and a rerun finishes it.
+V4 从外部数据 Flash 的旧日志尾部预留 96 KiB，区间为 `[0x67F000, 0x697000)`，供事务记录、Loader 暂存、备份和预留空间使用。若已有日志或 FAT 分配，请先导出并检查。工具不会自动搬移日志。其他容量见[完整分区表](docs/ubl/04-flash-layout.md)。
 
-## How it works
+## 构建与离线验包
 
-The FPGA acquires, triggers and draws the trace, with Owon's bitstream or [our gateware](#custom-fpga-gateware); the firmware sees at boot which
-one runs, drives its registers and draws everything else into the 320x240 frame. Flash ([details](docs/loader-and-updates.md)):
+在仓库根目录使用 CMake 3.25+、Arm GNU Toolchain 15.3.Rel2 和 Python 3。下面是 Linux 或 WSL 下的 VE 构建，依赖和 CMSIS 下载说明见[开发指南](docs/development.md)。
 
-| Address | Contents |
-|---|---|
-| `0x08000000` | Owon's bootloader (never written) |
-| `0x0800C800` | Stage 0 (1.3 KB) |
-| `0x0800D000` | Main image (336 KB of 382 KB) |
-| `0x0806C800` | Loader slots A and B (32 KB each, the loader 23 KB), then the commit record |
-| `0x0807D000` | Owon's per-unit pages: serial, calibration (never written) |
+```sh
+cmake --preset full -G "Unix Makefiles" -DUBL=ve -B build-ve
+cmake --build build-ve -j8
+python3 tools/ublupdate.py ve build-ve/loader.ubl
+python3 tools/ublupdate.py ve build-ve/app.bin
+```
 
-(A newer HDS242S with a 1 MB MCU has [other addresses](docs/models.md#the-1-mb-boards); the same `app.bin` serves it.)
+最后两条命令只检查文件。核对 `build-ve/partitions.txt` 中的型号和地址，保留配套的 `stage0.bin`、`loader.ubl`、`app.commit` 和 `app.bin`。不要直接刷入 `loader.bin`。外部字库 `ui-font.bin` 单独管理。
 
-Settings and screenshots live in the SPI data flash, above stock's 7 MB volume.
+## 安装、更新与恢复
 
-## Install, update, restore
+### 从 V3 迁移到 V4
 
-The first install needs a debug probe (an RP2040 with debugprobe, or a J-Link) on the SWD pads: back up, then write the
-install image ([wiring and backups](docs/hardware/README.md)):
+当前 [SWD 工具](tools/ubl_swd.py) 仅适配已核对的 HDS272S_1、512 KiB、V3 启动向量和 KiraLive CMSIS-DAP。断开所有测量线和输出线，使用仪器自身供电。按[首板指南](docs/ubl/11-bringup-guide.md)准备当前设备的双读备份，包括 MCU、选项字节、数据 Flash 和 FPGA Flash。原厂历史备份不能代表当前 V3 状态。
 
-    cmake -S . -B build && cmake --build build         # CMake 3.25+, Arm GNU Toolchain 15.3.Rel2
-    python3 tools/re/backup.py                         # to out/backup/<unit ID>/: write-app wants it
-    tools/re/mcuflash.py write-app build/install.bin   # install-1mb.bin on a 1 MB MCU
+将 `BACKUP` 换成备份目录。以下命令均不连接探针，分别检查备份、生成安装与恢复计划，并用 Tcl 模型演练写入边界。
 
-Or from Chrome or Edge without Python or downloads: the browser flasher (https://jlpoltrack.github.io/FreeHDS/;
-`flasher/`, [docs/web-flasher.md](docs/web-flasher.md)) carries the latest release, installs it with a CMSIS-DAP probe
-(backup first, restore from it) and updates over USB, the FPGA image too.
+```sh
+python3 tools/re/backup.py --check BACKUP
+python3 tools/ubl_swd.py BACKUP --build build-ve
+python3 tools/ubl_swd.py BACKUP --restore-v3
+python3 tests/ubl_swd_model.py BACKUP
+```
 
-Later updates go over USB (about 4 s) or BLE (about 15 s), with Python
-(`uv venv && uv pip install -r tools/requirements.txt`, and libusb from Homebrew or your distribution):
+实际写入需显式指定对应方向的计划摘要，详见[首板指南](docs/ubl/11-bringup-guide.md)。任一阶段断电都可能需要 SWD 恢复。恢复 V3 仅还原 MCU 代码，无法撤回外部存储变化。
 
-    .venv/bin/python tools/oscupdate.py [--ble] build/app.bin
+### 已安装 V4 的设备
 
-The same environment runs the everyday tools in `tools/host/`: `hds.py` (status, captures, meter, generator, any SCPI
-command) and `oscm.py` (screenshots, keys, log).
+- **更新 APP** 时保留相邻的 `app.commit`。确认布局和型号匹配后，给上面的 APP 验包命令加上 `--apply` 才会通过 USB 更新。更新中断后可尝试按住 F1 开机进入 Loader，再重传完整包。
+- **更新 Loader** 时使用更高版本的 `loader.ubl`，构建时显式递增 `LOADER_VERSION`。主机在试运行阶段核对设备与版本并确认。更新时只连接一台仪器，保持供电和 USB 连接。详见[更新协议](docs/ubl/07-update-protocol.md)和[掉电恢复](docs/ubl/06-power-loss-recovery.md)。
+- **无法进入 Loader** 时，Stage 0 自身没有 USB。如果内部 Loader 和外部备份均不可用，需要 SWD。请保留同机备份和探针。
 
-Hold F1 at power-on to stay in the loader. Back to stock from your own backup (Owon's code is never in this repository):
-`tools/re/mcuflash.py restore-app out/backup/<unit ID>/gd32f303-flash-a.bin --force`.
+## 更多资料
 
-## Documentation
-
-- [CHANGELOG.md](CHANGELOG.md), [docs/user-guide.md](docs/user-guide.md) (screens, keys, menus), [docs/scpi.md](docs/scpi.md)
-  (commands over USB and BLE), [docs/loader-and-updates.md](docs/loader-and-updates.md), [docs/bridge-ota.md](docs/bridge-ota.md)
-  (the BLE bridge: its firmware in `bridge/`, updates, link rate and flow control), [docs/web-flasher.md](docs/web-flasher.md)
-  (the browser flasher), [docs/panel.md](docs/panel.md) (Fyfar's OpenOSC Panel with FreeHDS)
-- [docs/development.md](docs/development.md) (build, tests, tools, source layout), [docs/internals.md](docs/internals.md),
-  [AGENTS.md](AGENTS.md) (rules), [docs/todo.md](docs/todo.md)
-- Gateware: [docs/gateware.md](docs/gateware.md), its [design](docs/gateware-design.md), [registers](docs/gateware-registers.md),
-  [firmware side](docs/gateware-firmware.md) and [bench log](docs/gateware-bench.md)
-- Research: [docs/re/](docs/re/) (stock firmware, FPGA registers), [docs/hardware/](docs/hardware/) (teardown, SWD),
-  [docs/openosc-compare.md](docs/openosc-compare.md)
+- [UBL 文档目录](docs/ubl/) · [启动架构](docs/ubl/05-boot-architecture.md) · [硬件兼容性](docs/ubl/03-hardware-compatibility.md)
+- [仪器操作](docs/user-guide.md) · [SCPI](docs/scpi.md) · [BLE 桥接](docs/bridge-ota.md) · [开发与测试](docs/development.md)
+- [FPGA 设计](docs/gateware-design.md) · [寄存器](docs/gateware-registers.md) · [固件接口](docs/gateware-firmware.md) · [硬件研究](docs/re/)
+- [V3 引导与更新](docs/loader-and-updates.md) · [V3 网页刷写器](docs/web-flasher.md) · [更新历史](CHANGELOG.md)
 
 ## License
 
