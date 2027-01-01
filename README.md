@@ -16,8 +16,8 @@ The comparison uses [upstream revision c8c3ddc](https://github.com/jlpoltrack/Fr
 | Reset path | OWON → V3 Stage 0 | UBL Stage 0 | UBL Stage 0 with SPI1 support |
 | Loader storage | Two internal 32 KiB slots | One internal 40 KiB Loader, candidate and backup in data NOR | Two external 40 KiB slots in FPGA NOR, one 40 KiB internal execution area |
 | Application capacity | 382 KiB including lead page | 450 KiB | 450 KiB native, original V3 limits for imported images |
-| Application vectors | `0x0800D800` | `0x0800C800` | Native or imported V3 vectors |
-| Application updates | `tools/oscupdate.py` | `tools/ublupdate.py` | Same UBL client, plus `--upstream` |
+| Application vectors | `0x0800D800` | `0x0800C800` | Native and OWON at `0x0800C800`, V3 at `0x0800D800` |
+| Application updates | `tools/oscupdate.py` | `tools/ublupdate.py` | Same UBL client, plus `--upstream` and `--owon-backup` |
 | Evidence | [Upstream models](docs/models.md) | SWD installation and core-reset startup on one HDS272S | ARM simulation and host fault injection only |
 
 The V4 profiles keep the last 12 KiB of internal flash for the instrument's records and calibration. A/B refers to **Loader images**, not two applications. Only one application is installed at a time. Firmware and Loader version numbers alone cannot identify the layout. In Loader mode, check `:LOAD:LAY?` (third field) and `*IDN?` (look for `SPI1-AB` on the experimental build).
@@ -75,11 +75,21 @@ These are offline checks. Replace `BACKUP` with your own double-read backup dire
 **Requires a different Stage 0.** The existing V29 SPI0 device cannot adopt this design through a Loader-only update. The SWD tool deliberately rejects this experimental package. Do not mix storage profiles.
 
 ```sh
-cmake --preset full -G "Unix Makefiles" -B build-spi1 -DUBL=ve -DUBL_SPI1_AB=ON -DLOADER_VERSION=30
-cmake --build build-spi1 -j8
-python3 tools/ublupdate.py ve build-spi1/loader.ubl
+cmake --preset full -G "Unix Makefiles" -B build-bios -DUBL=ve -DUBL_SPI1_AB=ON -DLOADER_VERSION=32
+cmake --build build-bios -j8
+python3 tools/ublupdate.py ve build-bios/loader.ubl
 python3 tools/ublupdate.py ve path/to/upstream/app.bin --upstream
 ```
+
+Stage 0 occupies 3,704 bytes in this VE build. The linker caps it at 6 KiB within the existing 8 KiB reservation. The last 2 KiB stay unused to preserve the Stage 1 address and 4 KiB protection boundaries. Stage 1 provides recovery and BIOS commands over SCPI. Query `:UBL:BIOS?` for the validated format. Only one APP fits at a time.
+
+For the audited HDS272S V8.6.4 backup, run this offline check with the MCU dump or its exact 450 KiB APP and a directory containing both `gd32f303-flash-a.bin` and `fpgaflash.bin` from the same unit.
+
+~~~sh
+python3 tools/ublupdate.py ve BACKUP/gd32f303-flash-a.bin --owon-backup BACKUP
+~~~
+
+Only the APP is transferred on explicit application. The Loader checks unit records and the first 1,536,000 FPGA flash bytes before accepting data and again before committing. Custom gateware or a populated Golden region can prevent startup. No FPGA or calibration data is restored. Vendor `.upp` packages are unsupported. Use F1 at power-on to return from OWON to recovery. Hardware behavior remains unverified.
 
 The 0.26.0 binary and an unmodified build of upstream c8c3ddc (0.27.0) both passed host transfer tests and ARM simulation through the first frame, return to Loader and a second launch. These checks do not establish hardware or future release compatibility.
 

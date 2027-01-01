@@ -44,7 +44,7 @@ def target(build):
         subprocess.run(['arm-none-eabi-objcopy', '-O', 'binary', build / 'stage0.elf', raw], check=True)
         check(stage == raw.read_bytes(), 'stage ELF mismatch')
     sp, pc = struct.unpack_from('<II', stage)
-    check(16 <= len(stage) <= 8192 and sp == 0x2000fff0 and pc & 1 and
+    check(16 <= len(stage) <= 6144 and sp == 0x2000fff0 and pc & 1 and
           BASE+16 <= pc < BASE+len(stage), 'stage0 vectors')
     check(struct.unpack_from('<I', loader, 256)[0] == 0x554c4401, 'SPI1 A/B not enabled for SWD deployment')
     validate(loader, 1, True)

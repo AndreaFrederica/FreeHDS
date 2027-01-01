@@ -41,6 +41,7 @@ b.send(':SYST:LOAD')
 wait(b, lambda: len(b.ubl_trace) >= 5 and b.registers.get(0xe000ed08) == 0x8002000)
 for _ in range(350): b.advance(18000)
 print('return', b.ubl_trace, ask(b, '*IDN?').split(',')[-1])
+assert ask(b, ':UBL:BIOS?') == 'HDS272S,VE,SPI1-AB,UPSTREAM_V3'
 assert ask(b, ':UBL:BOOT?') == '0800D800,0800D000'
 b.send(':UBL:BOOT 0807D000')
 assert not ask(b, ':SYST:ERR?').startswith('0,')
@@ -53,7 +54,8 @@ print('manual V3 lead boot OK')
 
 if len(sys.argv) > 4:
     raw = Path(sys.argv[4]).read_bytes()
-    assert len(raw) <= 40956 and struct.unpack_from('<II', raw, 256) == (0x55414201, 31)
+    current = struct.unpack_from('<I', (build / 'loader.ubl').read_bytes(), 260)[0]
+    assert len(raw) <= 40956 and struct.unpack_from('<II', raw, 256) == (0x55414201, current + 1)
     body = raw.ljust(40956, bytes([255]))
     candidate = body + struct.pack('<I', crc32(body))
     b.send(':SYST:LOAD')
@@ -78,10 +80,10 @@ if len(sys.argv) > 4:
     assert ask(b, ':UBL:END?') == 'OK'
     wait(b, lambda: len(b.ubl_trace) >= 10 and b.registers.get(0xe000ed08) == 0x8002000, 12000)
     for _ in range(350): b.advance(18000)
-    assert ask(b, ':UBL:INFO?') == '1,31,1,1'
+    assert ask(b, ':UBL:INFO?') == f'1,{current+1},1,1'
     assert ask(b, ':UBL:CONFIRM?') == 'OK'
     assert bytes(b.cpu.mem_read(0x8002000,40960)) == candidate
     assert bytes(nor[:0x190000] + nor[0x1a6000:0x200000]) == before
     assert bytes(data[0x67f000:0x697000]) == logs
     assert nor[0x192000:0x19c000] == old
-    print('SPI1 A/B V30 -> V31 confirmed, internal pages changed', len(pages), 'neighbors intact')
+    print(f'SPI1 A/B V{current} -> V{current+1} confirmed, internal pages changed', len(pages), 'neighbors intact')

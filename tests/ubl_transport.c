@@ -7,6 +7,16 @@
 static uint32_t mail[4];
 #define MAILBOX mail
 #include "../boot/service.c"
+#ifdef UBL_SPI1_AB
+// Synthetic platform for transport tests. Real board checks run in the separate ARM lab.
+bool stock_platform(uint32_t tail) { return tail == 0x1234abcd; }
+bool stock_ready(void) {
+    uint32_t token[4];
+    memcpy(token, update_flash(COMMIT_PAGE), sizeof token);
+    return token[0] == 0x384e574f && token[1] == 0x5b79d004 && stock_platform(token[2]) &&
+           token[3] == crc32(0, token, 12) && crc32(0, update_flash(APP_LINK_BASE), 460800) == token[1];
+}
+#endif
 static uint32_t now;
 uint32_t board_millis(void) { return now; }
 const struct df_bus spi1_hw_bus = {0};
@@ -64,7 +74,11 @@ int main(void) {
     assert(!dataflash_policy_write(START - 1, 2));
 #endif
     memset(nor, 255, sizeof nor);
+#ifdef UBL_SPI1_AB
+    image(flash, 32);
+#else
     image(flash, 28);
+#endif
     start_loader();
     char line[SCPI_LINE_MAX + 2];
     while (fgets(line, sizeof line, stdin)) {

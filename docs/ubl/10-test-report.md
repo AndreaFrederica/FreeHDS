@@ -69,3 +69,9 @@ VG 与 AT 仍使用 GD32 外设行为模型和前 64 KiB RAM，增补芯片 ID�
 在一台 GD32F303 512 KiB 的 HDS272S 上，旧版 FreeHDS V3 的槽 A、B 分别为 V28、V29。MCU、选项字节、两颗外部 Flash 分别双读一致。数据 Flash 的 24 个目标扇区均空闲。使用 KiraLive CMSIS-DAP 和 OpenOCD 在 500 kHz 下安装 VE 的 V4 镜像。OpenOCD 的 STM32 驱动未自动识别容量，独立读取芯片 ID 0x414 和容量寄存器确认 512 KiB。整片回读与预期逐字节一致，包括保留的末尾 12 KiB。未刷写外部 Flash 或选项字节。
 
 核心复位后读回 Stage 0 向量入口 0x08000985、Loader V29（CRC32 0B81596C）、APP 0.26.0（CRC32 4518F2A6），VTOR 为 0x0800C800。src/main.c 的 status 位于 0x20000004，显示主频 120 MHz、FPGA 就绪、主循环及 LCD 帧计数递增。上述结果仅覆盖这一台设备的热复位启动，尚未验证完整断电冷启动、USB 救援、实际测量精度或实机回滚。备份与原始日志留在本地。
+
+## V32 SPI1 A/B 实验版
+
+Arm GNU 15.3.1 构建 VE。Stage 0 改用 4 KiB 和 6 KiB 链接区分别重链，两个裸文件均为 3704 B 且逐字节相同。Stage 1 为 24484 B，封装后 40960 B。原生 APP 为 360156 B，剩余 100644 B。另构建 SPI0 V29 通过。
+
+UBL 主机测试 7 项全部通过。tests/ubl_bios_transfer.py 使用 C 更新器和模拟设备记录，完整传输原生、原厂及两个上游版本。tests/ubl_spi1_lab.py 在 ARM 模型验证上游返回、重启和 V32 到 V33 的试运行确认。tests/ubl_bios_lab.py 使用独立模拟器和本地备份，原生进入首帧并返回 BIOS。原厂 V8.6.4 进入主循环，模拟输入负 1234 mV，屏显负 1.234 V。信号发生器从 OFF 切至 ON。示波器显示 1.000 MHz 正弦波，暂停及恢复通过。改变 Golden 首字节后拒绝进入原厂 APP。未触发模型监测的选项及记录写入入口。该测试独立预装镜像，未通过实际 USB 传输，未验证真实电气输出或测量精度。详见 [SPI1 A/B 实验](12-spi1-ab.md)。

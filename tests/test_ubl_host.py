@@ -34,6 +34,34 @@ class Pipe:
 
 
 def test_ab(s):
+    assert s.query(':UBL:BIOS?').endswith(',INVALID')
+    native = bytearray(2048)
+    pack_into('<II', native, 0, 0x2000fff0, 0x0800c92d)
+    pack_into('<II', native, 256, 0x55415001, 0x0800c800)
+    s.write(f':LOAD:BEG 2048,{crc32(native):08X}')
+    for off in range(0, len(native), 64):
+        s.write(f':LOAD:DATA {off},{native[off:off+64].hex()}')
+    assert s.query(':LOAD:END?') == 'OK'
+    assert s.query(':UBL:OWON? 1234ABCE') == 'REFUSED'
+    assert s.query(':UBL:OWON? 1234ABCD') == 'OK'
+    page = bytearray(2048)
+    for off in range(0, len(page), 64):
+        s.write(f':LOAD:DATA {off},{page[off:off+64].hex()}')
+    assert not s.query(':SYST:ERR?').startswith('0,')
+    assert s.query(':UBL:BIOS?').endswith(',FREEHDS_V4')
+    assert s.query(':UBL:OWON? 1234ABCD') == 'OK'
+    pack_into('<II', page, 0, 0x2000ffd8, 0x0800c945)
+    for off in range(0, len(page), 64):
+        s.write(f':LOAD:DATA {off},{page[off:off+64].hex()}')
+    assert s.query('valid') == 'no'
+    assert s.query(':LOAD:END?') != 'OK'
+    assert not s.query(':SYST:ERR?').startswith('0,')
+    assert s.query(':UBL:OWON? 1234ABCD') == 'OK'
+    for off in range(0, 460800, 64):
+        s.write(f':LOAD:DATA {off},{page[:64].hex()}')
+    assert s.query(':LOAD:END?') != 'OK'
+    assert not s.query(':SYST:ERR?').startswith('0,')
+    assert s.query('valid') == 'no'
     app = bytearray([255])*5000
     for offset in (0, 2048):
         pack_into('<II', app, offset, 0x2000fff0, 0x0800d925)
@@ -51,6 +79,7 @@ def test_ab(s):
     assert wrapped[2048:] == app
     host.transfer(s, wrapped, 1, False)
     assert s.query('valid') == 'yes'
+    assert s.query(':UBL:BIOS?').endswith(',UPSTREAM_V3')
     assert s.query(':UBL:BOOT?') == '0800D800,0800D000'
     print('upstream V3 wrap and transfer passed')
 

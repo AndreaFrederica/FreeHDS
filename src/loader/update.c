@@ -39,7 +39,15 @@ static bool vectors_ok(uint32_t len) { return update_vectors_ok(boardmap()->app_
 #define V3_BRIDGE 0x33425255U
 #define V3_LEAD 0x0800D000U
 #define V3_CODE 0x0800D800U
-static uint32_t requested;
+#define OWON_COMMIT 0x384e574fU
+#define OWON_CRC 0x5b79d004U
+static uint32_t requested, unit_crc;
+static bool importing_stock;
+bool update_stock(void) {
+    uint32_t marker;
+    memcpy(&marker, update_flash(COMMIT_PAGE), 4);
+    return marker == OWON_COMMIT;
+}
 static bool bridge(const void *tag) {
     struct app_tag t;
     memcpy(&t, tag, sizeof t);
@@ -47,7 +55,7 @@ static bool bridge(const void *tag) {
 }
 static bool upstream(void) { return bridge(update_flash(APP_LINK_BASE + APP_TAG_OFF)); }
 uint32_t update_entry(void) {
-    if (!upstream()) return APP_LINK_BASE;
+    if (update_stock() || !upstream()) return APP_LINK_BASE;
     return requested == V3_LEAD ? V3_LEAD : V3_CODE;
 }
 static uint32_t word_at(uint32_t addr) {
@@ -121,6 +129,13 @@ void update_progress(struct update_progress *p) {
 bool update_image_ok(const char **why) {
     struct commit c;
     memcpy(&c, update_flash(COMMIT_PAGE), sizeof c);
+#ifdef UBL_SPI1_AB
+    if (c.magic == OWON_COMMIT) {
+        if (stock_ready()) return true;
+        *why = "OWON image or device mismatch";
+        return false;
+    }
+#endif
     if (c.magic != COMMIT_MAGIC || c.check != ~(c.magic ^ c.length ^ c.crc)) *why = "no committed image";
     else if (c.length < 8U || c.length > boardmap()->app_max) *why = "bad image length";
 #ifdef UBL_PROFILE
@@ -192,6 +207,11 @@ static bool first_page_ok(void) {
     uint32_t sp, pc;
     memcpy(&sp, win, 4);
     memcpy(&pc, win + 4, 4);
+#ifdef UBL_SPI1_AB
+    if (importing_stock)
+        return !dry && sp == 0x2000ffd8 && pc == 0x0800c945 && length == APP_LINK_END - APP_LINK_BASE &&
+               crc == OWON_CRC && flash_erase_page(COMMIT_PAGE);
+#endif
     return sp == MAILBOX_ADDR && (pc & 1U) && pc >= APP_LINK_BASE + 264 && pc < APP_LINK_BASE + length &&
            linked_here(win + APP_TAG_OFF) && (dry || flash_erase_page(COMMIT_PAGE));
 }
@@ -253,6 +273,7 @@ static int s_begin(const scpi_req_t *req) {
 #endif
 #ifdef UBL_SPI1_AB
     if (run_requested) return SCPI_ERR_EXEC;
+    importing_stock = false;
 #endif
     dry_crc = 0;
     length = (uint32_t)n;
@@ -393,6 +414,18 @@ static int q_end(const scpi_req_t *req, scpi_out_t *out) {
     if (dry) return end_dry(out);
     update_feed();
     if (crc32(0, update_flash(boardmap()->app_base), length) != crc) return fail("CRC mismatch after writing");
+#ifdef UBL_SPI1_AB
+    if (importing_stock) {
+        uint32_t token[4] = {OWON_COMMIT, OWON_CRC, unit_crc, 0};
+        token[3] = crc32(0, token, 12);
+        if (!stock_platform(unit_crc) || !flash_program(COMMIT_PAGE, token, sizeof token))
+            return fail("OWON commit refused");
+        state = DONE;
+        reason = "OWON committed";
+        scpi_out_str(out, "OK");
+        return SCPI_OK;
+    }
+#endif
     if (!vectors_ok(length)) return fail("not an image linked at APP_BASE");
     if (!tag_ok(length)) return fail("an image for another board");
     struct commit c = {COMMIT_MAGIC, length, crc, ~(COMMIT_MAGIC ^ length ^ crc)};
@@ -450,11 +483,40 @@ static int q_status(const scpi_req_t *req, scpi_out_t *out) {
 }
 
 #ifdef UBL_SPI1_AB
+// Only the audited 450 KiB dump is accepted. Verify the actual board before any erase.
+static int stock_begin(const scpi_req_t *req, scpi_out_t *out) {
+    uint32_t tail;
+    if (dry || service_busy() || update_receiving() || run_requested || strlen(req->params) != 8 ||
+        !parse_hex(req->params, &tail) || !stock_platform(tail)) {
+        scpi_out_str(out, "REFUSED");
+        return SCPI_OK;
+    }
+    length = APP_LINK_END - APP_LINK_BASE;
+    crc = OWON_CRC;
+    unit_crc = tail;
+    importing_stock = true;
+    received = base = 0;
+    lines++;
+    state = RECEIVING;
+    reason = "receiving OWON";
+    scpi_out_str(out, "OK");
+    return SCPI_OK;
+}
+static int bios_info(const scpi_req_t *req, scpi_out_t *out) {
+    (void)req;
+    if (service_busy() || update_receiving() || dry) return SCPI_ERR_EXEC;
+    const char *why;
+    const char *format = !update_image_ok(&why) ? "INVALID" : update_stock() ? "OWON864" :
+                         upstream() ? "UPSTREAM_V3" : "FREEHDS_V4";
+    scpi_out_str(out, "HDS272S,VE,SPI1-AB,");
+    scpi_out_str(out, format);
+    return SCPI_OK;
+}
 static int boot_list(const scpi_req_t *req, scpi_out_t *out) {
     (void)req;
     const char *why;
     if (service_busy() || update_receiving() || dry || !update_image_ok(&why)) return SCPI_ERR_EXEC;
-    scpi_out_str(out, upstream() ? "0800D800,0800D000" : "0800C800");
+    scpi_out_str(out, !update_stock() && upstream() ? "0800D800,0800D000" : "0800C800");
     return SCPI_OK;
 }
 static int boot_once(const scpi_req_t *req) {
@@ -462,7 +524,7 @@ static int boot_once(const scpi_req_t *req) {
     const char *why;
     if (service_busy() || update_receiving() || dry || run_requested || !parse_hex(req->params, &addr) ||
         !update_image_ok(&why)) return SCPI_ERR_EXEC;
-    if (upstream() ? (addr != V3_CODE && addr != V3_LEAD) : addr != APP_LINK_BASE) return SCPI_ERR_ILLEGAL_VALUE;
+    if (!update_stock() && upstream() ? (addr != V3_CODE && addr != V3_LEAD) : addr != APP_LINK_BASE) return SCPI_ERR_ILLEGAL_VALUE;
     requested = addr;
     run_requested = true;
     return SCPI_OK;
@@ -470,6 +532,8 @@ static int boot_once(const scpi_req_t *req) {
 #endif
 static const scpi_cmd_t cmds[] = {
 #ifdef UBL_SPI1_AB
+    {":UBL:BIOS", NULL, bios_info, NULL},
+    {":UBL:OWON", NULL, stock_begin, NULL},
     {":UBL:BOOT", boot_once, boot_list, NULL},
 #endif
     {":LOADer:BEGin", s_begin, NULL, NULL},

@@ -23,6 +23,7 @@ bool update_receiving(void);             // between BEGin and END?, or until UPD
 void update_poll(uint32_t now_ms);       // every loop pass: ends a stalled job
 #ifdef UBL_SPI1_AB
 uint32_t update_entry(void);
+bool update_stock(void);
 #endif
 bool update_run_requested(void);         // :LOADer:RUN accepted
 void update_set_dry_run(bool on);        // a rehearsal: every check and count as real, no flash erased or programmed

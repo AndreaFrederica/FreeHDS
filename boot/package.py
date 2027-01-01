@@ -29,7 +29,7 @@ def verify(data, base, end, tag=None):
 def build(profile, spi1_ab=False):
     base, end = profile_layout(profile)
     stage, loader, app = [Path(name+'.bin').read_bytes() for name in ('stage0','loader','app')]
-    check(len(stage)<=8192 and unpack_from('<I',stage)[0]==0x2000fff0 and
+    check(len(stage)<=6144 and unpack_from('<I',stage)[0]==0x2000fff0 and
           0x8000000 < unpack_from('<I',stage,4)[0] < 0x8000000+len(stage) and stage[4]&1,'stage')
     version = verify(loader,0x8002000,0x800bffc,0x55414201 if spi1_ab else 0x554c4400+profile)
     check(version>0 and verify(app,base,end,0x55415000+profile)==base,'link')

@@ -2,9 +2,15 @@
 
 [English overview](../../README.md#experimental-spi1-ab-and-upstream-applications) · [中文首页](../../README.zh-CN.md)
 
+## V32 的启动分工
+
+Stage 0 负责复位、事务恢复和交接。VE 实测 3704 B，4 KiB 与 6 KiB 链接结果逐字节相同。采用 6 KiB 上限，末尾留空 2 KiB，保持 4 KiB 保护粒度和既有分区。Stage 1 实测 24484 B，负责 SCPI、校验、更新和选择入口。没有 LCD 设置菜单。
+
+查询 `:UBL:BIOS?` 返回 HDS272S,VE,SPI1-AB 和 FREEHDS_V4、UPSTREAM_V3、OWON864 或 INVALID。原厂应用只接受[已核对的同机 V8.6.4 备份](02-stock-app-compatibility.md)，入口为 0800C800。三个格式共用一个 APP 区。
+
 ## 两个槽和一个运行区
 
-只在启用 `-DUBL=ve -DUBL_SPI1_AB=ON` 时生效。主板的 GD32F303 不能把 SPI1 上的 GD25Q16 当作指令存储器。两个外部槽保存两个版本，MCU 里只有一个固定执行地址。例子中，第一次更新把内部 V30 保存到 A，V31 直接写入 B，校验完才由 Stage 0 把差异页写回内部。试运行得到确认后，下次直接更新 A。正常启动只检查事务与内部镜像，无需重写内部页。
+只在启用 `-DUBL=ve -DUBL_SPI1_AB=ON` 时生效。主板的 GD32F303 不能把 SPI1 上的 GD25Q16 当作指令存储器。两个外部槽保存两个版本，MCU 里只有一个固定执行地址。例子中，第一次更新把内部 V32 保存到 A，V33 直接写入 B，校验完才由 Stage 0 把差异页写回内部。试运行得到确认后，下次直接更新 A。正常启动只检查事务与内部镜像，无需重写内部页。
 
 | 位置 | 半开区间 | 容量 | 用途 |
 |---|---|---:|---|
@@ -23,9 +29,9 @@
 ## 直接使用上游 APP 文件
 
 ```sh
-cmake --preset full -G "Unix Makefiles" -B build-spi1 -DUBL=ve -DUBL_SPI1_AB=ON -DLOADER_VERSION=30
-cmake --build build-spi1 -j8
-python3 tools/ublupdate.py ve build-spi1/loader.ubl
+cmake --preset full -G "Unix Makefiles" -B build-bios -DUBL=ve -DUBL_SPI1_AB=ON -DLOADER_VERSION=32
+cmake --build build-bios -j8
+python3 tools/ublupdate.py ve build-bios/loader.ubl
 python3 tools/ublupdate.py ve path/to/app.bin --upstream
 ```
 
@@ -35,12 +41,19 @@ python3 tools/ublupdate.py ve path/to/app.bin --upstream
 
 ## 测试边界
 
-`tests/test_ubl_ab.c` 在模拟 Flash 上检查 A/B 轮换、写入中断和回滚。`tests/ubl_spi1_lab.py` 需要独立的 HDS272S Unicorn 模型、上游 v0.26.0 原文件及可选的 V31 同配置 Loader。使用另一个构建目录并将 LOADER_VERSION 改为 31 可生成试运行镜像。
+`tests/test_ubl_ab.c` 在模拟 Flash 上检查 A/B 轮换、写入中断和回滚。`tests/ubl_spi1_lab.py` 需要独立的 HDS272S Unicorn 模型、上游 v0.26.0 原文件及可选的 V33 同配置 Loader。使用另一个构建目录并将 LOADER_VERSION 改为 33 可生成试运行镜像。
 
 ```sh
-python3 tests/ubl_spi1_lab.py ../hds272s/simulator build-spi1 path/to/freehds-v0.26.0.bin build-spi1-trial/loader.bin
+python3 tests/ubl_spi1_lab.py ../hds272s/simulator build-bios path/to/freehds-v0.26.0.bin build-bios-trial/loader.bin
 ```
 
-已对 v0.26.0 文件和从上游 c8c3ddc 未修改源码构建的 0.27.0 分别进行完整主机传输与 ARM 启动测试。传输通过 Python 客户端连接 C 语言 SCPI 模型，启动测试单独预装对应字节。两个版本均进入首帧、返回 Loader、拒绝校准区地址并通过前导页再次启动。v0.26.0 用例还在 ARM 模型中通过虚拟串口将 V30 更新至 V31，重写 3 个内部页。主机测试另覆盖 1962 个 A/B 写入中断点与撕裂组合。
+已对 v0.26.0 文件和从上游 c8c3ddc 未修改源码构建的 0.27.0 分别进行完整主机传输与 ARM 启动测试。传输通过 Python 客户端连接 C 语言 SCPI 模型，启动测试单独预装对应字节。两个版本均进入首帧、返回 Loader、拒绝校准区地址并通过前导页再次启动。v0.26.0 用例还在 ARM 模型中通过虚拟串口将 V32 更新至 V33，重写 3 个内部页。主机测试另覆盖 1962 个 A/B 写入中断点与撕裂组合。
 
-仿真加速用于等待总线稳定的周期计数器。测试涵盖首帧、返回、非法地址拒绝、前导页启动、串口传输 V31、确认和邻区保护。尚未验证冷启动时 FPGA 释放引脚的时序、SPI1 总线竞争、真实掉电和 USB 枚举。固定等待时间不能证明总线空闲。未实机部署。
+~~~sh
+python3 tests/ubl_bios_transfer.py build-ubl-host-linux/test_ubl_transport_ab build-bios BACKUP path/to/upstream.bin
+python3 tests/ubl_bios_lab.py ../hds272s/simulator build-bios BACKUP
+~~~
+
+第一项通过模拟设备记录测试三种格式的传输。第二项使用同机备份验证原厂启动和 Golden 单字节变化时的拒绝路径。仅使用本地备份，仓库不分发原厂固件。
+
+仿真加速用于等待总线稳定的周期计数器。测试涵盖首帧、返回、非法地址拒绝、前导页启动、串口传输 V33、确认和邻区保护。尚未验证冷启动时 FPGA 释放引脚的时序、SPI1 总线竞争、真实掉电和 USB 枚举。固定等待时间不能证明总线空闲。未实机部署。

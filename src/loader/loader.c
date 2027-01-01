@@ -45,8 +45,10 @@
 #endif
 #ifdef UBL_SPI1_AB
 #define APP_ENTRY() update_entry()
+#define APP_MAIL() (update_stock() ? 0U : FROM_ME)
 #else
 #define APP_ENTRY() boardmap()->app_base
+#define APP_MAIL() FROM_ME
 #endif
 #define FROM_ME (LOADER_SLOT == 0 ? MAILBOX_FROM_A : MAILBOX_FROM_B)  // to the main image: never rewrite my slot (C9)
 #define DRAW_EVERY_MS 150U   // the screen follows an update at most this often
@@ -186,10 +188,10 @@ static void start_poll(bool *armed) {
 #ifdef UBL_PROFILE
     if (f1 && *armed && can && !service_busy()) {
         const char *why;
-        if (update_image_ok(&why)) handoff_jump(APP_ENTRY(), FROM_ME);
+        if (update_image_ok(&why)) handoff_jump(APP_ENTRY(), APP_MAIL());
     }
 #else
-    if (f1 && *armed && can && ui_ok) handoff_jump(APP_ENTRY(), FROM_ME);
+    if (f1 && *armed && can && ui_ok) handoff_jump(APP_ENTRY(), APP_MAIL());
 #endif
 }
 
@@ -211,9 +213,11 @@ int main(void) {
     else if (key) why = "key held at power-on";
 #ifdef UBL_PROFILE
     else if (MAILBOX[2] == 0x55424c54 && MAILBOX[3] == ~MAILBOX[2]) why = "UBL trial";
+#ifndef UBL_SPI1_AB
     else if (stock_ready()) handoff_jump(APP_LINK_BASE, 0);
 #endif
-    else if (update_image_ok(&why)) handoff_jump(APP_ENTRY(), FROM_ME);
+#endif
+    else if (update_image_ok(&why)) handoff_jump(APP_ENTRY(), APP_MAIL());
 
     uart_init();  // soon: the bridge sleeps after 1 s of a low TX line
     board_run_led_init(false);
@@ -250,7 +254,7 @@ int main(void) {
         if (!service_busy() && update_run_requested() && !usb_tx_busy()) {
             while (!(USART_STAT0(USART0) & USART_STAT0_TC)) {  // the last reply byte out of the shift register
             }
-            handoff_jump(APP_ENTRY(), FROM_ME);
+            handoff_jump(APP_ENTRY(), APP_MAIL());
         }
     }
 }

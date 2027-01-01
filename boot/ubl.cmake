@@ -1,3 +1,6 @@
+if(UBL_SPI1_AB AND (NOT LOADER_VERSION OR LOADER_VERSION LESS 32))
+  message(FATAL_ERROR "SPI1 A/B BIOS requires -DLOADER_VERSION=32 or later")
+endif()
 set(common boot/common/recovery.c boot/common/transaction.c boot/nor.c src/spi_hw.c)
 add_loader(loader 0)
 target_sources(loader PRIVATE ${common} boot/service.c boot/stock.c src/stockfat.c src/fpgaflash.c src/spi1_hw.c)

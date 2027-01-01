@@ -1,6 +1,6 @@
 ENTRY(boot_reset)
 MEMORY {
- FLASH (rx) : ORIGIN = 0x08000000, LENGTH = 8K
+ FLASH (rx) : ORIGIN = 0x08000000, LENGTH = 6K  /* keep the last 2 KiB of the 8 KiB allocation unused */
  RAM (rw) : ORIGIN = 0x20000000, LENGTH = 0xfff0
 }
 SECTIONS {

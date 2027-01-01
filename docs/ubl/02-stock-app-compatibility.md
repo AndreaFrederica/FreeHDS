@@ -20,6 +20,16 @@ fwdis 线性扫描未见指向 BL 的直接分支。08049FB4、0804E082、080607
 
 ## 准入与交接
 
-boot/stock_audit.py BACKUP --metadata OUT 在检查备份后排他创建 16 B 元数据，不输出 APP 或校准。四个小端字依次是 384E574F、APP CRC、同机末 12 KiB CRC、前三字的 CRC。该记录用于匹配，不能认证来源。boot/stock.c 另查机型、版本、向量、组合记录、APP 和 SPI1 校验。任一不符留在救援，数据变化后需要重新审计。正常 FreeHDS 包没有这条记录。原厂 APP 不走普通 APP 上传接口。
+boot/stock_audit.py BACKUP --metadata OUT 在检查备份后排他创建 16 B 元数据，不输出 APP 或校准。四个小端字依次是 384E574F、APP CRC、同机末 12 KiB CRC、前三字的 CRC。该记录用于匹配，不能认证来源。boot/stock.c 另查机型、版本、向量、组合记录、APP 和 SPI1 校验。任一不符留在救援，数据变化后需要重新审计。正常 FreeHDS 包没有这条记录。原厂 APP 需要专门的准入命令。
+
+## V32 SPI1 A/B 导入
+
+~~~sh
+python3 tools/ublupdate.py ve BACKUP/gd32f303-flash-a.bin --owon-backup BACKUP
+~~~
+
+默认离线检查。文件也可以是与备份逐字节一致的 450 KiB APP。目录需包含同机 MCU 和 fpgaflash.bin。主机核对 SHA-256、设备记录和组合 CRC。仅显式指定 `--apply` 时连接设备，仅发送 APP。原厂 `.upp` 不支持。
+
+`:UBL:OWON? <8位十六进制末区CRC>` 检查实机记录和 SPI1 内容，拒绝时不擦页。成功后沿用 `:LOAD:DATA?`，首个 2 KiB 页向量匹配才清除旧提交。中断后可能需要重新上传。结束时核对整区 CRC 和设备条件，再写 16 B 记录。通过 `:UBL:BIOS?` 确认 OWON864。原厂应用运行后需按住 F1 开机返回救援。以上流程不写 FPGA、Golden 或设备记录。
 
 src/handoff.c 停止 SysTick、清外设中断并设置 VTOR、MSP，交给原厂时恢复可屏蔽中断。保留 PA1 和看门狗。原厂 BL 最终跳转附近未见显式停 SysTick，未实测交接时的控制位。UBL 选择停止旧 tick，避免调用失效处理函数。

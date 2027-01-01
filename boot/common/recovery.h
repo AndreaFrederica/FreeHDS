@@ -45,4 +45,5 @@ bool nor_open(struct storage *s);
 void service_init(bool usb_ok);
 void service_poll(void);
 bool stock_ready(void);
+bool stock_platform(uint32_t tail_crc);
 bool service_busy(void);

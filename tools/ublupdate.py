@@ -1,5 +1,6 @@
 """Validate a layout 4 image offline by default. --apply opts into USB updates."""
 import argparse
+import hashlib
 from pathlib import Path
 import struct
 import sys
@@ -7,6 +8,7 @@ import time
 import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'boot'))
+import stock_audit
 from package import check, profile_layout, verify
 
 
@@ -64,13 +66,37 @@ def inspect(s, profile):
     return name[2], version, ready, trial
 
 
-def transfer(s, data, profile, loader):
-    version = validate(data, profile, loader)
+def check_stock(data):
+    check(len(data) == 460800 and hashlib.sha256(data).hexdigest() == stock_audit.APP_SHA and
+          struct.unpack_from('<II', data) == (0x2000ffd8, 0x0800c945), 'unknown OWON APP')
+
+
+def stock_image(data, backup):
+    mcu = (backup / 'gd32f303-flash-a.bin').read_bytes()
+    token = stock_audit.check(mcu, (backup / 'fpgaflash.bin').read_bytes())
+    app = mcu[0xc800:0x7d000]
+    check(data == mcu or data == app, 'image differs from audited backup')
+    check_stock(app)
+    return app, struct.unpack_from('<I', token, 8)[0]
+
+
+def transfer(s, data, profile, loader, stock_crc=None):
+    if stock_crc is None:
+        version = validate(data, profile, loader)
+    else:
+        check(profile == 1 and not loader and 0 <= stock_crc <= 0xffffffff, 'OWON requires VE')
+        check_stock(data)
+        version = None
     serial, current, ready, trial = inspect(s, profile)
     check(not trial, 'unconfirmed Loader')
     if loader or ab_only(data):
         check(('SPI1-AB' in s.idn()) == ab_only(data), 'incompatible Stage 0 storage layout')
-    if loader:
+    if stock_crc is not None:
+        check(current >= 32 and 'SPI1-AB' in s.idn(), 'requires SPI1-AB BIOS V32 or later')
+        check(s.query_raw(f':UBL:OWON? {stock_crc:08X}', timeout_ms=12000).strip() == b'OK',
+              'OWON preflight refused, check unit records and FPGA')
+        prefix = ':LOAD'
+    elif loader:
         check(ready == 1 and version > current, 'storage unavailable or Loader not newer')
         s.write(':UBL:START')
         prefix = ':UBL'
@@ -93,6 +119,9 @@ def transfer(s, data, profile, loader):
         else:
             raise TimeoutError(f'no progress at {off}')
     check(s.query_raw(prefix + ':END?', timeout_ms=10000).strip() == b'OK', 'commit failed')
+    if stock_crc is not None:
+        check(s.query_raw(':UBL:BIOS?', timeout_ms=12000).strip() == b'HDS272S,VE,SPI1-AB,OWON864',
+              'OWON readback failed')
     if not loader:
         s.write(':LOAD:RUN')
     return serial, version
@@ -108,18 +137,28 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('profile', choices=['ve', 'vg', 'at'])
     p.add_argument('image', type=Path)
-    p.add_argument('--upstream', action='store_true', help='VE SPI1-AB only: wrap an upstream V3 app.bin')
+    formats = p.add_mutually_exclusive_group()
+    formats.add_argument('--owon-backup', type=Path, help='same-unit V8.6.4 MCU and FPGA backup directory')
+    formats.add_argument('--upstream', action='store_true', help='VE SPI1-AB only: wrap an upstream V3 app.bin')
     p.add_argument('--apply', action='store_true')
     args = p.parse_args()
     profile = ('ve', 'vg', 'at').index(args.profile) + 1
+    check(args.image.suffix.lower() != '.upp', 'OWON .upp packages are unsupported')
+    stock_crc = None
     data = args.image.read_bytes()
     loader = args.image.suffix == '.ubl'
     if args.upstream:
         check(profile == 1 and not loader, 'V3 requires VE SPI1-AB')
         data = upstream_image(data)
         print('Upstream V3 via SPI1-AB, vectors 0800D800')
-    version = validate(data, profile, loader)
-    if not loader and not args.upstream:
+    if args.owon_backup:
+        check(profile == 1 and not loader, 'OWON requires VE SPI1-AB')
+        data, stock_crc = stock_image(data, args.owon_backup)
+        version = None
+        print('OWON V8.6.4 APP only. Live platform check required before writing.')
+    else:
+        version = validate(data, profile, loader)
+    if not loader and not args.upstream and stock_crc is None:
         verify_commit(data, args.image.with_suffix('.commit').read_bytes())
     print(args.profile, 'Loader v' + str(version) if loader else 'APP', len(data), f'CRC32={zlib.crc32(data[:-4] if loader else data):08X}')
     if not args.apply:
@@ -127,7 +166,7 @@ def main():
     import oscupdate
     s = oscupdate.into_loader()
     try:
-        identity = transfer(s, data, profile, loader)
+        identity = transfer(s, data, profile, loader, stock_crc)
     finally:
         s.close()
     if loader:
