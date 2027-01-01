@@ -156,6 +156,8 @@ struct app_tag {  // at APP_TAG_OFF in the image (lead.c): none in images up to 
 
 #ifndef UBL_PROFILE
 #define LOADER_TAG_MAGIC 0x4F534C54U
+#elif defined(UBL_SPI1_AB)
+#define LOADER_TAG_MAGIC 0x55414201U
 #else
 #define LOADER_TAG_MAGIC (0x554C4400U + UBL_PROFILE)
 #endif

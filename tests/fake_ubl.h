@@ -4,7 +4,7 @@
 #include <setjmp.h>
 #include <stdio.h>
 #include <string.h>
-#define START 0x67f000U
+#define START JOURNAL_A
 static uint8_t nor[98304], flash[SLOT_BYTES];
 static jmp_buf reboot;
 static int count, cut, tear;
@@ -23,7 +23,7 @@ static void write_bytes(uint8_t *d, const uint8_t *p, size_t n) {
         longjmp(reboot, 1);
 }
 static uint8_t *at(uint32_t a, size_t n) {
-    assert(a >= START && a < 0x695000 && n <= 0x695000 - a);
+    assert(a >= START && a < UBL_WRITE_END && n <= UBL_WRITE_END - a);
     return nor + (a - START);
 }
 static bool rd(void *c, uint32_t a, void *p, size_t n) {

@@ -10,13 +10,39 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'boot'))
 from package import check, profile_layout, verify
 
 
+AB_TAG = 0x55414201
+BRIDGE = 0x33425255
+
+
+def upstream_image(data):
+    """Prefix a return page. The entire upstream app.bin stays byte-for-byte at 0800D000."""
+    check(2048 + 266 <= len(data) <= 0x5f800, 'upstream V3 length')
+    check(struct.unpack_from('<III', data, 16) == (0x4f534c50, 1, 0x0800d800), 'V3 lead')
+    check(data[:8] == data[2048:2056] and data[0x7f0:0x7f4] == bytes([255])*4, 'V3 vectors or stage tag')
+    check(verify(data[2048:], 0x0800d800, 0x0806c800, 0x4f534154) == 0x0800d800, 'V3 link')
+    page = bytearray([255])*2048
+    struct.pack_into('<II', page, 0, 0x2000fff0, 0x0800c909)
+    # ldr r0,[pc,#4]; ldr r0,[r0]; bx r0; nop; .word Stage0+4
+    struct.pack_into('<5I', page, 256, BRIDGE, 0x0800d800, 0x68004801, 0xbf004700, 0x08000004)
+    return bytes(page) + data
+
+
+def ab_only(data):
+    return len(data) >= 264 and struct.unpack_from('<I', data, 256)[0] in (AB_TAG, BRIDGE)
+
+
 def validate(data, profile, loader):
     base, end = profile_layout(profile)
+    ab = ab_only(data)
+    check(not ab or profile == 1, 'SPI1 A/B requires VE')
     if loader:
         check(len(data) == 40960 and zlib.crc32(data[:-4]) == struct.unpack_from('<I', data, 40956)[0], 'Loader CRC/size')
-        version = verify(data[:-4], 0x8002000, 0x800bffc, 0x554c4400 + profile)
+        version = verify(data[:-4], 0x8002000, 0x800bffc, AB_TAG if ab else 0x554c4400 + profile)
         check(0 < version <= 0x7fffffff, 'version')
         return version
+    if ab:
+        check(data == upstream_image(data[2048:]), 'V3 return page')
+        return None
     check(verify(data, base, end, 0x55415000 + profile) == base, 'APP link')
     return None
 
@@ -42,6 +68,8 @@ def transfer(s, data, profile, loader):
     version = validate(data, profile, loader)
     serial, current, ready, trial = inspect(s, profile)
     check(not trial, 'unconfirmed Loader')
+    if loader or ab_only(data):
+        check(('SPI1-AB' in s.idn()) == ab_only(data), 'incompatible Stage 0 storage layout')
     if loader:
         check(ready == 1 and version > current, 'storage unavailable or Loader not newer')
         s.write(':UBL:START')
@@ -80,13 +108,18 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('profile', choices=['ve', 'vg', 'at'])
     p.add_argument('image', type=Path)
+    p.add_argument('--upstream', action='store_true', help='VE SPI1-AB only: wrap an upstream V3 app.bin')
     p.add_argument('--apply', action='store_true')
     args = p.parse_args()
     profile = ('ve', 'vg', 'at').index(args.profile) + 1
     data = args.image.read_bytes()
     loader = args.image.suffix == '.ubl'
+    if args.upstream:
+        check(profile == 1 and not loader, 'V3 requires VE SPI1-AB')
+        data = upstream_image(data)
+        print('Upstream V3 via SPI1-AB, vectors 0800D800')
     version = validate(data, profile, loader)
-    if not loader:
+    if not loader and not args.upstream:
         verify_commit(data, args.image.with_suffix('.commit').read_bytes())
     print(args.profile, 'Loader v' + str(version) if loader else 'APP', len(data), f'CRC32={zlib.crc32(data[:-4] if loader else data):08X}')
     if not args.apply:

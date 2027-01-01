@@ -11,6 +11,11 @@ static struct storage store = {.internal = (const uint8_t *)SLOT_A_BASE};
 static bool trial;
 static bool available, receiving, pending;
 static uint32_t offset, stamp;
+#ifdef UBL_SPI1_AB
+static uint32_t destination;
+#else
+#define destination NEW_IMAGE
+#endif
 bool service_busy(void) { return trial || receiving || pending || ff_active(); }
 static int start(const scpi_req_t *r) {
     (void)r;
@@ -19,7 +24,7 @@ static int start(const scpi_req_t *r) {
         return SCPI_ERR_EXEC;
     if (!j.valid) {
         uint8_t buf[256];
-        for (unsigned a = JOURNAL_A; a < DF_WAVE_BASE; a += 256) {
+        for (unsigned a = JOURNAL_A; a < RESERVE_END; a += 256) {
             if (!store.io.read(NULL, a, buf, 256))
                 return SCPI_ERR_EXEC;
             for (unsigned i = 0; i < 256; i++)
@@ -31,6 +36,11 @@ static int start(const scpi_req_t *r) {
             return SCPI_ERR_EXEC;
     } else if (j.record.state != UBL_TXN_NORMAL)
         return SCPI_ERR_EXEC;
+#ifdef UBL_SPI1_AB
+    if (update_run_requested()) return SCPI_ERR_EXEC;
+    destination = inactive_slot(&store);
+    if (!destination) return SCPI_ERR_EXEC;
+#endif
     offset = 0;
     stamp = board_millis();
     receiving = true;
@@ -55,7 +65,7 @@ static int put(const scpi_req_t *r, scpi_out_t *out) {
             else
                 buf[i / 2] = x << 4;
         }
-        uint32_t a = NEW_IMAGE + offset;
+        uint32_t a = destination + offset;
         if ((!(offset % 4096) && !store.io.erase(NULL, a, 4096)) || !store.io.program(NULL, a, buf, 64)) {
             receiving = false;
             return SCPI_ERR_EXEC;

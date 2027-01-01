@@ -2,7 +2,11 @@
 
 #include <string.h>
 
+#ifdef UBL_SPI1_AB
+#define UBL_TXN_MAGIC 0x324C4255U /* UBL2 */
+#else
 #define UBL_TXN_MAGIC 0x314C4255U /* UBL1 */
+#endif
 #define UBL_TXN_VERSION 1U
 #define UBL_TXN_BODY_SIZE 48U
 
@@ -22,6 +26,10 @@ static void put32(uint8_t *p, uint32_t v) {
 bool ubl_record_valid(const struct ubl_record *r) {
     if (!r || r->state > UBL_TXN_ROLLBACK || r->type > UBL_IMAGE_FPGA)
         return false;
+#ifdef UBL_SPI1_AB
+    if (r->state == UBL_TXN_NORMAL && r->type == UBL_IMAGE_LOADER)
+        return r->length == 40960 && !r->backup_offset && !r->backup_length && !r->backup_crc;
+#endif
     if (r->state == UBL_TXN_NORMAL)
         return r->type == UBL_IMAGE_NONE && r->target == 0U && r->length == 0U && r->image_crc == 0U &&
                r->backup_offset == 0U && r->backup_length == 0U && r->backup_crc == 0U;

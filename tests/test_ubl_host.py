@@ -33,6 +33,28 @@ class Pipe:
         return self.query(line).encode()
 
 
+def test_ab(s):
+    app = bytearray([255])*5000
+    for offset in (0, 2048):
+        pack_into('<II', app, offset, 0x2000fff0, 0x0800d925)
+    pack_into('<III', app, 16, 0x4f534c50, 1, 0x0800d800)
+    pack_into('<II', app, 2304, 0x4f534154, 0x0800d800)
+    for i in (0, 4, 16, 20, 24, 2032, 2048, 2052, 2304, 2308):
+        broken = app.copy()
+        broken[i] ^= 1
+        try:
+            host.upstream_image(broken)
+        except ValueError:
+            continue
+        raise AssertionError(i)
+    wrapped = host.upstream_image(app)
+    assert wrapped[2048:] == app
+    host.transfer(s, wrapped, 1, False)
+    assert s.query('valid') == 'yes'
+    assert s.query(':UBL:BOOT?') == '0800D800,0800D000'
+    print('upstream V3 wrap and transfer passed')
+
+
 def test(s, profile):
     app = bytearray(4130)
     base, _ = host.profile_layout(profile)
@@ -80,6 +102,9 @@ def test(s, profile):
 
 if __name__ == '__main__':
     with subprocess.Popen([sys.argv[1]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as proc:
-        test(Pipe(proc), int(sys.argv[2]))
+        if sys.argv[2] == 'ab':
+            test_ab(Pipe(proc))
+        else:
+            test(Pipe(proc), int(sys.argv[2]))
         proc.stdin.close()
         assert proc.wait(timeout=5) == 0

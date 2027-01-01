@@ -42,7 +42,11 @@ bool update_vectors_ok(uint32_t a, uint32_t end_addr) {
     return h[0] == MAILBOX_ADDR && (h[1] & 1) && h[1] >= a && h[1] < end_addr;
 }
 static void start_loader(void) {
+#ifdef UBL_SPI1_AB
+    scpi_init("test", "loader UBL SPI1-AB");
+#else
     scpi_init("test", "loader UBL");
+#endif
     update_register("test");
     pending = trial = receiving = false;
     service_init(true);
@@ -52,11 +56,13 @@ int main(void) {
     assert(!flash_policy_loader(boardmap(), APP_LINK_END - 4, 8));
     assert(!flash_policy_loader(boardmap(), SLOT_A_BASE, 4));
     assert(!flash_policy_loader(boardmap(), APP_LINK_END, 1));
+#ifndef UBL_SPI1_AB
     for (unsigned a = START; a < 0x697000; a += 4096) {
         assert(!dataflash_policy_write(a, 1));
         assert(!dataflash_policy_erase(a));
     }
     assert(!dataflash_policy_write(START - 1, 2));
+#endif
     memset(nor, 255, sizeof nor);
     image(flash, 28);
     start_loader();

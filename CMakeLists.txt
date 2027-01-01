@@ -100,6 +100,13 @@ option(BENCH_COLD_SLOW "Bench build: start .cold at FLASH_ZERO_WAIT_END, for tim
 set(DATAFLASH_SCK_DIV 4 CACHE STRING "SPI0 prescaler of the data flash: 4 (30 MHz) or 8 (15 MHz)")
 # Linker scripts are preprocessed with src/layout.h, the one place the flash addresses live
 set(UBL "" CACHE STRING "Experimental single-loader profile: ve, vg, at")
+option(UBL_SPI1_AB "HDS272S experimental dual Loader slots on FPGA NOR" OFF)
+if(UBL_SPI1_AB AND NOT UBL STREQUAL "ve")
+  message(FATAL_ERROR "SPI1 A/B requires UBL=ve")
+endif()
+if(UBL_SPI1_AB)
+  add_compile_definitions(UBL_SPI1_AB)
+endif()
 if(UBL)
   if(UBL STREQUAL "ve")
     set(profile 1)
@@ -327,6 +334,6 @@ add_custom_command(OUTPUT install.bin install-1mb.bin
   DEPENDS stage0 stage0-1mb loader_a loader_b app ${CMAKE_SOURCE_DIR}/tools/mkinstall.py ${CMAKE_SOURCE_DIR}/tools/oslayout.py)
 add_custom_target(install_image ALL DEPENDS install.bin install-1mb.bin)
 else()
-  add_custom_target(ubl_images ALL COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/boot/package.py ${profile}
+  add_custom_target(ubl_images ALL COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/boot/package.py ${profile} $<BOOL:${UBL_SPI1_AB}>
     DEPENDS app loader stage0 VERBATIM)
 endif()

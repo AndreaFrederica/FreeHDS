@@ -33,9 +33,47 @@ bool update_receiving(void) { return state == RECEIVING; }
 // The image's vectors and its tag (lead.c) fit the place it lies in. Images up to 0.24 carry no tag: right on a 512 KB
 // board, as is app.bin with its lead page (no tag at that place either); a 1 MB board takes only what is linked for it
 static bool vectors_ok(uint32_t len) { return update_vectors_ok(boardmap()->app_base, boardmap()->app_base + len); }
+#ifdef UBL_SPI1_AB
+// The first page stands in for the V3 stage 0 on a software return to Loader.
+// It deliberately has no OSS0 tag: upstream must never manage internal A/B slots.
+#define V3_BRIDGE 0x33425255U
+#define V3_LEAD 0x0800D000U
+#define V3_CODE 0x0800D800U
+static uint32_t requested;
+static bool bridge(const void *tag) {
+    struct app_tag t;
+    memcpy(&t, tag, sizeof t);
+    return t.magic == V3_BRIDGE && t.link == V3_CODE;
+}
+static bool upstream(void) { return bridge(update_flash(APP_LINK_BASE + APP_TAG_OFF)); }
+uint32_t update_entry(void) {
+    if (!upstream()) return APP_LINK_BASE;
+    return requested == V3_LEAD ? V3_LEAD : V3_CODE;
+}
+static uint32_t word_at(uint32_t addr) {
+    uint32_t value;
+    memcpy(&value, update_flash(addr), sizeof value);
+    return value;
+}
+static bool upstream_ok(uint32_t len) {
+    if (len < 4096 + 266 || len > 0x0806C800U - APP_LINK_BASE) return false;
+    uint32_t pc = word_at(V3_CODE + 4);
+    return word_at(APP_LINK_BASE + 4) == APP_LINK_BASE + 265 &&
+           word_at(APP_LINK_BASE + 264) == 0x68004801 && word_at(APP_LINK_BASE + 268) == 0xbf004700 &&
+           word_at(APP_LINK_BASE + 272) == 0x08000004 && word_at(APP_LINK_BASE + 0x7f0) == 0xffffffff &&
+           word_at(V3_LEAD + 0x7f0) == 0xffffffff && word_at(V3_LEAD) == MAILBOX_ADDR &&
+           word_at(V3_LEAD + 4) == pc && word_at(V3_LEAD + 16) == LEAD_TAG_MAGIC &&
+           word_at(V3_LEAD + 20) == LEAD_VERSION && word_at(V3_LEAD + 24) == V3_CODE &&
+           word_at(V3_CODE) == MAILBOX_ADDR && pc >= V3_CODE + 264 && (pc & 1) && pc < APP_LINK_BASE + len &&
+           word_at(V3_CODE + APP_TAG_OFF) == 0x4F534154 && word_at(V3_CODE + APP_TAG_OFF + 4) == V3_CODE;
+}
+#endif
 static bool linked_here(const void *tag) {
     struct app_tag t;
     memcpy(&t, tag, sizeof t);
+#ifdef UBL_SPI1_AB
+    if (bridge(tag)) return true;
+#endif
     return t.magic == APP_TAG_MAGIC ? t.link == boardmap()->app_base :
 #ifdef UBL_PROFILE
         false;
@@ -43,7 +81,14 @@ static bool linked_here(const void *tag) {
         !boardmap()->is_1m;
 #endif
 }
-static bool tag_ok(void) { return linked_here(update_flash(boardmap()->app_base + APP_TAG_OFF)); }
+static bool tag_ok(uint32_t len) {
+#ifdef UBL_SPI1_AB
+    if (upstream()) return upstream_ok(len);
+#else
+    (void)len;
+#endif
+    return linked_here(update_flash(boardmap()->app_base + APP_TAG_OFF));
+}
 
 // The rehearsal's copy of what a real update reads back from the image's first page, N bytes of it in win
 static void dry_first(size_t n) {
@@ -84,7 +129,7 @@ bool update_image_ok(const char **why) {
         *why = "invalid UBL header";
 #endif
     else if (!vectors_ok(c.length)) *why = "bad vector table";
-    else if (!tag_ok()) *why = "an image for another board";
+    else if (!tag_ok(c.length)) *why = "an image for another board";
     else if (crc32(0, update_flash(boardmap()->app_base), c.length) != c.crc) *why = "image CRC mismatch";
     else return true;
     return false;
@@ -206,6 +251,9 @@ static int s_begin(const scpi_req_t *req) {
 #else
     if (!dry && !flash_erase_page(COMMIT_PAGE)) return fail("commit page erase failed");
 #endif
+#ifdef UBL_SPI1_AB
+    if (run_requested) return SCPI_ERR_EXEC;
+#endif
     dry_crc = 0;
     length = (uint32_t)n;
     crc = c;
@@ -326,6 +374,9 @@ static int end_dry(scpi_out_t *out) {
           reset - 1U < boardmap()->app_base + length)) {
         return fail("not an image linked at APP_BASE");
     }
+#ifdef UBL_SPI1_AB
+    if (bridge(&dry_tag)) return fail("V3 rehearsal unavailable");
+#endif
     if (!linked_here(&dry_tag)) return fail("an image for another board");
     state = DONE;
     reason = "rehearsal done, nothing written";
@@ -343,7 +394,7 @@ static int q_end(const scpi_req_t *req, scpi_out_t *out) {
     update_feed();
     if (crc32(0, update_flash(boardmap()->app_base), length) != crc) return fail("CRC mismatch after writing");
     if (!vectors_ok(length)) return fail("not an image linked at APP_BASE");
-    if (!tag_ok()) return fail("an image for another board");
+    if (!tag_ok(length)) return fail("an image for another board");
     struct commit c = {COMMIT_MAGIC, length, crc, ~(COMMIT_MAGIC ^ length ^ crc)};
     if (!flash_program(COMMIT_PAGE, &c, sizeof c)) return fail("commit write failed");
     const char *why;
@@ -398,7 +449,29 @@ static int q_status(const scpi_req_t *req, scpi_out_t *out) {
     return SCPI_OK;
 }
 
+#ifdef UBL_SPI1_AB
+static int boot_list(const scpi_req_t *req, scpi_out_t *out) {
+    (void)req;
+    const char *why;
+    if (service_busy() || update_receiving() || dry || !update_image_ok(&why)) return SCPI_ERR_EXEC;
+    scpi_out_str(out, upstream() ? "0800D800,0800D000" : "0800C800");
+    return SCPI_OK;
+}
+static int boot_once(const scpi_req_t *req) {
+    uint32_t addr;
+    const char *why;
+    if (service_busy() || update_receiving() || dry || run_requested || !parse_hex(req->params, &addr) ||
+        !update_image_ok(&why)) return SCPI_ERR_EXEC;
+    if (upstream() ? (addr != V3_CODE && addr != V3_LEAD) : addr != APP_LINK_BASE) return SCPI_ERR_ILLEGAL_VALUE;
+    requested = addr;
+    run_requested = true;
+    return SCPI_OK;
+}
+#endif
 static const scpi_cmd_t cmds[] = {
+#ifdef UBL_SPI1_AB
+    {":UBL:BOOT", boot_once, boot_list, NULL},
+#endif
     {":LOADer:BEGin", s_begin, NULL, NULL},
     {":LOADer:DATA", s_data, q_data, NULL},
     {":LOADer:PUT", s_put, q_put, NULL},
