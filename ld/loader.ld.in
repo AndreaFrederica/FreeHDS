@@ -22,7 +22,7 @@ SECTIONS
 #ifdef BIOS_DISK
   .disk : {
     disk_ram = .;
-    *msc.c.obj(.text* .rodata*) *drop.c.obj(.text* .rodata*) *measure.c.obj(.text* .rodata*)
+    *msc.c.obj(.text* .rodata*) *drop.c.obj(.text* .rodata*) *upp.c.obj(.text* .rodata*)
     *drop_nor.c.obj(.text* .rodata*) *stockfat.c.obj(.text* .rodata*)
     . = ALIGN(4);
     disk_end = .;

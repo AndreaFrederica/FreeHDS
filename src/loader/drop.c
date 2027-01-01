@@ -5,6 +5,9 @@
 #include "recovery.h"
 #include "stockfat.h"
 #include "update.h"
+#ifdef DROP_UPP
+#include "upp.h"
+#endif
 #include <string.h>
 
 // A 1.25 MiB FAT12 volume. The host never sees the stock FAT or the physical
@@ -176,13 +179,7 @@ static bool last(void) {
 }
 
 #ifdef DROP_UPP
-// API of the supplied streaming UpgradePack reader. The existing host audit
-// binds the raw package to the backed-up unit. Only the MCU payload is ever
-// sent to the installer.
-extern void upp_reset(void);
-extern int upp_feed(uint8_t *, unsigned,
-                    int (*)(unsigned, const void *, unsigned));
-extern int upp_finish(void);
+// The host audit binds the package to the unit. Install only the MCU payload.
 static uint32_t app_crc, app_bytes;
 static bool writing;
 static int receive(unsigned slot, const void *p, unsigned n) {

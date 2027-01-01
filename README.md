@@ -89,7 +89,7 @@ python3 tools/ublupdate.py ve build-v43/full.ubl
 python3 tools/ublupdate.py ve build-v43/app.bin
 ```
 
-These commands build and check files offline. Keep `app.commit` beside `app.bin`. Use `full.ubl` for paired BIOS updates. Keep any external `ui-font.bin` with the build. The optional on-device UPP reader requires a separately supplied source file.
+These commands build and check files offline. Keep `app.commit` beside `app.bin`. Use `full.ubl` for paired BIOS updates. Keep any external `ui-font.bin` with the build. The BIOS disk includes the [streaming UPP reader](src/loader/upp.c) by default. Use the [disk guide](docs/ubl/13-bios-disk.md) to prepare SCOPE.UPP and VERIFY.OK for the target unit.
 
 ## Stage 0 USB rescue (experimental)
 

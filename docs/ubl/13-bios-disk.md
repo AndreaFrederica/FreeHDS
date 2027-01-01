@@ -15,7 +15,7 @@ cmake -S . -B build-v43 -DCMAKE_TOOLCHAIN_FILE=cmake/arm-none-eabi.cmake -DCMAKE
 cmake --build build-v43 --target ubl_images -j8
 ```
 
-The local streaming reader is supplied separately. The example builds without on-device UPP support. To include it, add `-DUBL_UPP_READER=/path/to/reader.c` to the configure command. The linker places the USB mass storage engine, staging code and optional reader in one RAM section. The disk image must match the exact loader build. For a fresh installation with an empty journal, provision the core and its matching `loader.disk` at SPI1 offset 0x1A6000 (A). An existing journal must match the installed core and slot. V40/V41 prototypes need separate initial provisioning. Never flash the combined update or ELF as a flat MCU image.
+The [streaming reader](../../src/loader/upp.c) builds with the BIOS disk by default. Set `-DUBL_DISK_UPP=OFF` to omit it. The host still prepares VERIFY.OK using the original backup of the target instrument. The linker places the USB mass storage engine, staging code and optional reader in one RAM section. The disk image must match the exact loader build. For a fresh installation with an empty journal, provision the core and its matching `loader.disk` at SPI1 offset 0x1A6000 (A). An existing journal must match the installed core and slot. V40/V41 prototypes need separate initial provisioning. Never flash the combined update or ELF as a flat MCU image.
 
 The 49,664-byte `full.ubl` contains a 40,960-byte core, an 8,448-byte disk module and a 256-byte footer. The footer contains DSK2, version and both lengths as little-endian words, 236 zero bytes and CRC32 of all preceding bytes. The core embeds the module CRC at offset 264. Stage 1 checks both images before committing the inactive slot. Stage 0 installs changed core pages. The trial BIOS checks the matching module again on confirmation. CRC detects corruption only. Use trusted packages.
 
@@ -43,6 +43,8 @@ The disk accepts APP.BIN plus VERIFY.OK, SCOPE.UPP plus VERIFY.OK, or a single p
 SPI0 在 [0x200000, 0x67F000) 内动态借用 366 个 4 KiB 扇区，共 1464 KiB，提供 1280 KiB 数据容量。只选原厂 FAT 空闲且全 FF 的扇区，排除测量记录。每块保留 512 B 存放归属标记，另外 7 个逻辑扇区供主机写入。退出时只清理本次写过且标记和 FAT 复核通过的块。断电丢弃传输，下次打开时遇到完整标记可回收，破损标记跳过。空间不足时使用原有命令升级。未永久缩小日志区。
 
 ## Verification
+
+The host target `test_ubl_upp_reader` checks short and malformed input without external files. Pass local UPP paths as arguments to test 127-byte and 512-byte chunks, a damaged payload and trailing data. Keep device backups and vendor packages outside Git.
 
 The host test tests/ubl_disk.c exercises BOT and the production installer against fake storage. tests/ubl_disk_lab.py runs the linked ARM code with accelerated SPI0 reads and checks bad overlay rejection, repeated entry, UART return and APP launch. The lab does not model Windows USB enumeration, physical flash timing or actual power cuts.
 

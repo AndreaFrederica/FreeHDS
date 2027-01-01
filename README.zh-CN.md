@@ -95,7 +95,7 @@ python3 tools/ublupdate.py ve build-v43/full.ubl
 python3 tools/ublupdate.py ve build-v43/app.bin
 ```
 
-以上命令仅构建和离线验包。请将 `app.commit` 与 `app.bin` 放在同一目录。更新 BIOS 使用包含 U 盘模块的 `full.ubl`，另行保留外置字库 `ui-font.bin`。设备端解析 UPP 还需要单独提供解析器源码。
+以上命令仅构建和离线验包。请将 `app.commit` 与 `app.bin` 放在同一目录。更新 BIOS 使用包含 U 盘模块的 `full.ubl`，另行保留外置字库 `ui-font.bin`。BIOS U 盘默认内置 [UPP 流式解析器](src/loader/upp.c)。请按[U 盘升级指南](docs/ubl/13-bios-disk.md)为目标仪器准备 SCOPE.UPP 和 VERIFY.OK。
 
 ## Stage 0 USB 救援（实验性）
 
