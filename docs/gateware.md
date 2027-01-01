@@ -88,8 +88,8 @@ a simulated chip on 2026-12-17 (`src/fpgaflash.c`, `src/gateware.c`, `tools/gate
 - **Our gateware leaves the configuration balls alone** (the SPI1 lines, PROGRAMN, INITN, DONE), as the MCU can only reach
   the flash while the design keeps them undriven. The firmware holds its pins only during a job.
 - **Back to stock's whole firmware:** stock's app takes a CRC over the first `0x177000` bytes of this flash, which the
-  golden copy changes; it shows it in About and compares it with nothing, as far as known
-  ([install-recovery.md](install-recovery.md)).
+  golden copy changes. The HDS272S V8.6.4 UBL profile checks this range before handoff. A stock image running
+  from Golden alone does not satisfy that check. See [V35 compatibility notes](ubl/08-fpga-recovery.md).
 
 ### When the hardware arrives
 

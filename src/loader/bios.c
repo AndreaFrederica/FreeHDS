@@ -2,6 +2,8 @@
 #include "bios.h"
 #include "board.h"
 #include "fpga.h"
+#include "fpga_patch.h"
+#include "gwinstall.h"
 #include "gd32f303.h"
 #include "handoff.h"
 #include "keys.h"
@@ -14,6 +16,7 @@
 #define STR_(n) #n
 #define STR(n) STR_(n)
 static enum { PAGE_BOOT, PAGE_INFO, PAGE_HARDWARE, PAGE_RECOVERY } page;
+static bool patch_page, confirm_reload;
 static bool screen, armed, valid, dirty, configured;
 static unsigned choice;
 static uint32_t last_draw, jedec;
@@ -100,12 +103,39 @@ static void contents(void) {
         break;
     }
     case PAGE_HARDWARE:
+        if (patch_page) {
+            const struct patch_report *r = patch_report();
+            text(14, 31, "FPGA patch check", UI_ACCENT);
+            row(0, "Running", patch_freehds() ? "FreeHDS" : "Ready / other", UI_CH2);
+            if (!r->complete) {
+                row(1, "SPI1", "Scan failed", UI_RED);
+            } else {
+                row(1, "Primary CRC", hex8(buf, r->primary), r->primary == GWI_STOCK_CRC ? UI_GREEN : UI_TEXT);
+                row(2, "Golden CRC", hex8(buf, r->golden), r->golden == GWI_STOCK_CRC ? UI_GREEN : UI_TEXT);
+                row(3, "OWON range CRC", hex8(buf, r->window), r->window == OWON864_SPI_CRC ? UI_GREEN : UI_RED);
+                const char *status = r->window != OWON864_SPI_CRC || r->primary != GWI_STOCK_CRC ? "Flash mismatch" :
+                                     patch_freehds() ? "Wrong FPGA running" : "Flash matches";
+                row(4, "OWON V8.6.4", status, UI_TEXT);
+            }
+            if (confirm_reload) {
+                gfx_fill(10, 58, 300, 120, UI_PANEL);
+                text(18, 67, "Load stock FPGA once?", UI_CH1);
+                text(18, 94, "Returns to BIOS. No flash writes.", UI_TEXT);
+                text(18, 120, "Power cycle to load Primary again.", UI_TEXT);
+                text(18, 146, "OWON APP checks still apply.", UI_MUTED);
+                hint("PLAY confirms    BACK cancels");
+            } else if (patch_target()) {
+                hint(r->primary == GWI_STOCK_CRC ? "RIGHT loads stock Primary    PLAY rescans" :
+                                                     "RIGHT loads stock Golden    PLAY rescans");
+            } else hint("F3 returns    PLAY rescans");
+            break;
+        }
         row(0, "MCU ID", hex8(buf, REG32(0xe0042000U)), UI_TEXT);
         row(1, "Flash (KiB)", ui_fmt_fixed(buf, *(volatile uint16_t *)0x1ffff7e0, 0), UI_TEXT);
-        row(2, "FPGA", fpga_read(0) == 0x4648 && fpga_read(4) == 0x4453 ? "FreeHDS" : "Ready / other", UI_GREEN);
+        row(2, "FPGA", patch_freehds() ? "FreeHDS" : "Ready / other", UI_GREEN);
         row(3, "SPI1 JEDEC", hex8(buf, jedec), jedec == FF_JEDEC ? UI_GREEN : UI_RED);
         row(4, "USB device", configured ? "Configured" : "Not configured", configured ? UI_GREEN : UI_MUTED);
-        hint("PLAY rescans hardware");
+        hint("PLAY rescans    RIGHT checks FPGA patch");
         break;
     case PAGE_RECOVERY:
         text(14, 54, result ? result : "Connect USB and run ublupdate.py", UI_CH2);
@@ -123,7 +153,13 @@ static void draw(const struct update_progress *p, uint32_t n, uint32_t total) {
     text(10, 3, "FreeHDS  /  BIOS V" STR(LOADER_VERSION), UI_WHITE);
     text(226, 3, "HDS272S VE", UI_CH2);
     bool busy = service_busy() || update_receiving();
-    text(14, 31, busy ? "Transfer in progress" : tabs[page], UI_ACCENT);
+    if (patch_report()->running) {
+        text(14, 31, "FPGA patch check", UI_ACCENT);
+        text(14, 80, "Reading SPI1 flash...", UI_TEXT);
+        text(14, 112, "Primary / Golden / OWON range", UI_CH2);
+        return;
+    }
+    if (busy || !patch_page) text(14, 31, busy ? "Transfer in progress" : tabs[page], UI_ACCENT);
     if (busy) {
         text(14, 80, update_receiving() ? "Receiving APP" : total ? "Updating BIOS" : "Storage busy", UI_TEXT);
         gfx_fill(14, 112, 292, 8, UI_PANEL);
@@ -145,7 +181,22 @@ static void draw(const struct update_progress *p, uint32_t n, uint32_t total) {
 
 static void input(int key) {
     dirty = true;
+    if (patch_page && confirm_reload) {
+        confirm_reload = false;
+        if (key == KEY_PLAY) patch_reload();
+        return;
+    }
+    if (patch_page && key == KEY_RIGHT) {
+        confirm_reload = patch_target() != NULL;
+        return;
+    }
+    if (page == PAGE_HARDWARE && (key == KEY_RIGHT || (key == KEY_PLAY && patch_page))) {
+        patch_page = true;
+        patch_scan();
+        return;
+    }
     if (key == KEY_BACK || (key >= KEY_F1 && key <= KEY_F4)) {
+        patch_page = false;
         page = key == KEY_BACK ? PAGE_BOOT : key - KEY_F1;
         choice = 0;
         result = NULL;
@@ -174,11 +225,13 @@ static void input(int key) {
 void bios_poll(uint32_t now, bool link_idle) {
     static uint32_t progress;
     static bool was_busy, trial;
+    if (patch_poll()) dirty = true;
     if (service_trial()) { trial = true; armed = false; return; }
     if (update_run_requested()) return;
     struct update_progress p;
     update_progress(&p);
     bool busy = service_busy() || update_receiving();
+    if ((busy && !patch_report()->running) || previous != p.state) patch_page = confirm_reload = false;
     int key = keys_number(keys_code());
     if (!key) armed = true;
     else if (busy) armed = false;  // never queue a launch across an update
@@ -190,17 +243,18 @@ void bios_poll(uint32_t now, bool link_idle) {
         }
     }
     if (!link_idle || update_run_requested()) return;
+    busy = service_busy() || update_receiving();  // a key can start a scan
     if (!screen) {
         if (busy || fpga_read(FPGA_READY) != 1) return;
         display();
     }
-    if (!busy && (trial || previous != p.state || was_busy)) {
+    if (!busy && (trial || previous != p.state || (was_busy && !patch_page))) {
         if (trial) reason = "BIOS confirmed";
         trial = false;
         verify();
         result = NULL;
-        if (p.state == UPDATE_FAILED) { page = PAGE_RECOVERY; result = p.reason; }
-        if (p.state == UPDATE_DONE && valid) { page = PAGE_BOOT; reason = "Transfer complete"; }
+        if (previous != p.state && p.state == UPDATE_FAILED) { page = PAGE_RECOVERY; result = p.reason; }
+        if (previous != p.state && p.state == UPDATE_DONE && valid) { page = PAGE_BOOT; reason = "Transfer complete"; }
         if (page == PAGE_INFO) mirror = service_mirror();
     }
     uint32_t n = update_receiving() ? p.received : service_received();

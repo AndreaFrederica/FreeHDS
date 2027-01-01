@@ -2,9 +2,9 @@
 
 [English overview](../../README.md#experimental-spi1-ab-and-upstream-applications) · [中文首页](../../README.zh-CN.md)
 
-## V33 的启动分工
+## V35 的启动分工
 
-Stage 0 负责复位、事务恢复和交接。VE 实测 3704 B，4 KiB 与 6 KiB 链接结果逐字节相同。采用 6 KiB 上限，末尾留空 2 KiB，保持 4 KiB 保护粒度和既有分区。Stage 1 实测 34652 B，负责图形菜单、SCPI、校验、更新和选择入口。正常开机直接启动有效 APP。菜单使用内置英文字体，不依赖外部字库。
+Stage 0 负责复位、事务恢复和交接。VE 实测 3704 B，4 KiB 与 6 KiB 链接结果逐字节相同。采用 6 KiB 上限，末尾留空 2 KiB，保持 4 KiB 保护粒度和既有分区。Stage 1 实测 36812 B，负责图形菜单、SCPI、校验、更新和选择入口。正常开机直接启动有效 APP。菜单使用内置英文字体，不依赖外部字库。
 
 按住 F1 开机，进入后松开。上下键选择，PLAY 执行，BACK 返回启动页。
 
@@ -16,7 +16,7 @@ Stage 0 负责复位、事务恢复和交接。VE 实测 3704 B，4 KiB 与 6 Ki
 
 - F1 只列出当前有效镜像的入口，启动时再次校验。上游可选前导页或应用向量。选项仅当次有效。
 - F2 显示格式、入口、字节数、CRC32 和 SPI1 事务记录指向的槽。记录不代表已重新校验该外部槽。首次备份前可显示 No active record。
-- F3 读 MCU ID、内部 Flash 容量、FPGA 标识、SPI1 JEDEC ID 和 USB 配置状态。PLAY 重新检测。Ready / other 表示 FPGA 已就绪但没有识别到 FreeHDS 标识。
+- F3 读 MCU ID、内部 Flash 容量、FPGA 标识、SPI1 JEDEC ID 和 USB 配置状态。PLAY 重新检测，右键进入 [FPGA 检查与临时重载](08-fpga-recovery.md)。Ready / other 表示 FPGA 已就绪但没有识别到 FreeHDS 标识。
 - F4 支持校验 APP、校验内部 BIOS、通过 Stage 0 重新进入救援。没有手动擦写或还原入口。实际上传使用主机工具。
 
 传输中禁用菜单操作。试运行由主机确认，确认前跳过显示。若 FPGA 未就绪仍可使用串口，按键松开后再按 F1 可无屏启动有效应用。
@@ -44,9 +44,9 @@ Stage 0 负责复位、事务恢复和交接。VE 实测 3704 B，4 KiB 与 6 Ki
 ## 直接使用上游 APP 文件
 
 ```sh
-cmake --preset full -G "Unix Makefiles" -B build-bios-ui -DUBL=ve -DUBL_SPI1_AB=ON -DLOADER_VERSION=33
-cmake --build build-bios-ui -j8
-python3 tools/ublupdate.py ve build-bios-ui/loader.ubl
+cmake --preset full -G "Unix Makefiles" -B build-bios-patch -DUBL=ve -DUBL_SPI1_AB=ON -DLOADER_VERSION=35
+cmake --build build-bios-patch -j8
+python3 tools/ublupdate.py ve build-bios-patch/loader.ubl
 python3 tools/ublupdate.py ve path/to/app.bin --upstream
 ```
 
@@ -56,21 +56,21 @@ python3 tools/ublupdate.py ve path/to/app.bin --upstream
 
 ## 测试边界
 
-`tests/test_ubl_ab.c` 在模拟 Flash 上检查 A/B 轮换、写入中断和回滚。`tests/ubl_spi1_lab.py` 需要独立的 HDS272S Unicorn 模型、上游 v0.26.0 原文件及可选的 V34 同配置 Loader。使用另一个构建目录并将 LOADER_VERSION 改为 34 可生成试运行镜像。
+`tests/test_ubl_ab.c` 在模拟 Flash 上检查 A/B 轮换、写入中断和回滚。`tests/ubl_spi1_lab.py` 需要独立的 HDS272S Unicorn 模型、上游 v0.26.0 原文件及可选的 V36 同配置 Loader。使用另一个构建目录并将 LOADER_VERSION 改为 36 可生成试运行镜像。
 
 ```sh
-python3 tests/ubl_menu_lab.py ../hds272s/simulator build-bios-ui
-python3 tests/ubl_spi1_lab.py ../hds272s/simulator build-bios-ui path/to/freehds-v0.27.0.bin
-python3 tests/ubl_spi1_lab.py ../hds272s/simulator build-bios-ui path/to/freehds-v0.26.0.bin build-bios-ui-trial/loader.bin
+python3 tests/ubl_menu_lab.py ../hds272s/simulator build-bios-patch
+python3 tests/ubl_spi1_lab.py ../hds272s/simulator build-bios-patch path/to/freehds-v0.27.0.bin
+python3 tests/ubl_spi1_lab.py ../hds272s/simulator build-bios-patch path/to/freehds-v0.26.0.bin build-bios-patch-trial/loader.bin
 ```
 
-已对 v0.26.0 文件和从上游 c8c3ddc 未修改源码构建的 0.27.0 分别进行完整主机传输与 ARM 启动测试。传输通过 Python 客户端连接 C 语言 SCPI 模型，启动测试单独预装对应字节。两个版本均进入首帧、返回 Loader、拒绝校准区地址并通过前导页再次启动。v0.26.0 用例还在 ARM 模型中通过虚拟串口将 V33 更新至 V34，重写 4 个内部页。主机测试另覆盖 1962 个 A/B 写入中断点与撕裂组合。
+已对 v0.26.0 文件和从上游 c8c3ddc 未修改源码构建的 0.27.0 分别进行完整主机传输与 ARM 启动测试。传输通过 Python 客户端连接 C 语言 SCPI 模型，启动测试单独预装对应字节。两个版本均进入首帧、返回 Loader、拒绝校准区地址并通过前导页再次启动。v0.26.0 用例还在 ARM 模型中通过虚拟串口将 V35 更新至 V36，重写 4 个内部页。主机测试另覆盖 1962 个 A/B 写入中断点与撕裂组合。
 
 ~~~sh
-python3 tests/ubl_bios_transfer.py build-ubl-host-linux/test_ubl_transport_ab build-bios-ui BACKUP path/to/upstream.bin
-python3 tests/ubl_bios_lab.py ../hds272s/simulator build-bios-ui BACKUP
+python3 tests/ubl_bios_transfer.py build-ubl-host-linux/test_ubl_transport_ab build-bios-patch BACKUP path/to/upstream.bin
+python3 tests/ubl_bios_lab.py ../hds272s/simulator build-bios-patch BACKUP
 ~~~
 
 第一项通过模拟设备记录测试三种格式的传输。第二项使用同机备份验证原厂启动和 Golden 单字节变化时的拒绝路径。仅使用本地备份，仓库不分发原厂固件。
 
-仿真加速用于等待总线稳定的周期计数器。测试涵盖首帧、返回、非法地址拒绝、前导页启动、串口传输 V34、确认和邻区保护。尚未验证冷启动时 FPGA 释放引脚的时序、SPI1 总线竞争、真实掉电和 USB 枚举。固定等待时间不能证明总线空闲。未实机部署。
+仿真加速用于等待总线稳定的周期计数器。测试涵盖首帧、返回、非法地址拒绝、前导页启动、串口传输 V36、确认和邻区保护。尚未验证冷启动时 FPGA 释放引脚的时序、SPI1 总线竞争、真实掉电和 USB 枚举。固定等待时间不能证明总线空闲。未实机部署。

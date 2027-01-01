@@ -83,3 +83,9 @@ Stage 0 和原生 APP 的 SHA-256 分别与 V32 相同。Loader 裸文件 34652 
 [复现命令与截图](12-spi1-ab.md)使用独立的 HDS272S Unicorn 模型。tests/ubl_menu_lab.py 以 F1 开机，遍历四页，重读硬件、校验 APP 与内部 BIOS，经 Stage 0 返回救援，核对 MCU 和 SPI1 内容没有变化。传输中按 PLAY 未启动，注入乱序数据后可按 BACK 返回并启动原 APP。无提交记录时拒绝启动。FPGA 未就绪时串口仍可查询，松开并再按 F1 可启动。
 
 tests/ubl_spi1_lab.py 验证上游 0.27.0 的按键选择及 0.26.0 的 SCPI 选择，实际 handoff_jump 首参数均为 0800D000。V33 到 V34 的虚拟 UART 试运行确认改写 4 个内部页，邻区不变。tests/ubl_bios_lab.py 验证匹配的原厂 V8.6.4 从菜单进入主循环、示波器暂停和恢复。主机 7 项测试与四份 APP 传输通过。以上均未接入实机，未验证面板电气时序、USB 枚举或实际掉电。
+
+## V35 FPGA 运行时检查
+
+VE Stage 1 为 36812 B，封装 CRC32 为 B17E180F。Stage 0 与 APP 的哈希分别与 V33 相同。7 项主机测试、四份 APP 传输、原生菜单、无屏串口、上游两版、匹配原厂备份及 V35 到 V36 试运行确认均通过。更新涉及 4 个内部页，邻区保持不变。另构建 SPI0 VE Loader 通过。
+
+[FPGA 专项实验](08-fpga-recovery.md)在 ARM 模型核对重载寄存器、取消、重载失败和范围不符时的行为。自研 ID 和重载后的状态变化均由测试模型提供，未在 FPGA 实物上验证。未迁移实机。

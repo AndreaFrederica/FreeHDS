@@ -20,9 +20,11 @@ FreeHDS 是 OWON HDS 系列手持示波器的开源固件，集成双通道示�
 | APP | 382 KiB 含前导页 | 450 KiB | 原生 450 KiB，上游包仍受 V3 大小限制 |
 | 安装上游 APP | 上游更新器 | 不支持 | 本分支更新器加 `--upstream`，已仿真验证 0.26.0 和上游源码构建的 0.27.0 |
 
-V33 实验版把 Stage 0 的代码限制在 6 KiB，保留 8 KiB 分区和原有 Stage 1 地址。Stage 1 通过 SCPI 提供 BIOS 功能，`:UBL:BIOS?` 返回当前有效的镜像格式。支持原生 V4、上游 V3，以及[同机原厂 V8.6.4 备份](docs/ubl/02-stock-app-compatibility.md)。仅有一个 APP 区，安装会替换现有应用。暂不支持原厂 `.upp` 封装。
+V35 实验版把 Stage 0 的代码限制在 6 KiB，保留 8 KiB 分区和原有 Stage 1 地址。Stage 1 通过 SCPI 提供 BIOS 功能，`:UBL:BIOS?` 返回当前有效的镜像格式。支持原生 V4、上游 V3，以及[同机原厂 V8.6.4 备份](docs/ubl/02-stock-app-compatibility.md)。仅有一个 APP 区，安装会替换现有应用。暂不支持原厂 `.upp` 封装。
 
-**V33 图形 BIOS** 按住 F1 开机，松开后用 F1 至 F4 切换启动、固件、硬件和恢复页。上下键选择，PLAY 执行，BACK 返回启动页。屏幕使用内置英文字体。详见[按键说明与仿真截图](docs/ubl/12-spi1-ab.md)。
+**V35 FPGA 检查** 在 F3 硬件页按右键，检查正在运行的 FPGA、两个镜像槽及原厂校验范围。符合条件时可以临时重载原厂镜像。普通自研 Primary 加原厂 Golden 的组合仍不能直接启动原厂 APP。[适用条件与模拟验证](docs/ubl/08-fpga-recovery.md)。
+
+**图形 BIOS** 按住 F1 开机，松开后用 F1 至 F4 切换启动、固件、硬件和恢复页。上下键选择，PLAY 执行，BACK 返回启动页。屏幕使用内置英文字体。详见[按键说明与仿真截图](docs/ubl/12-spi1-ab.md)。
 
 **已安装的 V29 不能通过单独更新 Loader 迁到 SPI1 A/B。** 实验版需要匹配的 Stage 0，现有 SWD 工具拒绝安装实验包。下文默认指 SPI0 版。实验版的[构建、启动选择和限制](docs/ubl/12-spi1-ab.md)单独说明。
 

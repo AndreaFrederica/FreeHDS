@@ -221,6 +221,11 @@ int main(void) {
     else if (MAILBOX[2] == 0x55424c54 && MAILBOX[3] == ~MAILBOX[2]) why = "UBL trial";
 #ifndef UBL_SPI1_AB
     else if (stock_ready()) handoff_jump(APP_LINK_BASE, 0);
+#else
+    else if (update_stock()) {
+        if (stock_boot_ready()) handoff_jump(APP_LINK_BASE, 0);
+        why = "Check OWON image and FPGA";
+    }
 #endif
 #endif
     else if (update_image_ok(&why)) handoff_jump(APP_ENTRY(), APP_MAIL());
