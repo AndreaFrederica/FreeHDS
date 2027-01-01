@@ -1364,6 +1364,12 @@ int main(int argc, char **argv) {
     view.msg_keys = sc_keys;
     scope_screen();
     save(argv[1], "selfcal-prompt");
+    static const ui_key_t sc_only[4] = {{"Start", "Zero", 0, true}, {"Skip", "Zero", 0, true}, {0}, {"Back", "Quit", 0, true}};
+    view.msg_title = "Self calibration";  // a model without the generator: one step
+    view.msg_text = "Disconnect both inputs.\nBest: a 50 ohm terminator on\neach BNC, or each probe tip\non its ground clip.";
+    view.msg_keys = sc_only;
+    scope_screen();
+    save(argv[1], "selfcal-prompt-nogen");
     view.msg_title = view.msg_text = 0;
     view.msg_keys = 0;
     strcpy(view.prog_title, "Zero offset 4/10");

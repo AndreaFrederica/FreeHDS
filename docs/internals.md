@@ -316,7 +316,7 @@ Written for stock's gateware; what differs under ours, whose trims are stored ap
 
 `src/selfcal.c` (a stepped state machine, hardware-free over `struct selfcal_ops`, host-tested on a model of the unit in
 `tests/test_selfcal.c`), `selfcal_hw.c` (the ops on `scope.c` and its backend, `deepread.c`, `gen.c`;
-`tests/test_selfcal_hw.c` runs both on a fake FPGA with this unit's record), `selfcal_scpi.c` (`:SYSTem:TRIM`), the prompts and results in `scope_ui.c`.
+`tests/test_selfcal_hw.c` runs both on a fake FPGA with this unit's record), `selfcal_scpi.c` (`:SYSTem:TRIM`), the prompts and results in `selfcal_ui.c` (`tests/test_selfcal_ui.c`; the zero step alone without the generator).
 `selfcal_poll` is called from the scope screen's poll; it never waits: each call makes one change (a range, a trim) and sets
 a time to wait, or reads and analyses one record (about the deep read's time, blocking), and the record buffer is only
 used when no reply is going out (`ready`). Back, a screen change, power-off and the loader's request cancel it; every end

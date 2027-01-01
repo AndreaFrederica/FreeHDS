@@ -690,6 +690,14 @@ target_link_options(test_sysmenu PRIVATE -fsanitize=address,undefined)
 set_target_properties(test_sysmenu PROPERTIES C_STANDARD 11)
 add_test(NAME sysmenu COMMAND test_sysmenu)
 
+# selfcal_ui.c: two steps with the generator, the zero step alone without it
+add_executable(test_selfcal_ui test_selfcal_ui.c ../src/selfcal_ui.c)
+target_include_directories(test_selfcal_ui PRIVATE ../src)
+target_compile_options(test_selfcal_ui PRIVATE ${HOST_FLAGS})
+target_link_options(test_selfcal_ui PRIVATE -fsanitize=address,undefined)
+set_target_properties(test_selfcal_ui PROPERTIES C_STANDARD 11)
+add_test(NAME selfcal_ui COMMAND test_selfcal_ui)
+
 # power_ui.c and gen_ui.c: releasing the power key leaves a number edit on the generator screen open (C7)
 add_executable(test_power_ui test_power_ui.c ../src/power_ui.c ../src/gen_ui.c ../src/genuser.c ../src/frame.c ${UI_SOURCES})
 target_include_directories(test_power_ui PRIVATE ../src)

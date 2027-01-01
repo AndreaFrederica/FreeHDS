@@ -4,6 +4,10 @@ Versions are the main image's (`*IDN?`'s last field, System > About): X.Y.Z from
 `vX.Y.Z`), X.Y up to 0.14. The loader has its own number (`loader V<n>`).
 History was squashed on 2026-11-30 and again on 2026-12-01 (the old commits: tags `pre-squash-20261130`, `pre-squash-20261201`).
 
+## Unreleased
+
+- **Fixed:** on a model without the generator, Self calibration asked for a cable from Gen Out, for a second step those models can't do. It is the zero step alone there. Reported by MarenB (#22).
+
 ## 0.27.0 (2027-01-01)
 
 - **The browser flasher's first install by probe takes the HDS242S with a 1 MB MCU too:** it tells the board by its MCU, picks `install-1mb.bin` for it, backs up all of its
