@@ -1,4 +1,4 @@
-"""V32 native and stock boot checks with the external HDS272S Unicorn lab."""
+"""VE native and stock boot checks with the external HDS272S Unicorn lab."""
 from pathlib import Path
 import sys
 from zlib import crc32
@@ -53,6 +53,15 @@ assert before == b.cpu.mem_read(0x800c000, len(before))
 print('modified FPGA refused, matching FPGA accepted, preflight left flash intact')
 
 b = Stock()
+b.peripherals.key_code = b.keys['f1']
+wait(b, lambda: b.frame_count > 0, 20000)
+assert not b.entered and ask(b, ':UBL:BIOS?').endswith('OWON864')
+for key, name in [('f2', 'stock-info'), ('back', 'stock-boot')]:
+    frames = b.frame_count
+    b.press(key)
+    wait(b, lambda: b.frame_count > frames, 12000)
+    (lab.BUILD / ('bios-' + name + '.png')).write_bytes(b.picture())
+b.press('play')
 for _ in range(60):
     b.step(250)
     if b.loops > 8:

@@ -7,6 +7,9 @@
 #include <string.h>
 
 #include "board.h"
+#ifdef UBL_SPI1_AB
+#include "bios.h"
+#endif
 #ifdef UBL_PROFILE
 #include "recovery.h"
 #else
@@ -126,6 +129,7 @@ static void uart_poll(void) {
 
 // --- the screen: only where the loader stays; drawn between updates' bytes, never during them -------------------
 
+#ifndef UBL_SPI1_AB
 static bool ui_ok, image_ok;
 static const char *stay_why = "";
 static struct update_progress shown;
@@ -195,6 +199,8 @@ static void start_poll(bool *armed) {
 #endif
 }
 
+#endif
+
 int main(void) {
     board_power_hold();
     board_watchdog_feed();
@@ -224,6 +230,10 @@ int main(void) {
     scpi_init(usb_serial(), VERSION);
     update_register(why);
     update_set_dry_run(dry);
+#ifdef UBL_SPI1_AB
+    service_init(usb_init());
+    bios_init(asked && mail == MAILBOX_LOADER ? "Recovery requested" : why);
+#else
     stay_why = why;
 #ifdef UBL_PROFILE
     service_init(usb_init());
@@ -232,8 +242,9 @@ int main(void) {
     usb_init();
     display_init();
 #endif
-    bool armed = false;  // the key that switched the scope on may still be down
     bool f1_armed = false;
+#endif
+    bool armed = false;  // the key that switched the scope on may still be down
     uint32_t key_since = 0;
     for (;;) {
         board_watchdog_feed();
@@ -244,8 +255,12 @@ int main(void) {
 #ifdef UBL_PROFILE
         service_poll();
 #endif
+#ifdef UBL_SPI1_AB
+        bios_poll(now, uart.head == uart.tail && now - uart_rx_ms >= UART_GAP_MS && !usb_tx_busy());
+#else
         ui_poll(now);
         start_poll(&f1_armed);
+#endif
         bool down = board_power_key();
         if (!down) armed = true;
         if (!down || !armed || service_busy() || update_receiving()) key_since = now;  // never off in the middle of an update

@@ -519,10 +519,14 @@ static int boot_list(const scpi_req_t *req, scpi_out_t *out) {
     scpi_out_str(out, !update_stock() && upstream() ? "0800D800,0800D000" : "0800C800");
     return SCPI_OK;
 }
+uint32_t update_alternate(void) { return !update_stock() && upstream() ? V3_LEAD : 0; }
 static int boot_once(const scpi_req_t *req) {
     uint32_t addr;
+    return parse_hex(req->params, &addr) ? update_boot_once(addr) : SCPI_ERR_EXEC;
+}
+int update_boot_once(uint32_t addr) {
     const char *why;
-    if (service_busy() || update_receiving() || dry || run_requested || !parse_hex(req->params, &addr) ||
+    if (service_busy() || update_receiving() || dry || run_requested ||
         !update_image_ok(&why)) return SCPI_ERR_EXEC;
     if (!update_stock() && upstream() ? (addr != V3_CODE && addr != V3_LEAD) : addr != APP_LINK_BASE) return SCPI_ERR_ILLEGAL_VALUE;
     requested = addr;

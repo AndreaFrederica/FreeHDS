@@ -75,3 +75,11 @@ VG 与 AT 仍使用 GD32 外设行为模型和前 64 KiB RAM，增补芯片 ID�
 Arm GNU 15.3.1 构建 VE。Stage 0 改用 4 KiB 和 6 KiB 链接区分别重链，两个裸文件均为 3704 B 且逐字节相同。Stage 1 为 24484 B，封装后 40960 B。原生 APP 为 360156 B，剩余 100644 B。另构建 SPI0 V29 通过。
 
 UBL 主机测试 7 项全部通过。tests/ubl_bios_transfer.py 使用 C 更新器和模拟设备记录，完整传输原生、原厂及两个上游版本。tests/ubl_spi1_lab.py 在 ARM 模型验证上游返回、重启和 V32 到 V33 的试运行确认。tests/ubl_bios_lab.py 使用独立模拟器和本地备份，原生进入首帧并返回 BIOS。原厂 V8.6.4 进入主循环，模拟输入负 1234 mV，屏显负 1.234 V。信号发生器从 OFF 切至 ON。示波器显示 1.000 MHz 正弦波，暂停及恢复通过。改变 Golden 首字节后拒绝进入原厂 APP。未触发模型监测的选项及记录写入入口。该测试独立预装镜像，未通过实际 USB 传输，未验证真实电气输出或测量精度。详见 [SPI1 A/B 实验](12-spi1-ab.md)。
+
+## V33 VE 图形 BIOS
+
+Stage 0 和原生 APP 的 SHA-256 分别与 V32 相同。Loader 裸文件 34652 B，距 40956 B 上限还剩 6304 B。静态 RAM 的 data 为 100 B，BSS 为 58668 B，扣除顶部 16 B 邮箱后剩 6752 B，未实测最深栈占用。V33 封装 CRC32 为 840265CC。
+
+[复现命令与截图](12-spi1-ab.md)使用独立的 HDS272S Unicorn 模型。tests/ubl_menu_lab.py 以 F1 开机，遍历四页，重读硬件、校验 APP 与内部 BIOS，经 Stage 0 返回救援，核对 MCU 和 SPI1 内容没有变化。传输中按 PLAY 未启动，注入乱序数据后可按 BACK 返回并启动原 APP。无提交记录时拒绝启动。FPGA 未就绪时串口仍可查询，松开并再按 F1 可启动。
+
+tests/ubl_spi1_lab.py 验证上游 0.27.0 的按键选择及 0.26.0 的 SCPI 选择，实际 handoff_jump 首参数均为 0800D000。V33 到 V34 的虚拟 UART 试运行确认改写 4 个内部页，邻区不变。tests/ubl_bios_lab.py 验证匹配的原厂 V8.6.4 从菜单进入主循环、示波器暂停和恢复。主机 7 项测试与四份 APP 传输通过。以上均未接入实机，未验证面板电气时序、USB 枚举或实际掉电。

@@ -75,13 +75,19 @@ These are offline checks. Replace `BACKUP` with your own double-read backup dire
 **Requires a different Stage 0.** The existing V29 SPI0 device cannot adopt this design through a Loader-only update. The SWD tool deliberately rejects this experimental package. Do not mix storage profiles.
 
 ```sh
-cmake --preset full -G "Unix Makefiles" -B build-bios -DUBL=ve -DUBL_SPI1_AB=ON -DLOADER_VERSION=32
-cmake --build build-bios -j8
-python3 tools/ublupdate.py ve build-bios/loader.ubl
+cmake --preset full -G "Unix Makefiles" -B build-bios-ui -DUBL=ve -DUBL_SPI1_AB=ON -DLOADER_VERSION=33
+cmake --build build-bios-ui -j8
+python3 tools/ublupdate.py ve build-bios-ui/loader.ubl
 python3 tools/ublupdate.py ve path/to/upstream/app.bin --upstream
 ```
 
 Stage 0 occupies 3,704 bytes in this VE build. The linker caps it at 6 KiB within the existing 8 KiB reservation. The last 2 KiB stay unused to preserve the Stage 1 address and 4 KiB protection boundaries. Stage 1 provides recovery and BIOS commands over SCPI. Query `:UBL:BIOS?` for the validated format. Only one APP fits at a time.
+
+**V33 front panel.** Hold F1 at power-on, then release it. F1 opens Boot, F2 shows firmware and the SPI1 journal, F3 checks hardware and F4 opens Recovery. Select with Up/Down, use PLAY to run and BACK to return. The V3 lead and application entries start the same installed image. Recovery checks the APP or internal BIOS, or restarts through Stage 0 into recovery. The menu has no erase or restore command. A missing FPGA display leaves serial recovery available. Trial confirmation stays under host control.
+
+| Boot selection | Recovery |
+|---|---|
+| ![V3 boot menu](docs/images/bios-upstream.png) | ![Recovery actions](docs/images/bios-recovery.png) |
 
 For the audited HDS272S V8.6.4 backup, run this offline check with the MCU dump or its exact 450 KiB APP and a directory containing both `gd32f303-flash-a.bin` and `fpgaflash.bin` from the same unit.
 
@@ -89,7 +95,7 @@ For the audited HDS272S V8.6.4 backup, run this offline check with the MCU dump 
 python3 tools/ublupdate.py ve BACKUP/gd32f303-flash-a.bin --owon-backup BACKUP
 ~~~
 
-Only the APP is transferred on explicit application. The Loader checks unit records and the first 1,536,000 FPGA flash bytes before accepting data and again before committing. Custom gateware or a populated Golden region can prevent startup. No FPGA or calibration data is restored. Vendor `.upp` packages are unsupported. Use F1 at power-on to return from OWON to recovery. Hardware behavior remains unverified.
+With `--apply` the client sends only the APP. The Loader checks unit records and the first 1,536,000 FPGA flash bytes before accepting data and again before committing. Custom gateware or a populated Golden region can prevent startup. No FPGA or calibration data is restored. Vendor `.upp` packages are unsupported. Use F1 at power-on to return from OWON to recovery. Hardware behavior remains unverified.
 
 The 0.26.0 binary and an unmodified build of upstream c8c3ddc (0.27.0) both passed host transfer tests and ARM simulation through the first frame, return to Loader and a second launch. These checks do not establish hardware or future release compatibility.
 

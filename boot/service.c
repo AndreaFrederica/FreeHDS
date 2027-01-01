@@ -13,6 +13,16 @@ static bool available, receiving, pending;
 static uint32_t offset, stamp;
 #ifdef UBL_SPI1_AB
 static uint32_t destination;
+// Read only. Never call inactive_slot() for a status query: it can seed slot A.
+const char *service_mirror(void) {
+    struct ubl_txn_snapshot j;
+    if (!available || service_busy() || update_receiving() || !ubl_txn_load(&store.io, &j)) return "Unavailable";
+    if (!j.valid || j.record.type == UBL_IMAGE_NONE) return "No active record";
+    if (j.record.state != UBL_TXN_NORMAL || j.record.type != UBL_IMAGE_LOADER) return "Unconfirmed";
+    return j.record.target == EXT_A ? "Slot A" : j.record.target == EXT_B ? "Slot B" : "Unknown";
+}
+bool service_trial(void) { return trial; }
+uint32_t service_received(void) { return pending ? SLOT_BYTES : receiving ? offset : 0; }
 #else
 #define destination NEW_IMAGE
 #endif

@@ -3,6 +3,9 @@ from pathlib import Path
 import sys
 import struct
 from zlib import crc32
+import re
+from unicorn import UC_HOOK_CODE
+from unicorn.arm_const import UC_ARM_REG_R0
 
 sys.path[:0] = [sys.argv[1], str(Path(__file__).resolve().parents[1] / 'tools')]
 from machine import Machine
@@ -46,10 +49,23 @@ assert ask(b, ':UBL:BOOT?') == '0800D800,0800D000'
 b.send(':UBL:BOOT 0807D000')
 assert not ask(b, ':SYST:ERR?').startswith('0,')
 print('invalid target rejected', ask(b, ':UBL:INFO?'))
-b.send(':UBL:BOOT 0800D000')
+# Lead and direct routes share a reset PC. Check the actual handoff argument.
+lead = []
+entry = int(re.search(r'^(\w+) <handoff_jump>:', (build / 'loader.dis').read_text(), re.M)[1], 16)
+b.cpu.hook_add(UC_HOOK_CODE, lambda cpu, pc, size, ctx: lead.append(cpu.reg_read(UC_ARM_REG_R0)),
+               begin=entry, end=entry)
+if len(sys.argv) > 4:
+    b.send(':UBL:BOOT 0800D000')
+else:
+    frames = b.frame_count
+    b.press('down')
+    wait(b, lambda: b.frame_count > frames)
+    (build / 'bios-upstream.png').write_bytes(b.picture())
+    b.press('play')
 frames = b.frame_count
 wait(b, lambda: b.frame_count > frames, 15000)
 assert b.registers[0xe000ed08] == 0x800d800
+assert lead == [0x800d000], lead
 print('manual V3 lead boot OK')
 
 if len(sys.argv) > 4:

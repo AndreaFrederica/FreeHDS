@@ -47,3 +47,8 @@ void service_poll(void);
 bool stock_ready(void);
 bool stock_platform(uint32_t tail_crc);
 bool service_busy(void);
+#ifdef UBL_SPI1_AB
+const char *service_mirror(void);
+bool service_trial(void);
+uint32_t service_received(void);
+#endif
