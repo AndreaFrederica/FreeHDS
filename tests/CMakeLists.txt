@@ -749,7 +749,7 @@ add_test(NAME scope_keys COMMAND test_scope_keys)
 # refs_app.c's slots
 add_library(scope_ui_spy OBJECT ../src/scope_ui.c)
 add_executable(test_scope_ui test_scope_ui.c $<TARGET_OBJECTS:scope_ui_spy> ../src/scope_keys.c ../src/scope.c
-  ../src/analysis.c ../src/spectrum.c
+  ../src/analysis.c ../src/spectrum.c ../src/math_dsp.c ../src/math_channel.c ../src/math_panel.c
   ../src/trigout.c ../src/refs_app.c ../src/scope_hw.c ../src/scope_hw_fh.c ../src/topbase.c ../src/sinc.c ../src/scope_hw_stock.c ../src/cal.c ../src/boardmap.c ../src/timebase.c ../src/vdiv.c
   ../src/oscfmt.c ../src/scpi.c ../src/screenfreq.c ../src/ilv.c
   ../src/ctrfilter.c ../src/frame.c ${UI_SOURCES})

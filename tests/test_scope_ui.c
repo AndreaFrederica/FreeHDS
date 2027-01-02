@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "scope_workspace.h"
+#include "math_panel.h"
 union scope_workspace scope_work;
 bool scope_work_in_analysis;
 #include "genwave.h"
@@ -200,12 +201,22 @@ bool decode_ascii(void) { return false; }
 void decode_set_ascii(bool on) { (void)on; }
 static float deep[DEEP_BUF_LEN / sizeof(float)] __attribute__((aligned(8)));
 static unsigned analysis_reads;
+static bool equal_inputs;
 static bool stepped_response;
 bool deep_hold(void) { return scope_pause(true); }
 void deep_resume(bool held) { if (held) scope_pause(false); }
 static bool metric_fixture, pulse_fixture;
 int deep_read_at(int ch, int8_t *dst, uint32_t first, unsigned n) {
     analysis_reads++;
+    if (equal_inputs) {
+        struct scope_channel c;
+        scope_channel(ch, &c);
+        for (unsigned i = 0; i < n; ++i) {
+            int v = (first + i) % 100 < 50 ? 40 : -40;
+            dst[i] = (int8_t)(c.rec_pos + v / (int)c.probe);
+        }
+        return (int)n;
+    }
     if (pulse_fixture) {
         memset(dst, -50, n);
         memset(dst + 8, 50, 3);
@@ -1596,6 +1607,82 @@ static void test_analysis(void) {
     analysis_close();
 }
 
+static void verify_math_frame(int op) {
+    static uint8_t pixels[GFX_FRAME_BYTES], part[48 * GFX_W / 2];
+    gfx_init(pixels);
+    ui_scope_draw(&drawn, NULL);
+    int end, runs = lcd_runs(pixels, &end);
+    CHECK(runs <= LCD_RUNS_MAX, "math mode %d: %d LCD runs", op, runs);
+    for (int y = 0; y < GFX_H; y += 48) {
+        gfx_band(part, y, 48);
+        ui_scope_draw(&drawn, NULL);
+        CHECK(!memcmp(part, pixels + y * GFX_W / 2, sizeof part), "math %d band %d", op, y);
+    }
+    gfx_init(pixels);
+}
+
+static void test_math_channel(void) {
+    ours = false;
+    scope_init();
+    math_defaults();
+    scope_ui_init("test");
+    scope_ui_set_setting(UI_DEC_PROTO, DECODE_OFF);
+    scope_set_timebase(timebase_find(0.0001));
+    scope_set_display(2, true);
+    scope_set_range_ch(1, 5);
+    scope_set_range_ch(2, 5);
+    scope_set_probe(1, 1);
+    scope_set_probe(2, 10);
+    scope_set_pos(1, 19);
+    scope_set_pos(2, -14);
+    scope_run(false);
+    may_read = equal_inputs = true;
+    scope_ui_hold(KEY_CH12, now);
+    frame();
+    CHECK(math_panel_active() && drawn.math_trace && analysis_math_ready(), "hold CH selects M");
+    CHECK(scope_work.math.dsp.lane[0].stats.n > 300 && scope_work.math.dsp.lane[0].stats.rms < 0.00001f,
+          "identical input voltages cancel after range, probe and position conversion");
+    verify_math_frame(MX_SUB);
+    unsigned before = analysis_reads;
+    key(KEY_UP); key(KEY_RIGHT); frame();
+    CHECK(math_cfg.position[0] == 1 && math_cfg.div[0] == 1 && analysis_reads == before, "one pixel, 1-2-5, no reread");
+    key(KEY_AUTO); key(KEY_MEASURE); frame();
+    CHECK(!math_cfg.position[0] && analysis_reads == before && !strcmp(drawn.key_value[2], "Measure"), "M Auto + Measure");
+    key(KEY_MEASURE); key(KEY_RIGHT); frame();
+    CHECK(!strcmp(drawn.key_value[2], "Cursors"), "M time cursors");
+    verify_math_frame(MX_SUB);
+    key(KEY_BACK); key(KEY_F1); key(KEY_DOWN); frame();
+    CHECK(math_cfg.expr[0].op == MX_AVG && analysis_reads > before, "stopped M expression recomputes");
+    key(KEY_BACK); key(KEY_BACK); frame();
+    CHECK(math_cfg.enabled && !math_panel_active() && drawn.math_trace, "Back preserves trace");
+    scope_ui_hold(KEY_CH12, now); frame();
+    CHECK(!math_cfg.enabled && !drawn.math_trace, "long CH hides M");
+    scope_ui_hold(KEY_CH12, now); frame();
+    CHECK(math_panel_active() && math_cfg.expr[0].op == MX_AVG, "restore last mode");
+    key(KEY_CH12); frame(); CHECK(sk_channel() == 1 && !math_panel_active(), "M to CH1");
+    key(KEY_CH12); frame(); CHECK(sk_channel() == 2 && !math_panel_active(), "CH1 to CH2");
+    key(KEY_CH12); frame(); CHECK(math_panel_active(), "CH2 to M");
+    equal_inputs = false;
+    math_change_op(1, MX_ABS);
+    for (int m = MX_ADD; m < MX_COUNT; ++m) {
+        scope_ui_set_setting(UI_MATH_MODE, m);
+        frame();
+        CHECK(drawn.math_trace && scope_work_in_analysis, "math %d active", m);
+        if (m != MX_REF && m != MX_COMPARE) {
+            CHECK(analysis_math_ready(), "math %d computed", m);
+            CHECK(analysis_export() == 4820 && !memcmp(deep_buffer(), "MTH1", 4), "math %d paired export", m);
+        }
+        verify_math_frame(m);
+    }
+    scope_ui_set_setting(UI_MATH_MODE, MX_POWER);
+    frame(); math_panel_page(M_PAGE_POWER); frame();
+    verify_math_frame(MX_POWER);
+    struct scope_info si;
+    scope_info(&si);
+    CHECK(!si.running, "editing and measurements keep STOP");
+    math_defaults(); math_panel_leave(); analysis_close();
+}
+
 int main(void) {
     scope_init();
     scope_ui_init("test");
@@ -1623,6 +1710,7 @@ int main(void) {
     test_uart_trigger();  // with a menu opened by one before it
     test_i2c_trigger();
     test_analysis();
+    test_math_channel();
     CHECK(bands_differ == 0, "%u bands drew another view than their frame's first", bands_differ);
     printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

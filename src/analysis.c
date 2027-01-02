@@ -4,6 +4,8 @@
 #include "deepread.h"
 #include "genwave.h"
 #include "gen.h"
+#include "refs.h"
+#include "math_panel.h"
 #include "keys.h"
 #include "meterfmt.h"
 #include "res.h"
@@ -50,7 +52,8 @@ static struct {
     unsigned first;
     unsigned blocks, smoothing, averaged, scale;
     float ratio;
-    bool difference, details, full_fft, overlay;
+    bool difference, details, full_fft, overlay, math;
+    uint32_t ref_sig, inputs;
     uint16_t saved_tb, sweep_tb;
     int32_t saved_offset;
     float sweep_bin;
@@ -122,35 +125,82 @@ void analysis_open(enum analysis_mode mode, int channel) {
     }
 }
 
-// Independent of the channel selected for the front-panel keys.
-static int8_t math_settings[UI_MATH_WINDOW - UI_MATH_MODE + 1];
-static const enum analysis_mode math_modes[] = {ANALYSIS_FFT, ANALYSIS_FFT, ANALYSIS_ADD, ANALYSIS_SUB,
-                                                 ANALYSIS_AVG, ANALYSIS_ENV};
+// The overlay and the full-page editor use the very same setup. A hidden
+// channel keeps its formula. No persistent field ever contains a menu cursor.
+int analysis_math_get(unsigned id) {
+    switch (id) {
+    case UI_MATH_MODE: return math_cfg.enabled ? math_cfg.expr[0].op : MX_OFF;
+    case UI_MATH_SOURCE: return math_cfg.expr[0].source;
+    case UI_MATH_POS: return math_cfg.position[0] / 25;
+    case UI_MATH_SCALE: return math_cfg.legacy;
+    case UI_MATH_WINDOW: return math_cfg.window;
+    default: return 0;
+    }
+}
 
-int analysis_math_get(unsigned id) { return math_settings[id - UI_MATH_MODE]; }
+bool analysis_math_ready(void) {
+    return scope_work_in_analysis && plot.math && !plot.pending && !plot.error && plot.captures;
+}
+
+void analysis_math_restart(void) {
+    if (!plot.math || !scope_work_in_analysis) return;
+    bool overlay = plot.overlay;
+    analysis_close();
+    if (math_cfg.enabled) {
+        analysis_math_open();
+        plot.overlay = overlay;
+    }
+}
 
 void analysis_math_set(unsigned id, int value) {
-    if (id < UI_MATH_MODE || id > UI_MATH_WINDOW) return;
-    if (id == UI_MATH_MODE && (unsigned)value >= sizeof math_modes / sizeof math_modes[0]) return;
-    if (id == UI_MATH_SOURCE && (unsigned)value > 1) return;
-    if (id == UI_MATH_POS && (value < -3 || value > 3)) return;
-    if ((id == UI_MATH_SCALE || id == UI_MATH_WINDOW) && (unsigned)value > 2) return;
-    math_settings[id - UI_MATH_MODE] = (int8_t)value;
-    if (plot.overlay && id != UI_MATH_POS && id != UI_MATH_SCALE) analysis_close();
+    switch (id) {
+    case UI_MATH_MODE:
+        if ((unsigned)value >= MX_COUNT) return;
+        math_change_op(0, (unsigned)value);
+        if (!value) math_panel_leave();
+        break;
+    case UI_MATH_SOURCE:
+        if ((unsigned)value > 1) return;
+        math_cfg.expr[0].source = (uint8_t)value;
+        math_cfg.fft_source = (uint8_t)value;
+        break;
+    case UI_MATH_POS:
+        if (value >= -3 && value <= 3) math_cfg.position[0] = (int8_t)(value * 25);
+        return;
+    case UI_MATH_SCALE:
+        if ((unsigned)value <= 2) {
+            math_cfg.legacy = (uint8_t)value;
+            if (analysis_math_ready() && plot.mode != ANALYSIS_FFT) {
+                struct scope_channel c;
+                scope_channel(1 + math_cfg.expr[0].source, &c);
+                scope_work.math.div[0] = (float)scope_range_mv(c.rec_range) * c.probe * 0.001f / (1U << value);
+            }
+            math_cfg.div[0] = M_FOLLOW;
+        }
+        return;
+    case UI_MATH_WINDOW:
+        if ((unsigned)value > 4) return;
+        math_cfg.window = (uint8_t)value;
+        break;
+    default: return;
+    }
+    analysis_math_restart();
 }
 
 void analysis_math_open(void) {
     int mode = analysis_math_get(UI_MATH_MODE);
     if (!mode) return;
-    analysis_open(math_modes[mode], 1 + analysis_math_get(UI_MATH_SOURCE));
-    if (plot.mode == ANALYSIS_FFT) {
-        plot.option = analysis_math_get(UI_MATH_WINDOW);
-        plot.scale = analysis_math_get(UI_MATH_SCALE);
+    analysis_open(mode == MX_FFT ? ANALYSIS_FFT : ANALYSIS_ADD, 1);
+    plot.math = true;
+    if (mode == MX_FFT) {
+        plot.channel = 1 + math_cfg.expr[0].source;
+        plot.option = math_cfg.window;
+        plot.scale = math_cfg.legacy;
     }
 }
 
 CODE_PATH(HOT) bool analysis_math_poll(uint32_t now, bool suspend) {
-    if (suspend || !analysis_math_get(UI_MATH_MODE)) {
+    if (suspend || !math_cfg.enabled) {
         if (plot.overlay) analysis_close();
         return false;
     }
@@ -164,21 +214,25 @@ CODE_PATH(HOT) bool analysis_math_poll(uint32_t now, bool suspend) {
     struct scope_segs segments;
     scope_segs(&segments);
     struct scope_channel a, b;
-    scope_channel(plot.channel, &a);
+    scope_channel(1, &a);
     scope_channel(2, &b);
+    uint32_t signature = math_uses_ref() ? refs_signature() : 0;
     if (si.setup_ms != plot.setup || si.stops != plot.stops || si.running != plot.running ||
         plot.pan != pan || plot.timebase != si.timebase || plot.segment != segments.shown ||
-        plot.probe[0] != a.probe || plot.probe[1] != b.probe) {
+        plot.probe[0] != a.probe || plot.probe[1] != b.probe || plot.ref_sig != signature ||
+        plot.inputs != (unsigned)(a.on + 2 * b.on)) {
         plot.segment = segments.shown;
         plot.probe[0] = a.probe;
         plot.probe[1] = b.probe;
+        plot.inputs = (unsigned)(a.on + 2 * b.on);
+        plot.ref_sig = signature;
         plot.pan = pan;
         plot.timebase = si.timebase;
         plot.setup = si.setup_ms;
         plot.stops = si.stops;
         plot.running = si.running;
         plot.pending = plot.learn = true;
-        plot.captures = 0;
+        plot.captures = plot.averaged = 0;
     }
     plot.continuous = si.running;
     if (!analysis_update(now)) return false;
@@ -229,6 +283,11 @@ static void zoom_sweep(void) {
 }
 
 void analysis_key(int key) {
+    if (plot.math && plot.mode != ANALYSIS_FFT) {
+        if (key == KEY_BACK && !math_panel_editing()) { analysis_close(); return; }
+        math_panel_key(key, 0, true);
+        return;
+    }
     if (plot.mode == ANALYSIS_BODE && key != KEY_BACK && key != KEY_F4) {
         if (key == KEY_TRIG && !plot.continuous && !plot.pending) {
             zoom_sweep();
@@ -411,16 +470,13 @@ static int distance(int a, int b) { return a > b ? a - b : b - a; }
 static void waveform(const int8_t *a, const int8_t *b, int pos_b, float ratio) {
     struct waveform *w = &scope_work.wave;
     int cost = 0;
-    int width = plot.overlay ? 2 : 4;
-    int cols = plot.overlay ? SCOPE_SCREEN_POINTS / 2 : COLS;
+    int width = 4, cols = COLS;
     for (int x = 0; x < cols; x++) {
         struct span s = {127, -128};
         for (int i = x * width; i < (x + 1) * width; i++) {
             float v = (float)(a[i] - plot.position);
             if (plot.mode == ANALYSIS_ADD || plot.mode == ANALYSIS_SUB) {
-                // Screen pairs are max/min intervals. Subtract the opposite endpoint.
-                int j = plot.overlay && plot.mode == ANALYSIS_SUB ? (i ^ 1) : i;
-                float other = (float)(b[j] - pos_b) * ratio;
+                float other = (float)(b[i] - pos_b) * ratio;
                 v += plot.mode == ANALYSIS_ADD ? other : -other;
             }
             int8_t y = limit((int)(v + (v < 0 ? -0.5f : 0.5f)));
@@ -479,16 +535,6 @@ static const char *read_record(void) {
     scope_channel(plot.channel, &a);
     scope_channel(2, &b);
     if (!a.on || (paired() && !b.on)) return "Enable input channels";
-    if (plot.overlay && plot.mode != ANALYSIS_FFT) {
-        int8_t *samples = deep_buffer();
-        if (scope_read_screen(plot.channel, samples, SCOPE_SCREEN_POINTS) != SCOPE_SCREEN_POINTS ||
-            (paired() && scope_read_screen(2, samples + N, SCOPE_SCREEN_POINTS) != SCOPE_SCREEN_POINTS))
-            return "Record read failed";
-        plot.volts_div = (float)scope_range_mv(a.rec_range) * a.probe * 0.001f;
-        plot.position = a.rec_pos;
-        if (plot.learn) plot.captures = 0;
-        return NULL;
-    }
     if (window.roll || window.peak || window.len < N || window.rate_hz <= 0) return "Use normal sampling, 1024+ pts";
     int stride = plot.mode == ANALYSIS_BODE ? plot.stride : 1;
     unsigned width = N * (unsigned)stride;
@@ -667,6 +713,13 @@ static const char *capture(void) {
         return error;
     }
 #endif
+    if (plot.math && plot.mode != ANALYSIS_FFT) {
+        const char *error = math_capture(plot.learn ? 0 : plot.captures);
+        deep_resume(held);
+        if (!error) { ++plot.captures; plot.learn = false; }
+        else plot.learn = true;
+        return error;
+    }
     const char *error = read_record();
     struct scope_channel b;
     scope_channel(2, &b);
@@ -892,7 +945,7 @@ static bool sweep_update(uint32_t now, const struct scope_info *si) {
 }
 
 bool analysis_update(uint32_t now) {
-    unsigned interval = plot.mode == ANALYSIS_FFT ? 100 : 300;
+    unsigned interval = plot.mode == ANALYSIS_FFT ? 100 : plot.math ? 65 : 300;
     if (!plot.pending && (!plot.continuous || now - plot.last < interval)) return false;
     struct scope_info si;
     scope_info(&si);
@@ -927,6 +980,7 @@ unsigned analysis_export(void) {
         }
         return 4 + 12 * plot.captures;
     }
+    if (plot.math && plot.mode != ANALYSIS_FFT) return math_export();
     if (plot.mode != ANALYSIS_FFT && plot.mode != ANALYSIS_GAIN) return 0;
     memcpy(buf, "FFT1", 4);
     float values[] = {plot.rate / N, plot.tone.bin * plot.rate / N, plot.tone.thd, plot.tone.thdn,
@@ -1070,6 +1124,10 @@ static int math_scale_label(int x, int y, int scale) {
 
 CODE_PATH(HOT) void analysis_math_draw(void) {
     if (!plot.overlay) return;
+    if (plot.math && plot.mode != ANALYSIS_FFT) {
+        math_panel_draw(plot.error, plot.captures != 0, false);
+        return;
+    }
     const int scale = 1 << analysis_math_get(UI_MATH_SCALE);
     int center = UI_SCOPE_CY - 25 * analysis_math_get(UI_MATH_POS);
     bool fft = plot.mode == ANALYSIS_FFT;
@@ -1303,6 +1361,10 @@ static void draw_wave(void) {
 
 void analysis_draw(void) {
     gfx_clear(UI_BG);
+    if (plot.math && plot.mode != ANALYSIS_FFT) {
+        math_panel_draw(plot.error, plot.captures != 0, true);
+        return;
+    }
     int x = label(8, 3, ui_tr(titles[plot.mode]), UI_ACCENT);
     if (plot.mode == ANALYSIS_BODE) {
         x = label(x, 3, !plot.option ? "Fixed TB" : plot.option == ADAPTIVE ? "Adaptive" : "Wide", UI_MUTED);

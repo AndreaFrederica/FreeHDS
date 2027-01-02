@@ -1,0 +1,42 @@
+#ifndef FREEHDS_MATH_CHANNEL_H
+#define FREEHDS_MATH_CHANNEL_H
+#include "math_dsp.h"
+#include "deepread.h"
+
+enum { M_AUTO = 100, M_FOLLOW = 101, M_OVERLAY = 0, M_SOLO, M_ONLY1, M_ONLY2 };
+enum { M_PAGE_TRACE, M_PAGE_STATS, M_PAGE_CURSORS, M_PAGE_SEARCH, M_PAGE_POWER, M_PAGE_ALIGN };
+enum { M_FFT_DBFS, M_FFT_DBV, M_FFT_RMS, M_FFT_PEAK };
+enum { M_FFT_LIVE, M_FFT_AVG4, M_FFT_AVG16, M_FFT_HOLD, M_FFT_WATER };
+struct math_setup {
+    struct mx_params params;
+    struct mx_formula expr[2];
+    int8_t position[2], div[2];
+    uint8_t enabled, hide, legacy, window;
+    uint8_t fft_len, fft_unit, fft_run, fft_zoom;
+    uint16_t fft_center;
+    int16_t fft_shift;
+    uint8_t fft_source, fft_scale, reserved[2];
+};
+struct math_record {
+    struct mx_engine dsp;
+    struct span channels[2][MX_COLS];
+    int8_t reference[2 * MX_COLS];
+    struct mx_alignment align;
+    float div[2], seconds, origin, rate;
+    unsigned first, length;
+    bool aligned, show[2];
+    float draw_cost[2];
+};
+
+extern struct math_setup math_cfg;
+void math_defaults(void);
+bool math_valid(const struct math_setup *s);
+void math_change_op(int lane, unsigned op);
+bool math_uses_ref(void);
+const char *math_capture(unsigned previous);
+void math_autoscale(int lane);
+float math_division(int lane);
+bool math_auto_align(bool match);
+float math_value(int lane, int column);
+unsigned math_export(void);
+#endif

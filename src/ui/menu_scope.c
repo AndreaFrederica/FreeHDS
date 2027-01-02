@@ -1,6 +1,7 @@
 #include "menu_scope.h"
 #include "../ilv.h"
 #include "../analysis.h"
+#include "../math_dsp.h"
 
 #include "../genwave.h"
 #include "../hot.h"
@@ -313,7 +314,10 @@ static const ui_item_t dec_items[] = {
 static PAGE(dec_page, "Decode", dec_items);
 
 #ifndef FREEHDS_NO_ANALYSIS
-const char *const ui_math_modes[] = {"OFF", "FFT", "CH1 + CH2", "CH1 - CH2", "Average", "Envelope", 0};
+#define MX_NAME(k, s) s,
+const char *const ui_math_modes[] = { MX_OPERATIONS(MX_NAME) 0 };
+#undef MX_NAME
+_Static_assert(COUNT(ui_math_modes) == MX_COUNT + 1, "operation list drift");
 const char *const ui_math_scales[] = {"1x", "2x", "4x", 0};
 const char *const ui_math_windows[] = {"Hann", "Rect", "Blackman", 0};
 static const ui_num_t math_pos = {-3, 3, 0, 1, 0, false};

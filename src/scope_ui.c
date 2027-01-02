@@ -4,6 +4,7 @@
 
 #include "autoset.h"
 #include "analysis.h"
+#include "math_panel.h"
 #include "battery.h"
 #include "beep.h"
 #include "board.h"
@@ -924,7 +925,8 @@ static bool op_enabled(uint16_t id) {
         int mode = analysis_math_get(UI_MATH_MODE);
         if (id == UI_MATH_MODE) return true;
         if (id == UI_MATH_WINDOW) return mode == 1;
-        if (id == UI_MATH_SOURCE) return mode == 1 || mode > 3;
+        if (id == UI_MATH_SOURCE) return mode && mode != MX_ADD && mode != MX_SUB && mode != MX_RSUB &&
+            mode != MX_POWER && mode != MX_MATCH && mode != MX_REF;
         return mode != 0;
     }
 #endif
@@ -1822,6 +1824,9 @@ static void fill(ui_scope_view_t *v) {
         v->cur_s_per_col = d.s_per_col;
         v->cur_v_per_count = (float)sk_tip_uv(&c[k]) / (1e6f * COUNTS_PER_DIV);
     }
+#ifndef FREEHDS_NO_ANALYSIS
+    if (math_panel_active() && !ui_menu_is_open(&menu) && !box_open()) math_panel_cards(v);
+#endif
 }
 
 static void paint(void) {
@@ -1881,6 +1886,9 @@ void scope_ui_set_grid(bool on) {
 SLOW void scope_ui_init(const char *version) {
     if (scope_ui_current_prompt()) scope_ui_msg_close();
     scope_ui_cancel_analysis();
+#ifndef FREEHDS_NO_ANALYSIS
+    math_panel_leave();
+#endif
     static bool keys_ready;  // the mode and the cursors stay as they were over a trip to the meter
     if (!keys_ready) sk_init();
     keys_ready = true;
@@ -2019,6 +2027,36 @@ SLOW static void quick_function(int key) {
 SLOW static void direct_key(int key, unsigned rep, uint32_t now) {
     struct scope_info si;
     char buf[40];
+#ifndef FREEHDS_NO_ANALYSIS
+    if (math_cfg.enabled && !decode_proto() && !ui_menu_is_open(&menu)) {
+        if (key == KEY_CH12) {
+            if (math_panel_active()) {
+                if (!math_panel_lane() && math_cfg.expr[1].op && math_cfg.expr[0].op != MX_FFT)
+                    math_panel_focus(1);
+                else {
+                    math_panel_leave();
+                    quick = KEY_CH12;
+                    sk_select(1);
+                }
+            } else if (quick == KEY_CH12 && sk_channel() == 2) {
+                quick = 0;
+                math_panel_focus(0);
+            } else if (!quick) {
+                math_panel_focus(0);
+            } else {
+                quick = KEY_CH12;
+                sk_select(2);
+            }
+            force = true;
+            view.toast[0] = 0;
+            return;
+        }
+        if (math_panel_active()) {
+            if (math_panel_key(key, rep, false)) { force = true; return; }
+            if (key != KEY_PLAY) math_panel_leave();
+        }
+    }
+#endif
     if (key == KEY_CH12 || key == KEY_HOR || key == KEY_TRIG) {
         if (menu_first && key == KEY_CH12 && menu.depth == 1) {
             const ui_page_t *page = menu.stack[0].page;
@@ -2157,7 +2195,7 @@ void scope_ui_repeat(int key, unsigned n, uint32_t now) {
     if (search.proto) return;
 #ifndef FREEHDS_NO_ANALYSIS
     if (analysis_active()) {
-        if (key == KEY_LEFT || key == KEY_RIGHT) scope_ui_key(key, now);
+        if (key == KEY_LEFT || key == KEY_RIGHT || math_panel_active()) scope_ui_key(key, now);
         return;
     }
 #endif
@@ -2176,6 +2214,20 @@ SLOW void scope_ui_hold(int key, uint32_t now) {
     char buf[40];
     if (ui_menu_is_open(&menu) || box_open()) return;
     if ((quick || (dec_table && decode_proto() != DECODE_OFF)) && key >= KEY_F1 && key <= KEY_F4) return;
+#ifndef FREEHDS_NO_ANALYSIS
+    if (key == KEY_CH12 && quick != KEY_CH12) {
+        quick = 0;
+        view.toast[0] = 0;
+        if (math_cfg.enabled) op_set(UI_MATH_MODE, MX_OFF);
+        else {
+            op_set(UI_MATH_MODE, math_cfg.expr[0].op);
+            math_panel_focus(0);
+        }
+        force = true;
+        return;
+    }
+    if (math_panel_active() && (key == KEY_MEASURE || (key >= KEY_F1 && key <= KEY_F4))) return;
+#endif
     if (key == KEY_CH12) {
         int ch = sk_channel();
         bool enable = !channel_on(ch);
@@ -2301,6 +2353,7 @@ bool scope_ui_poll(uint32_t now) {
         return true;
     }
     if (analysis_math_poll(now, decode_proto() || box_open() || search.proto)) force = true;
+    if (math_panel_pending()) force = true;
 #endif
     if (view.msg_title && sysmenu_about_tick(about_text)) force = true;  // About's clock
     if (!box_open() && !ui_menu_is_open(&menu)) gateware_ui_poll();

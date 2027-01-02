@@ -40,6 +40,8 @@ void analysis_draw(void);
 int analysis_math_get(unsigned id);
 void analysis_math_set(unsigned id, int value);
 void analysis_math_open(void);
+void analysis_math_restart(void);
+bool analysis_math_ready(void);
 bool analysis_math_poll(uint32_t now, bool suspend);
 void analysis_math_draw(void);
 unsigned analysis_export(void);
