@@ -9,7 +9,16 @@
 uint8_t rec_image[0x674];  // zeroed: gen.c takes its fallback levels
 static uint16_t regs[256];
 
-void fpga_write(uint8_t index, uint16_t value) { regs[index] = value; }
+static uint16_t wave[8192];
+static int count;
+void fpga_write(uint8_t index, uint16_t value) {
+    if (index == 0x83) count = 0;
+    if (index == 0x84) {
+        if (count < 8192) wave[count] = value;
+        count++;
+    }
+    regs[index] = value;
+}
 uint16_t fpga_read(uint8_t index) { return regs[index]; }
 uint32_t board_millis(void) { return 0; }
 void board_watchdog_feed(void) {}
@@ -63,6 +72,13 @@ int main(void) {
 
     CHECK(gen_load(GEN_PULSE, false) && regs[0x8B] == 3, "pulse at 100 Hz: pulse engine");
     CHECK(gen_freq_max(GEN_PULSE) == 10e6 && gen_freq_max(GEN_RAMP) == 1e6, "pulse 10 MHz, ramp 1 MHz");
+    CHECK(gen_set_freq(100000) && gen_set_duty(50), "100 kHz pulse");
+    CHECK(gen_set_edge(false, 200e-9) && gen_set_edge(true, 400e-9), "independent edges");
+    CHECK(count == 8192 && wave[203] < 16383 && wave[204] == 16383 && wave[3993] == 16383 &&
+          wave[3994] < 16383 && wave[4402] > 0 && wave[4403] == 0, "205 rising and 410 falling samples");
+    CHECK(!gen_set_edge(true, -1) && !gen_set_edge(false, 7e-9) && !gen_set_edge(false, 4e-6), "bounds");
+    CHECK(gen_set_freq(1e6) && gen_edge(true) < 314e-9 && gen_edge(false) < 201e-9, "fit shorter period");
+    CHECK(gen_set_edge(true, 0) && gen_set_edge(false, 0), "automatic edges");
     // The triangle: the ramp engine, its own 50 %; the ramp keeps its symmetry
     CHECK(gen_set_symmetry(80) && gen_load(GEN_TRI, false) && regs[0x8B] == 2, "triangle: ramp engine");
     CHECK(gen_shape_now() == GEN_TRI && gen_symmetry() == 80 && gen_freq_max(GEN_TRI) == 1e6, "symmetry kept, 1 MHz");

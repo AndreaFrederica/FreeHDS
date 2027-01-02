@@ -72,6 +72,27 @@ static int q_wave(const scpi_req_t *req, scpi_out_t *out) {
 
 enum { G_FREQ, G_AMP, G_OFFSET };
 
+// OpenHDS exposes generator high/low levels. The hardware stores Vpp and offset,
+// so these accessors preserve the opposite level and use the calibrated setters.
+static int s_level(const scpi_req_t *req, bool high) {
+    double v;
+    if (!req->params[0] || !oscfmt_parse(req->params, "V", &v)) return SCPI_ERR_DATA_TYPE;
+    long mv = oscfmt_round(v * 1e3);
+    long other = gen_offset_mv() + (high ? -1 : 1) * gen_amplitude_mv() / 2;
+    long amp = high ? 2 * (mv - other) : 2 * (other - mv);
+    long off = (mv + other) / 2;
+    return amp >= 0 && gen_set_amplitude(amp) && gen_set_offset(off) ? SCPI_OK : ERR_RANGE;
+}
+
+static int s_high(const scpi_req_t *req) { return s_level(req, true); }
+static int s_low(const scpi_req_t *req) { return s_level(req, false); }
+static int q_high(const scpi_req_t *req, scpi_out_t *out) {
+    (void)req; scpi_out_sci(out, (gen_offset_mv() + gen_amplitude_mv() / 2) * 1e-3, 6); return SCPI_OK;
+}
+static int q_low(const scpi_req_t *req, scpi_out_t *out) {
+    (void)req; scpi_out_sci(out, (gen_offset_mv() - gen_amplitude_mv() / 2) * 1e-3, 6); return SCPI_OK;
+}
+
 static int s_value(const scpi_req_t *req) {
     double v;
     int what = (int)(intptr_t)req->ctx;
@@ -182,6 +203,19 @@ static int percent(const scpi_req_t *req, long *v) {
     if (!req->params[0]) return SCPI_ERR_MISSING_PARAM;
     if (!oscfmt_parse(req->params, "%", &d)) return SCPI_ERR_DATA_TYPE;
     *v = oscfmt_round(d);
+    return SCPI_OK;
+}
+
+static int s_edge(const scpi_req_t *req) {
+    double seconds;
+    if (gen_shape_now() != GEN_PULSE || gen_lent()) return ERR_STATE;
+    if (!req->params[0]) return SCPI_ERR_MISSING_PARAM;
+    if (!oscfmt_parse(req->params, "s", &seconds)) return SCPI_ERR_DATA_TYPE;
+    return gen_set_edge(req->ctx != NULL, seconds) ? SCPI_OK : ERR_RANGE;
+}
+
+static int q_edge(const scpi_req_t *req, scpi_out_t *out) {
+    scpi_out_sci(out, gen_edge(req->ctx != NULL), 8);
     return SCPI_OK;
 }
 
@@ -298,6 +332,10 @@ static const scpi_cmd_t cmds[] = {
     {":SOURce:FREQuency", s_value, q_value, (void *)(intptr_t)G_FREQ},
     {":SOURce:VOLTage", s_value, q_value, (void *)(intptr_t)G_AMP},
     {":SOURce:VOLTage:OFFSet", s_value, q_value, (void *)(intptr_t)G_OFFSET},
+    {":SOURce:VOLTage:HIGHt", s_high, q_high, NULL},
+    {":SOURce:VOLTage:LOW", s_low, q_low, NULL},
+    {":SOURce:PULSe:RISe", s_edge, q_edge, NULL},
+    {":SOURce:PULSe:FALL", s_edge, q_edge, (void *)1},
     {":SOURce:PULSe:DCYCle", s_duty, q_duty, NULL},
     {":SOURce:RAMP:SYMMetry", s_sym, q_sym, NULL},
     {":SOURce:UART", s_uart, NULL, NULL},

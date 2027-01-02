@@ -23,3 +23,13 @@ Loader 以 08002000 链接，MSP 为 2000FFF0，偏移 100 的两个小端字为
 ## V32 VE SPI1 A/B 扩展
 
 在空闲的救援模式下用 `:UBL:BIOS?` 查验已提交的应用格式，使用 `:UBL:BOOT?` 查询可用地址。上游导入与指定入口见 [SPI1 A/B](12-spi1-ab.md)。[原厂备份导入](02-stock-app-compatibility.md) 使用独立的 `:UBL:OWON?` 准入，再使用现有 APP 传输和结束命令。涉及原厂校验的查询可能同步读完 1536000 B SPI1 数据，主机应为查询预留至少 10 秒。
+
+## OpenHDS Desktop storage reads / 上位机只读备份
+
+The full VE SPI1 A/B APP advertises `BACKUP4` in the DATA field of `:SYST:CAP?`. Use USB and query `:SYST:BACKup:READ? <bank>,<offset>,<length>` with decimal byte counts. The response is an IEEE 488.2 definite-length block. Bank 0 is MCU flash (524288 bytes), 1 is SPI1 FPGA flash (2097152), and 2 is SPI0 data flash (8388608). The offset is relative to the chip. Reads must fit entirely within one chip and contain 1 to 2048 bytes. Busy resources or invalid ranges fail the request. The command cannot write storage.
+
+## Generator level protocol
+
+The full APP also exposes calibrated generator level aliases. `:SOURce:VOLTage:HIGHt?` and `:SOURce:VOLTage:LOW?` report the high and low levels derived from the stored Vpp and offset. Setting either level preserves the opposite level and updates the calibrated amplitude and offset together. Values are in volts. The existing `:SOURce:VOLTage` and `:SOURce:VOLTage:OFFSet` commands remain the canonical values.
+
+例如 `:SYST:BACK:READ? 0,0,2048` 读取 MCU 第一页。上位机需先查询能力，旧 APP 只通过 `:SYST:GATE:READ?` 读取 SPI1。暂停日志和其他写入后再备份，逐片读两次并比较。请妥善保管含序列号、校准值的文件。导出的 full.raw 必须和 layout.json 一起保存，不能直接烧写。

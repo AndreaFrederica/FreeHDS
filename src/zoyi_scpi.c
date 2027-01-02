@@ -87,6 +87,9 @@ static int q_cap(const scpi_req_t *req, scpi_out_t *out) {
     scpi_out_str(out, ",OPENOSC=" OPENOSC_LEVEL ",CHAN=2,REC=");
     scpi_out_int(out, (long)scope_depth_max());
     scpi_out_str(out, ",INTL=AUTO,PAR=0,UPL=0,INST=0,DATA=WAVE;ENV;VIEW;MEAS;DEC;CONT;MENU;FILES;CLOCK;VWARN;RSSI;REF;PROF");
+#if defined(UBL_SPI1_AB) && defined(FLASH_FOR_APP)
+    scpi_out_str(out, ";BACKUP4;PULSEEDGE");
+#endif
     scpi_out_str(out, scope_can_segments() ? ";SEGM,CAL=ZERO" : ",CAL=ZERO");
     return SCPI_OK;
 }

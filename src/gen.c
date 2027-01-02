@@ -195,22 +195,43 @@ static void load_ramp(int sym) {
     loaded = true;
 }
 
-// Pulse as stock: rise edge, high, fall edge, low in one 8192-entry period. Our edges are 20 ns, from 5 MHz 10 % of the
-// period, never under 10 ns: shorter ones snap to the DAC's 8 ns grid (1.6 ns jitter at 8 MHz; measured 2026-12-02).
-static void load_pulse(int pct) {
+// Requested 10-90% times, in seconds. Zero retains the original automatic edge.
+// Limit each ramp separately so both fit even after a frequency or duty change.
+static double pulse_seconds[2];
+
+static double edge_limit(void) {
+    int shorter = duty < 50 ? duty : 100 - duty;
+    return 0.00625 * shorter / freq;
+}
+
+static int edge_points(double t) {
+    if (t > 0) {
+        double limit = edge_limit();
+        if (t > limit) t = limit;
+        int n = (int)(1.25 * TABLE_LEN * freq * t + 0.5);
+        return n > 0 ? n : 1;
+    }
     double es = 20e-9;
     if (es > 0.1 / freq) es = 0.1 / freq;
     if (es < 10e-9) es = 10e-9;
-    int edge = (int)(8192.0 * freq * es + 0.5);
-    if (edge < 1) edge = 1;
-    int high = (int)(8192L * pct / 100) - edge;
+    int n = (int)(TABLE_LEN * freq * es + 0.5);
+    return n > 0 ? n : 1;
+}
+
+static void load_pulse(int pct) {
+    double up = shape == GEN_SQUARE ? 0 : pulse_seconds[0];
+    double down = shape == GEN_SQUARE ? 0 : pulse_seconds[1];
+    int rise = edge_points(up), fall = edge_points(down);
+    int high = TABLE_LEN * pct / 100 - (rise + fall) / 2;
     if (high < 0) high = 0;
-    if (high > 8192 - 2 * edge) high = 8192 - 2 * edge;  // the four parts always fill exactly 8192 entries
-    int low = 8192 - 2 * edge - high;
+    if (high > TABLE_LEN - rise - fall) high = TABLE_LEN - rise - fall;
+    int low = TABLE_LEN - rise - fall - high;
+    // Preserve the old automatic ramps, which excluded the last endpoint.
+    int ru = rise + (up == 0), fd = fall + (down == 0);
     table_start();
-    for (int i = 0; i < edge; i++) table_put((uint16_t)((long)(i + 1) * 0x3FFF / (edge + 1)));
+    for (int i = 0; i < rise; i++) table_put((uint16_t)((long)(i + 1) * 0x3FFF / ru));
     for (int i = 0; i < high; i++) table_put(0x3FFF);
-    for (int i = 0; i < edge; i++) table_put((uint16_t)(0x3FFF - (long)(i + 1) * 0x3FFF / (edge + 1)));
+    for (int i = 0; i < fall; i++) table_put((uint16_t)(0x3FFF - (long)(i + 1) * 0x3FFF / fd));
     for (int i = 0; i < low; i++) table_put(0);
     for (int r = 0x8C; r <= 0x8E; r++) fpga_write((uint8_t)r, 0);
     loaded = true;
@@ -386,6 +407,20 @@ bool gen_set_duty(int pct) {
 }
 
 int gen_duty(void) { return duty; }
+
+bool gen_set_edge(bool falling, double seconds) {
+    if (shape != GEN_PULSE || gen_lent()) return false;
+    if (seconds != 0 && !(seconds >= 8e-9 && seconds * freq >= 0.8 / TABLE_LEN && seconds <= edge_limit() * 1.000000001))
+        return false;
+    pulse_seconds[falling] = seconds;
+    if (loaded) load_pulse(duty);
+    return true;
+}
+
+double gen_edge(bool falling) {
+    int intervals = edge_points(pulse_seconds[falling]) + (pulse_seconds[falling] == 0);
+    return 0.8 * intervals / (TABLE_LEN * freq);
+}
 
 // GEN_ARB's table again, with its frequency and the levels' flatness at it
 static void reload_arb(void) {

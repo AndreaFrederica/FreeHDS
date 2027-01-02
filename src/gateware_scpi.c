@@ -112,6 +112,32 @@ static int q_read(const scpi_req_t *req, scpi_out_t *out) {
     return SCPI_OK;
 }
 
+#if defined(UBL_SPI1_AB) && defined(FLASH_FOR_APP)
+#include "dataflash.h"
+#include "res.h"
+
+// Storage-relative offsets only. Never interpret a host value as a CPU pointer.
+static int q_backup(const scpi_req_t *req, scpi_out_t *out) {
+    const char *p = req->params;
+    uint32_t bank, addr, n;
+    static const uint32_t size[] = {0x80000U, FF_SIZE, DF_SIZE};
+    if (!number(&p, &bank) || bank >= 3 || !number(&p, &addr) || !number(&p, &n) ||
+        !at_end(p) || !n || n > READ_MAX || addr > size[bank] - n) return SCPI_ERR_ILLEGAL_VALUE;
+    if (gwi_active() || ff_active() || !res_readback_may_start()) return SCPI_ERR_EXEC;
+    uint8_t *b = (uint8_t *)deep_buffer();
+    if (bank == 0) {
+        memcpy(b, (const void *)(uintptr_t)(0x08000000U + addr), n);
+    } else if (bank == 1) {
+        if (!ff_read(addr, b, n)) return SCPI_ERR_EXEC;
+    } else {
+        if (df_info()->state != DF_READY || df_busy()) return SCPI_ERR_EXEC;
+        df_read(addr, b, n);
+    }
+    scpi_out_block(out, b, n);
+    return SCPI_OK;
+}
+#endif
+
 static bool may_write(void) { return gw->power_ok() && !gwi_active(); }  // an install owns the flash between its jobs too
 
 // A host wrote the FPGA's flash itself: the automatic install leaves that alone from now on (gwauto.h)
@@ -390,6 +416,9 @@ static const scpi_cmd_t cmds[] = {
     {":SYSTem:GATEware:INFO", NULL, q_info, NULL},
     {":SYSTem:GATEware:STATe", NULL, q_state, NULL},
     {":SYSTem:GATEware:CRC", s_crc, NULL, NULL},
+#if defined(UBL_SPI1_AB) && defined(FLASH_FOR_APP)
+    {":SYSTem:BACKup:READ", NULL, q_backup, NULL},
+#endif
     {":SYSTem:GATEware:READ", NULL, q_read, NULL},
     {":SYSTem:GATEware:KEEP", s_keep, NULL, NULL},
     {":SYSTem:GATEware:REStore", s_restore, NULL, NULL},

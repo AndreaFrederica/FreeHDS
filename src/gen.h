@@ -39,6 +39,8 @@ int gen_symmetry(void);
 bool gen_uart(const char *text, long baud);  // ours: 8N1 frames of text (1-64 bytes) as a decode test source
 bool gen_set_duty(int pct);       // pulse: high time in percent, 1-99 (stock's :FUNCtion:DTYCycle)
 int gen_duty(void);
+bool gen_set_edge(bool falling, double seconds);  // pulse only, 0 restores automatic timing
+double gen_edge(bool falling);  // nominal 10-90% time of the programmed ramp
 bool gen_set_arb(int w);          // the library shape GEN_ARB plays (enum genwave); false for an unknown one
 int gen_arb(void);
 // GEN_ARB plays the host's table (genuser.h) instead: false while none is loaded. gen_set_arb goes back to the library.

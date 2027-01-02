@@ -340,6 +340,16 @@ class HDS25S:
         except HDS25SError as e:
             raise HDS25SError(f"{cmd!r}: {e}") from None
 
+    def backup_read(self, bank: int, offset: int, length: int) -> bytes:
+        """Read one storage-relative block from a full VE APP advertising BACKUP4."""
+        sizes = (0x80000, 0x200000, 0x800000)
+        if bank not in range(3) or not 1 <= length <= 2048 or not 0 <= offset <= sizes[bank] - length:
+            raise ValueError("invalid storage range")
+        data = self.query_ieee(f":SYST:BACK:READ? {bank},{offset},{length}")
+        if len(data) != length:
+            raise HDS25SError("short backup block")
+        return data
+
     # --- scope (OpenOSC's names: TIM, CHAN<n>, TRIG, ACQ, WAV; values in SI units) ---------------------
 
     def idn(self) -> str:
@@ -651,15 +661,18 @@ class HDS25S:
                "ampl_v": f("SOUR:VOLT?"), "offs_v": f("SOUR:VOLT:OFFS?")}
         if mode == "PULS":
             out["duty_pct"] = f("SOUR:PULS:DCYC?")
+            if "PULSEEDGE" in self.query("SYST:CAP?").partition("DATA=")[2].split(",")[0].split(";"):
+                out["rise_s"] = f("SOUR:PULS:RIS?")
+                out["fall_s"] = f("SOUR:PULS:FALL?")
         if mode == "RAMP":
             out["symmetry_pct"] = f("SOUR:RAMP:SYMM?")
         return out
 
     def awg_set(self, mode: str | None = None, freq: float | None = None, ampl: float | None = None,
                 offs: float | None = None, output: bool | None = None, *, duty: float | None = None,
-                symmetry: float | None = None):
+                symmetry: float | None = None, rise_s: float | None = None, fall_s: float | None = None):
         """Volts (Vpp) and Hz. mode: one of AWG_MODES; it leaves the output as it is. duty applies to PULS,
-        symmetry to RAMP."""
+        symmetry to RAMP. Pulse rise and fall are in seconds (0 restores automatic timing)."""
         if mode is not None:
             self.write(f"SOUR:FUNC {mode}")
         if freq is not None:
@@ -670,6 +683,9 @@ class HDS25S:
             self.write(f"SOUR:VOLT:OFFS {_num(offs)}")
         if duty is not None:
             self.write(f"SOUR:PULS:DCYC {_num(duty)}")
+        for edge, seconds in (("RIS", rise_s), ("FALL", fall_s)):
+            if seconds is not None:
+                self.write(f"SOUR:PULS:{edge} {seconds:.12e}")
         if symmetry is not None:
             self.write(f"SOUR:RAMP:SYMM {_num(symmetry)}")
         if output is not None:

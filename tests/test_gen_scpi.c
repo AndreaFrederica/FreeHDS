@@ -81,6 +81,13 @@ bool gen_set_duty(int pct) {
     duty = pct;
     return true;
 }
+static double edges[2];
+bool gen_set_edge(bool fall, double t) {
+    if (!(t >= 0 && t <= 1)) return false;
+    edges[fall] = t;
+    return true;
+}
+double gen_edge(bool fall) { return edges[fall]; }
 int gen_duty(void) { return duty; }
 bool gen_set_freq(double hz) {
     if (hz <= 0 || hz > 25e6) return false;
@@ -347,6 +354,12 @@ int main(void) {
     CHECK(err_of("OUTP:LOAD x") == SCPI_ERR_DATA_TYPE);
     CHECK(err_of("OUTP:LOAD") == SCPI_ERR_MISSING_PARAM);
 
+    CHECK(err_of("SOUR:FUNC PULS") == 0);
+    CHECK(err_of("SOUR:PULS:RIS 200ns") == 0);
+    CHECK(err_of("SOUR:PULS:FALL 4e-7") == 0);
+    CHECK(expect("SOUR:PULS:RIS?", "2.00000000e-07\n"));
+    CHECK(expect("SOUR:PULS:FALL?", "4.00000000e-07\n"));
+    CHECK(err_of("SOUR:PULS:FALL -1") == -222);
     // duty (pulse), symmetry (ramp), the UART source
     CHECK(err_of("SOUR:PULS:DCYC 25") == 0 && duty == 25);
     CHECK(expect("SOUR:PULS:DCYC?", "25\n"));

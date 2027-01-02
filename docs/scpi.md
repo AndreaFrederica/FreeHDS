@@ -145,6 +145,7 @@ Errors, as OpenOSC's: an unknown path or a name not offered `-224`, a number not
 | `SOUR:FREQ <Hz>`, `?` | Up to 25 MHz for the sine (stock 10), 10 MHz square and pulse (stock 5), 1 MHz ramp and triangle; a shape change lowers it to the shape's limit. `MHz` is mega here (SCPI's `MHZ`). While `ARB` plays the host's table, as OpenOSC: it sets `SOUR:ARB:SRAT` to round(f x points) (`-222` past its range) and `?` replies rate / points; the shapes' own frequency stays |
 | `SOUR:VOLT <Vpp>`, `?` | Amplitude at the load (`2`, `500mV`; `OUTP:LOAD`), from the unit's calibration record |
 | `SOUR:VOLT:OFFS <V>`, `?` | Ours: the offset, at the load |
+| `SOUR:PULS:RIS <s>`, `?` and `SOUR:PULS:FALL <s>`, `?` | Pulse rise (10–90%) and fall (90–10%) in seconds. Full builds advertise `PULSEEDGE` in `SYST:CAP?`. Set in pulse mode. Use 0 to restore automatic timing. Manual range is max(8 ns, period/10240) through 62.5% of the shorter high or low time. The 8192-point table rounds each ramp and limits it again when frequency or duty changes. Queries return nominal programmed times. Analog bandwidth and DAC timing affect the physical output. Settings last until restart. |
 | `SOUR:PULS:DCYC <%>`, `?` | The pulse's high time, 1-99 % (OpenOSC's duty, on its square) |
 | `SOUR:RAMP:SYMM <%>`, `?` | Ours: the ramp's rising part, 0-100 % (100 a rising sawtooth, 50 a triangle) |
 | `SOUR:UART <baud>,"<text>"` | Ours: 8N1 frames of the text (1-64 bytes) plus 12 idle bits, a test source for serial decode |
