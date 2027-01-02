@@ -151,7 +151,9 @@ static void both(int a, int b, float d) {
 }
 
 // DEC:PROT <p>, the screen's capture, then DEC:DATA?: the items' text column joined by spaces ("48 69 0A"), "NONE" for none, "error" for NAN
-static char dec_text[256], dec_rows[512];
+// A CAN record may fill a whole reply. Each extracted column is shorter
+// than the original block including separators.
+static char dec_text[sizeof reply], dec_rows[sizeof reply];
 static const char *dec(const char *proto) {
     char line[48];
     snprintf(line, sizeof line, ":DECode:PROTocol %s", proto);
@@ -170,6 +172,11 @@ static const char *dec(const char *proto) {
         const char *last = p;
         for (const char *c = p; c < e; c++)
             if (*c == ',') last = c + 1;
+        if (last == p || t + (size_t)(e - last) + 1 >= sizeof dec_text ||
+            w + (size_t)(last - p) >= sizeof dec_rows) {
+            CHECK(0 && "malformed or oversized decode row");
+            return "bad row";
+        }
         t += (size_t)snprintf(dec_text + t, sizeof dec_text - t, "%s%.*s", t ? " " : "", (int)(e - last), last);
         w += (size_t)snprintf(dec_rows + w, sizeof dec_rows - w, "%s%.*s", w ? ";" : "", (int)(last - 1 - p), p);
         p = *e ? e + 1 : e;

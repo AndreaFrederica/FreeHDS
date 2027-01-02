@@ -640,11 +640,33 @@ static void stop_place(void) {
         scope_window(&w);
         int n = deep_read(1, rec1, DEEP_LEN);
         CHECK(n > 4000);
-        // The sine fitted to the record, then its distance from the level at the trigger, in values
-        double turn = 2 * M_PI * 125e6 / w.rate_hz / sig[0].period, s = 0, c = 0;
-        for (int i = 0; i < n; i++) s += rec1[i] * sin(turn * i), c += rec1[i] * cos(turn * i);
-        s *= 2.0 / n, c *= 2.0 / n;
-        double v = s * sin(turn * w.trig) + c * cos(turn * w.trig), slope = turn * (s * cos(turn * w.trig) - c * sin(turn * w.trig));
+        // Fit the actual sampled record, including the half-count DC offset.
+        // Over a non-integral number of periods sin, cos and DC are not
+        // orthogonal. Dropping DC alone biases the slow crossing by ~0.13 samples.
+        double turn = 2 * M_PI * 125e6 / w.rate_hz / sig[0].period;
+        double ss = 0, cc = 0, scross = 0, sy = 0, cy = 0, sum_s = 0, sum_c = 0, sum_y = 0;
+        for (int i = 0; i < n; i++) {
+            double si = sin(turn * i), co = cos(turn * i);
+            ss += si * si;
+            cc += co * co;
+            scross += si * co;
+            sy += si * rec1[i];
+            cy += co * rec1[i];
+            sum_s += si;
+            sum_c += co;
+            sum_y += rec1[i];
+        }
+        ss -= sum_s * sum_s / n;
+        cc -= sum_c * sum_c / n;
+        scross -= sum_s * sum_c / n;
+        sy -= sum_s * sum_y / n;
+        cy -= sum_c * sum_y / n;
+        double det = ss * cc - scross * scross;
+        CHECK(det > 0);
+        double s = (cc * sy - scross * cy) / det, c = (ss * cy - scross * sy) / det;
+        double dc = (sum_y - s * sum_s - c * sum_c) / n;
+        double v = dc + s * sin(turn * w.trig) + c * cos(turn * w.trig);
+        double slope = turn * (s * cos(turn * w.trig) - c * sin(turn * w.trig));
         double off = fabs((v - 10) / slope);
         if (off > 0.3 || (slope < 0) != falling)
             printf("stop %u: %.2f values from the crossing, slope %.1f\n", k, off, slope);
