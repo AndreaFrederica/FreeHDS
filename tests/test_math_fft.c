@@ -114,6 +114,14 @@ static void compare_modes(void) {
         }
     }
     CHECK(mf_project(&w, a, b, 151) < w.db[137] && mf_project(&w, a, b, 151) > w.db[138]);
+    // Every bin must put its marker on the column actually containing it.
+    for (int width = MF_COLS; width <= n / 2; width += (width == MF_COLS ? 212 : width)) {
+        int start = (n / 2 - width) / 3;
+        for (int k = 0; k < width; ++k) {
+            int x = mf_x(start + k, start, start + width);
+            CHECK(x >= 0 && x < MF_COLS && x * width / MF_COLS <= k && k < (x + 1) * width / MF_COLS);
+        }
+    }
     for (int i = 0; i < 41; ++i) mf_waterfall(&w, a, b);
     CHECK(w.rows == MF_ROWS && w.head == 41 % MF_ROWS && w.history[0][MF_WIDTH / 4]);
     for (int i = 0; i <= 7; ++i) {

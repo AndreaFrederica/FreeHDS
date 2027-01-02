@@ -123,7 +123,9 @@ int mf_column(const struct mf_workspace *w, int first, int end, int x, int width
 int mf_x(int bin, int first, int end) {
     int width = end - first;
     if (width < MF_COLS) return (bin - first) * MF_COLS / width;
-    return ((bin - first) * 2 + 1) * MF_COLS / (2 * width);
+    // Invert the half-open groups in mf_column. The centre of a bin
+    // can round to its neighbour for non-integral bins per pixel.
+    return ((bin - first + 1) * MF_COLS - 1) / width;
 }
 
 int16_t mf_project(const struct mf_workspace *w, int first, int end, int x) {

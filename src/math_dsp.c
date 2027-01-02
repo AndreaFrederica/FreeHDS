@@ -300,10 +300,30 @@ static inline void finish_column(struct mx_lane *l, unsigned op, unsigned histor
     *d = c;
 }
 
+// A missing operand breaks the time series. The next valid interval must
+// not differentiate, integrate or smooth across that gap. Keep biquad
+// coefficients (including inv_q in last), discard only active history.
+static inline void discontinuity(struct mx_filter *f) {
+    if (!f->filled) return;
+    f->head = f->filled = 0;
+    f->sum = f->compensation = f->state = f->z = 0;
+}
+
 static inline float pipeline(struct mx_filter *state, const struct mx_engine *e,
-                             struct mx_formula f, float x, float y, float ref) {
+                             struct mx_formula f, float x, float y, float ref, bool missing) {
+    if (missing) {
+        discontinuity(state);
+        if (f.post) discontinuity(state + 1);
+        return BAD;
+    }
     float v = evaluate(state, f.op, x, y, ref, e, e->dc[f.source]);
-    if (f.post && OK(v)) v = evaluate(state + 1, f.post, v, 0, 0, e, 0);
+    if (f.post) {
+        if (!OK(v)) {
+            discontinuity(state + 1);
+            return BAD;
+        }
+        v = evaluate(state + 1, f.post, v, 0, 0, e, 0);
+    }
     return OK(v) && ABS(v) <= 1e16f ? v : BAD;
 }
 
@@ -322,8 +342,8 @@ float mx_replay_value(struct mx_engine *e, int k,
     if (!f.op || e->lane[k].blocked) return BAD;
     if (mx_binary(f.op)) ch2 = aligned;
     float x = f.source ? ch2 : ch1, y = f.source ? ch1 : ch2;
-    if ((f.op != MX_REF && !OK(x)) || (mx_binary(f.op) && !OK(y))) return BAD;
-    return pipeline(e->lane[k].filter, e, f, x, y, ref);
+    bool missing = (f.op != MX_REF && !OK(x)) || (mx_binary(f.op) && !OK(y));
+    return pipeline(e->lane[k].filter, e, f, x, y, ref, missing);
 }
 
 void mx_feed(struct mx_engine *e, int col, float ch1, float ch2, float ref, unsigned clipped) {
@@ -359,11 +379,11 @@ CODE_PATH(HOT) void mx_feed_pair(struct mx_engine *e, int col, float ch1, float 
             edges(&e->volts, x, i);
             edges(&e->current, a, i);
         }
-        float v = missing ? BAD : pipeline(l->filter, e, f, x, y, ref);
+        float v = pipeline(l->filter, e, f, x, y, ref, missing);
         if (!OK(v)) {
             // A derivative or polynomial fit has a short invalid prefix.
             bool warm = f.op == MX_DIFF || f.op == MX_SDIFF || f.op == MX_SG ||
-                        f.post == MX_DIFF || f.post == MX_SDIFF || f.post == MX_SG;
+                        (l->filter[1].filled && (f.post == MX_DIFF || f.post == MX_SDIFF || f.post == MX_SG));
             if (missing) s->flags |= MX_GAP;
             else if (!warm || s->n) s->flags |= MX_DOMAIN;
             s->invalid++;

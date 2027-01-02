@@ -160,6 +160,47 @@ static void power(void) {
     CHECK(!mx_align(a, b, 1024, &r));
 }
 
+static void broken_series(void) {
+    p = mx_defaults();
+    p.cutoff = 10;
+    // A gap across two replay chunks must behave like the same gap in the
+    // display pipeline. A large jump either side is not a very fast edge.
+    static const int methods[] = {MX_DIFF, MX_SDIFF, MX_SG, MX_BOX, MX_RMS, MX_EMA, MX_MEDIAN, MX_LP, MX_INT};
+    for (unsigned i = 0; i < sizeof methods / sizeof *methods; ++i) {
+        int post = methods[i];
+        begin(MX_DIV, post, MX_PASS, 100);
+        for (int j = 0; j < 12; ++j) mx_feed(&e, j, j < 6 ? 1 : 40, j == 5 ? 0 : 1, 0, 0);
+        mx_end(&e);
+        CHECK(e.lane[0].stats.flags == MX_DOMAIN);
+        CHECK(e.lane[1].stats.n == 12 && !e.lane[1].stats.flags);
+        mx_replay_begin(&e);
+        for (int j = 0; j < 12; ++j) {
+            float v = mx_replay_value(&e, 0, j < 6 ? 1 : 40, 1, j == 5 ? 0 : 1, 0);
+            struct mx_span s = e.lane[0].span[j];
+            CHECK(isnan(v) ? s.hi < s.lo : s.lo == v && s.hi == v);
+            if (j < 5) continue;
+            int warm = post == MX_DIFF ? 1 : post == MX_SDIFF || post == MX_SG ? 4 : 0;
+            if (j < 6 + warm) CHECK(isnan(v));
+            else if (post == MX_DIFF || post == MX_SDIFF) CHECK(v == 0);
+            else if (post == MX_INT) NEAR(v, (j - 6) * 0.4f, 1e-5f);
+            else NEAR(v, 40, 1e-5f);
+        }
+    }
+    begin(MX_DIV, MX_DIFF, MX_DIFF, 100);
+    mx_feed(&e, 0, 1, 0, 0, 0);
+    mx_end(&e);
+    CHECK(e.lane[0].stats.flags == (MX_DOMAIN | MX_EMPTY));
+    CHECK(e.lane[1].stats.flags == MX_EMPTY);
+    begin(MX_DIFF, MX_BOX, MX_PASS, 100);
+    mx_feed(&e, 0, 1, 0, 0, 0);
+    mx_feed(&e, 1, 2, 0, 0, 0);
+    mx_feed(&e, 2, NAN, 0, 0, 0);
+    mx_feed(&e, 3, 40, 0, 0, 0);
+    mx_feed(&e, 4, 39, 0, 0, 0);
+    mx_end(&e);
+    CHECK(e.lane[0].stats.n == 2 && e.lane[0].span[4].lo == -100);
+}
+
 static void independent_skew(void) {
     // Binary maths uses the aligned CH2. CH2 alone uses the original
     // samples, original clip flag and has no artificial gap at either end.
@@ -181,7 +222,7 @@ static void independent_skew(void) {
 }
 
 int main(void) {
-    arithmetic(); dsp(); power(); independent_skew();
+    arithmetic(); dsp(); power(); independent_skew(); broken_series();
     for (int i = -36; i <= 54; ++i) CHECK(mx_ceil(mx_step(i)) == i);
     CHECK(mx_params_valid(&p));
     p.cutoff = NAN;
