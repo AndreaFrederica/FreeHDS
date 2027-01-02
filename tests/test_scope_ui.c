@@ -1741,6 +1741,63 @@ static void test_math_channel(void) {
           "identical input voltages cancel after range, probe and position conversion");
     CHECK(math_uart_polls > 1, "long calculations service the bridge input queue");
     verify_math_frame(MX_SUB);
+    struct math_setup original = math_cfg;
+    unsigned saved_reads = analysis_reads;
+    scope_ui_hold(KEY_MEASURE, now); frame();
+    CHECK(!strcmp(drawn.key_value[1], "LPF(1-2)") && !strcmp(drawn.key_value[3], "Power"), "quick presets");
+    key(KEY_RIGHT); frame();
+    CHECK(!strcmp(drawn.key_value[0], "Abs(1-2)"), "second bank");
+    verify_math_frame(3050);
+    key(KEY_BACK); frame();
+    CHECK(!memcmp(&math_cfg, &original, sizeof original) && analysis_reads == saved_reads,
+          "cancel presets without a capture or a settings change");
+    key(KEY_F1); key(KEY_F3); key(KEY_F2); frame();
+    CHECK(math_cfg.expr[0].op == MX_SUB && math_cfg.expr[0].post == MX_LP && analysis_math_ready(), "low-pass difference");
+    math_change_op(1, MX_PASS);
+    math_panel_focus(1);
+    math_cfg.expr[1].source = 1;
+    math_cfg.params.taps = 11;
+    math_cfg.params.cutoff = 2500;
+    struct math_setup before_preset = math_cfg;
+    for (int page = 0; page < 2; ++page) {
+        const int ops[2][4] = {{MX_SUB, MX_SUB, MX_SUB, MX_POWER}, {MX_SUB, MX_LP, MX_SDIFF, MX_ACINT}};
+        const int posts[2][4] = {{0, MX_LP, MX_RMS, 0}, {MX_ABS, 0, 0, 0}};
+        for (int i = 0; i < 4; ++i) {
+            math_cfg = before_preset;
+            scope_ui_hold(KEY_MEASURE, now);
+            if (page) key(KEY_DOWN);
+            key(KEY_F1 + i); frame();
+            CHECK(math_cfg.expr[1].op == ops[page][i] && math_cfg.expr[1].post == posts[page][i] &&
+                  math_cfg.expr[1].source == (page && i) && math_valid(&math_cfg), "M2 preset %d/%d", page, i);
+            CHECK(!memcmp(math_cfg.expr, before_preset.expr, sizeof math_cfg.expr[0]) &&
+                  !memcmp(&math_cfg.params, &before_preset.params, sizeof math_cfg.params) &&
+                  math_panel_lane() == 1 && analysis_math_ready(), "preset preserves M1 and shared parameters");
+            verify_math_frame(3060 + 4 * page + i);
+        }
+    }
+    math_cfg = original;
+    math_panel_focus(0);
+    analysis_math_restart(); frame();
+    math_panel_page(M_PAGE_CURSORS);
+    for (int x = 0; x < 300; x += 299) {
+        math_panel_set_markers(x, x); frame();
+        verify_math_frame(3100 + x);
+        int row = 42;
+        CHECK(gfx_get(x ? 282 : 12, row) == UI_PINK && gfx_get(x ? 296 : 26, row) == UI_TEXT,
+              "both coincident labels fit at x=%d", x);
+    }
+    math_panel_set_markers(80, 220);
+    math_panel_page(M_PAGE_SEARCH);
+    math_cfg.params.threshold = 1e6f;
+    analysis_math_restart(); frame();
+    key(KEY_RIGHT); frame(); verify_math_frame(3110);
+    int ma, mb;
+    math_panel_markers(&ma, &mb);
+    CHECK(ma == 80 && mb == 220 && !scope_work.math.dsp.lane[0].stats.events && gfx_get(90, 57) != UI_PINK,
+          "empty event list has no invented timestamp or cursor");
+    math_cfg = original;
+    math_panel_focus(0);
+    analysis_math_restart(); frame();
     key(KEY_BACK); key(KEY_F4); key(KEY_UP); frame();
     CHECK(drawn_menu && drawn_menu->depth == 1 && ui_menu_item(drawn_menu)->kind == UI_ITEM_MENU, "Analyze > MATH");
     verify_math_frame(3001);

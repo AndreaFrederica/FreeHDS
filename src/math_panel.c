@@ -16,7 +16,7 @@
 #define DSP DATA.dsp
 #define OK(x) __builtin_isfinite(x)
 #define COUNT(x) (int)(sizeof(x) / sizeof((x)[0]))
-enum edit_mode { EDIT_NONE, EDIT_FUNCTION, EDIT_PARAMETER, EDIT_TOOLS, EDIT_CONFIRM };
+enum edit_mode { EDIT_NONE, EDIT_FUNCTION, EDIT_PARAMETER, EDIT_TOOLS, EDIT_CONFIRM, EDIT_PRESET };
 enum parameter {
     SOURCE, POST, FREQUENCY, QUALITY, TAPS, GAIN, BIAS, DB_REF, SENSE, OHMS, DESKEW, SLOT, EVENT, THRESHOLD,
     PARAM_COUNT
@@ -28,7 +28,7 @@ enum action {
 static struct {
     bool focus, fine, dirty;
     uint8_t lane, page, edit, param, action, cursor, target;
-    int16_t x[2];
+    int16_t x[2], event_x;
     const char *notice;
 } ui = {.x = {80, 220}};
 
@@ -46,6 +46,16 @@ static const char *const actions[] = {
 static const char *const slots[] = {"R1", "R2", "R3", "R4"};
 static const uint8_t groups[] = {MX_FFT, MX_ADD, MX_RSUB, MX_INV, MX_DIFF, MX_RMS, MX_LP, MX_POWER, MX_REF, MX_IMPEDANCE, MX_COUNT};
 static const char *const categories[] = {"Spectrum", "Classic", "Two inputs", "Transform", "Calculus", "Trend", "Filter", "Power / match", "Reference", "Impedance"};
+
+// The two banks name the complete formula before any key is pressed.
+// Changing lanes or backing out never applies an intermediate expression.
+static const struct {
+    const char *name;
+    uint8_t op, post;
+} presets[2][4] = {
+    {{"CH1-CH2", MX_SUB, 0}, {"LPF(1-2)", MX_SUB, MX_LP}, {"RMS(1-2)", MX_SUB, MX_RMS}, {"Power", MX_POWER, 0}},
+    {{"Abs(1-2)", MX_SUB, MX_ABS}, {"LPF", MX_LP, 0}, {"Smooth d/dt", MX_SDIFF, 0}, {"AC integral", MX_ACINT, 0}},
+};
 
 static int limit(int x, int lo, int hi) { return x < lo ? lo : x > hi ? hi : x; }
 static int cycle(int n, int d, int total) { return (n + d + total) % total; }
@@ -88,6 +98,7 @@ void math_panel_focus(int lane) {
 void math_panel_page(int page) {
     if ((unsigned)page >= COUNT(pages)) return;
     ui.page = (uint8_t)page;
+    if (page == M_PAGE_SEARCH) ui.event_x = -1;
     ui.edit = EDIT_NONE;
     ui.notice = NULL;
     ui.dirty = true;
@@ -97,6 +108,25 @@ void math_panel_tools(void) {
     ui.edit = EDIT_TOOLS;
     ui.notice = NULL;
     ui.dirty = true;
+}
+
+void math_panel_presets(void) {
+    ui.target = 0;
+    ui.edit = EDIT_PRESET;
+    ui.notice = NULL;
+    ui.dirty = true;
+}
+
+static void apply_preset(unsigned n) {
+    const unsigned op = presets[ui.target][n].op;
+    unsigned post = presets[ui.target][n].post;
+    math_change_op(ui.lane, op);
+    selected()->post = (uint8_t)post;  // also when the first operation was unchanged
+    math_cfg.div[ui.lane] = M_AUTO;
+    math_cfg.position[ui.lane] = 0;
+    if (!ui.lane) math_cfg.legacy = 0;
+    math_panel_page(op == MX_POWER ? M_PAGE_POWER : M_PAGE_TRACE);
+    analysis_math_restart();
 }
 
 static bool has_op(int op) { return selected()->op == op || selected()->post == op; }
@@ -211,15 +241,23 @@ static void change_op(int d, bool category) {
     analysis_math_restart();
 }
 
+static bool hit_at(const struct mx_lane *l, int x) {
+    return x >= 0 && x < MX_COLS && (l->hits[x / 8] & (1U << (x % 8)));
+}
+
+static int current_event(const struct mx_lane *l) {
+    return hit_at(l, ui.event_x) ? ui.event_x : l->stats.first;
+}
+
 static void go_event(int d) {
     if (!can_read()) return;
-    struct mx_lane *l = &DSP.lane[ui.lane];
-    int x = ui.x[0];
+    const struct mx_lane *l = &DSP.lane[ui.lane];
+    int x = current_event(l);
+    if (x < 0) return;
     for (int i = 0; i < MX_COLS; ++i) {
         x = cycle(x, d, MX_COLS);
-        if (l->hits[x / 8] & (1U << (x % 8))) { ui.x[0] = (int16_t)x; return; }
+        if (hit_at(l, x)) { ui.event_x = (int16_t)x; return; }
     }
-    ui.notice = "No match in view";
 }
 
 static void execute(bool full) {
@@ -253,7 +291,7 @@ static void execute(bool full) {
         ui.page = M_PAGE_ALIGN;
         analysis_math_restart();
         break;
-    case FIND: ui.page = M_PAGE_SEARCH; go_event(1); break;
+    case FIND: ui.page = M_PAGE_SEARCH; ui.event_x = -1; break;
     case FULL:
         if (full) analysis_key(KEY_BACK);
         else analysis_math_open();
@@ -272,7 +310,10 @@ static bool editor_key(int key, bool full, int d) {
     if (key == KEY_BACK) { ui.edit = EDIT_NONE; return true; }
     bool arrow = key >= KEY_UP && key <= KEY_RIGHT;
     bool horiz = key == KEY_LEFT || key == KEY_RIGHT;
-    if (ui.edit == EDIT_CONFIRM) {
+    if (ui.edit == EDIT_PRESET) {
+        if (arrow) ui.target ^= 1;
+        else if (key >= KEY_F1 && key <= KEY_F4) apply_preset((unsigned)(key - KEY_F1));
+    } else if (ui.edit == EDIT_CONFIRM) {
         if (key == KEY_F4) {
             if (ui.action == SAVE_MATH) {
                 ui.notice = math_save_reference(ui.target, ui.lane);
@@ -287,7 +328,7 @@ static bool editor_key(int key, bool full, int d) {
     } else if (ui.edit == EDIT_FUNCTION) {
         if (arrow) change_op(d, horiz);
         else if (key == KEY_F1 || key == KEY_F2) change_op(key == KEY_F1 ? -1 : 1, true);
-        else if (key == KEY_F3) edit_params();
+        else if (key == KEY_F3) math_panel_presets();
         else if (key == KEY_F4) ui.edit = EDIT_NONE;
     } else if (ui.edit == EDIT_PARAMETER) {
         if (horiz) change_param(d);
@@ -334,7 +375,7 @@ SLOW bool math_panel_key(int key, unsigned repeat, bool full) {
         int count = selected()->op == MX_POWER ? 6 : mx_binary(selected()->op) ? 5 : 4;
         ui.page = (uint8_t)cycle(ui.page, 1, count);
         if (ui.page == M_PAGE_POWER && selected()->op != MX_POWER) ui.page = M_PAGE_ALIGN;
-        if (ui.page == M_PAGE_SEARCH) go_event(1);
+        if (ui.page == M_PAGE_SEARCH) ui.event_x = -1;
         return true;
     }
     if (key == KEY_F4) { math_panel_tools(); return true; }
@@ -372,12 +413,19 @@ SLOW bool math_panel_key(int key, unsigned repeat, bool full) {
 
 static void card_labels(ui_key_t k[4], bool full) {
     unsigned c = colour(ui.lane);
+    if (ui.edit == EDIT_PRESET) {
+        for (int i = 0; i < 4; ++i) {
+            const char *title = mx_binary(presets[ui.target][i].op) ? "CH1, CH2" : source();
+            k[i] = (ui_key_t){title, presets[ui.target][i].name, c, true};
+        }
+        return;
+    }
     if (ui.edit) {
         bool mode = ui.edit == EDIT_FUNCTION, tools = ui.edit == EDIT_TOOLS;
         k[0] = (ui_key_t){mode ? "Group" : "Item", "Previous", c, true};
         k[1] = (ui_key_t){mode ? "Group" : "Item", "Next", c, true};
         k[2] = (ui_key_t){mode ? "Edit" : tools ? "Tools" : "Step",
-            mode ? "Params" : tools ? "Cancel" : ui.fine ? "Fine" : "Coarse", UI_TEXT, true};
+            mode ? "Preset" : tools ? "Cancel" : ui.fine ? "Fine" : "Coarse", UI_TEXT, true};
         k[3] = (ui_key_t){tools ? "Action" : "Trace", tools ? "Apply" : "Done", UI_GREEN, true};
         if (ui.edit == EDIT_CONFIRM) {
             k[0] = (ui_key_t){"Back", "Cancel", UI_TEXT, true};
@@ -408,7 +456,7 @@ void math_panel_cards(ui_scope_view_t *v) {
     ui_key_t k[4];
     keys(k, false);
     v->cards = true;
-    v->key_sel = fft() && !ui.edit ? mf_ui_selection() : ui.edit == EDIT_TOOLS || ui.edit == EDIT_CONFIRM ? 4 : ui.edit == EDIT_PARAMETER ? 2 :
+    v->key_sel = ui.edit == EDIT_PRESET ? 0 : fft() && !ui.edit ? mf_ui_selection() : ui.edit == EDIT_TOOLS || ui.edit == EDIT_CONFIRM ? 4 : ui.edit == EDIT_PARAMETER ? 2 :
                  ui.page && !ui.edit ? 3 : 1;
     for (int i = 0; i < 4; ++i) {
         v->key_title[i] = k[i].title;
@@ -450,6 +498,11 @@ static void edit_strip(void) {
     int y = UI_KEYS_Y - 18;
     const char *name = NULL, *value = NULL, *hint = NULL;
     if (ui.notice) { name = ui.notice; value = hint = ""; }
+    else if (ui.edit == EDIT_PRESET) {
+        name = ui.lane ? "M2" : "M1";
+        value = ui.target ? "Preset 2/2" : "Preset 1/2";
+        hint = "< / > change";
+    }
     else if (ui.edit == EDIT_FUNCTION) {
         name = categories[group(selected()->op)];
         value = op_name(selected()->op);
@@ -483,8 +536,10 @@ static void edit_strip(void) {
         gfx_text_box(13, y + 1, 294, 16, ui_math_tr(name), &font_small, UI_ACCENT, GFX_LEFT);
         return;
     }
-    tell(13, y + 3, name, UI_TEXT);
-    gfx_text_box(108, y + 1, 116, 16, ui_math_tr(value), &font_small, colour(ui.lane), GFX_CENTRE);
+    const char *title = ui_math_tr(name);
+    int edge = limit(19 + gfx_text_width(title, &font_small), 108, 161);
+    gfx_text_box(13, y + 1, edge - 15, 16, title, &font_small, UI_TEXT, GFX_LEFT);
+    gfx_text_box(edge, y + 1, 222 - edge, 16, ui_math_tr(value), &font_small, colour(ui.lane), GFX_CENTRE);
     gfx_text_box(222, y + 1, 88, 16, ui_math_tr(hint), &font_small, UI_MUTED, GFX_RIGHT);
 }
 
@@ -559,11 +614,20 @@ static void markers(int k) {
     int guide = dual() ? 51 : 36;
     if (ui.page == M_PAGE_TRACE || ui.edit || ui.notice) return;
     if (ui.page == M_PAGE_CURSORS || ui.page == M_PAGE_SEARCH) {
-        int count = ui.page == M_PAGE_SEARCH ? 1 : 2;
+        bool search = ui.page == M_PAGE_SEARCH;
+        if (search) left = current_event(l);
+        int count = search ? (left >= 0) : 2;
+        bool together = count == 2 && __builtin_abs(left - right) < 21;
         for (int i = 0; i < count; ++i) {
-            int x = UI_TRACE_X0 + ui.x[i], c = i == ui.cursor || count == 1 ? UI_PINK : UI_TEXT;
+            int x = UI_TRACE_X0 + (i ? right : left), c = i == ui.cursor || count == 1 ? UI_PINK : UI_TEXT;
+            if (i && left == right) continue;
+            if (together && left == right) c = UI_PINK;
             for (int row = guide + 15; row < y - 2; row += 3) gfx_pixel(x, row, c);
-            ui_tag(limit(x - 6, 10, 294), guide + 3, 13, i ? "B" : "A", &font_small, c, UI_BLACK);
+        }
+        int at = limit(UI_TRACE_X0 + (left + right) / 2 - 14, 10, 280);
+        for (int i = 0; i < count; ++i) {
+            int x = together ? at + 15 * (i ^ (left > right)) : limit(UI_TRACE_X0 + (i ? right : left) - 6, 10, 295);
+            ui_tag(x, guide + 3, 13, i ? "B" : "A", &font_small, i == ui.cursor || search ? UI_PINK : UI_TEXT, UI_BLACK);
         }
     }
     gfx_fill(9, y - 2, 302, 33, UI_BG);
@@ -576,8 +640,11 @@ static void markers(int k) {
     } else if (ui.page == M_PAGE_SEARCH) {
         cell(13, y, events[math_cfg.params.event], math_cfg.params.threshold, u);
         cell(164, y, "Matches", (float)l->stats.events, "");
-        cell(13, y + 15, "At", DATA.origin + DATA.seconds * left, "s");
-        tell(164, y + 15, "< Prev    Next >", UI_MUTED);
+        if (left < 0) tell(13, y + 15, "No match in view", UI_ACCENT);
+        else {
+            cell(13, y + 15, "At", DATA.origin + DATA.seconds * left, "s");
+            tell(164, y + 15, "< Prev    Next >", UI_MUTED);
+        }
         for (int x = 0; x < MX_COLS; ++x)
             if (l->hits[x / 8] & (1U << (x % 8))) gfx_vline(UI_TRACE_X0 + x, guide, 3, UI_ACCENT);
     } else if (ui.page == M_PAGE_POWER) {
@@ -646,8 +713,8 @@ static void draw_time(const char *error, bool ready, bool full, int count);
 void math_panel_draw(const char *error, bool ready, bool full) {
     int count = dual() ? 2 : 1;
     if (fft()) {
-        mf_ui_draw(error, ready, full, ui.edit == EDIT_FUNCTION);
-        if (ui.edit == EDIT_FUNCTION) edit_strip();
+        mf_ui_draw(error, ready, full, ui.edit != EDIT_NONE);
+        if (ui.edit) edit_strip();
     } else {
         draw_time(error, ready, full, count);
     }

@@ -14,6 +14,7 @@ bool math_panel_key(int key, unsigned repeat, bool full);
 void math_panel_cards(ui_scope_view_t *v);
 void math_panel_draw(const char *error, bool ready, bool full);
 void math_panel_tools(void);
+void math_panel_presets(void);
 void math_panel_page(int page);
 bool math_panel_pending(void);
 #endif

@@ -2242,6 +2242,11 @@ SLOW void scope_ui_hold(int key, uint32_t now) {
         force = true;
         return;
     }
+    if (math_panel_active() && key == KEY_MEASURE && !math_panel_editing()) {
+        math_panel_presets();
+        force = true;
+        return;
+    }
     if (math_panel_active() && (key == KEY_MEASURE || (key >= KEY_F1 && key <= KEY_F4))) return;
 #endif
     if (key == KEY_CH12) {

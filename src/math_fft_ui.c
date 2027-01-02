@@ -347,8 +347,13 @@ static void marker(int bin, int a, int b, int top, int bottom, const char *name,
     if (name) {
         int width = name[1] ? 20 : 13;
         int left = x - width / 2;
-        if (line && name[0] == 'B' && __builtin_abs(W.marker[0] - W.marker[1]) * 300 < 17 * (b - a))
-            left = x > 270 ? x - 22 : x + 14;
+        if (line && W.marker[0] >= a && W.marker[0] < b && W.marker[1] >= a && W.marker[1] < b) {
+            int xa = 12 + mf_x(W.marker[0], a, b), xb = 12 + mf_x(W.marker[1], a, b);
+            if (__builtin_abs(xa - xb) < 21) {
+                int origin = clamp((xa + xb) / 2 - 14, 11, 280);
+                left = origin + 15 * ((name[0] == 'B') ^ (xa > xb));
+            }
+        }
         ui_tag(clamp(left, 11, 310 - width), top, width, name, &font_small, ink, UI_BLACK);
     } else gfx_vline(x, y - 3, 3, UI_MUTED);
 }
@@ -378,8 +383,9 @@ static void readings(int a, int b, int top, int bottom) {
                      &font_small, UI_MUTED, GFX_RIGHT);
     } else if (page == MF_CURSORS) {
         int u = W.marker[0], v = W.marker[1], m = W.marker[controls.marker];
-        marker(u, a, b, top, bottom, "A", controls.marker ? UI_TEXT : UI_PINK, true);
-        marker(v, a, b, top, bottom, "B", controls.marker ? UI_PINK : UI_TEXT, true);
+        // Paint the active line last, including when two bins share one column.
+        marker(W.marker[!controls.marker], a, b, top, bottom, controls.marker ? "A" : "B", UI_TEXT, true);
+        marker(m, a, b, top, bottom, controls.marker ? "B" : "A", UI_PINK, true);
         cell(13, y, controls.marker ? "B" : "A", hz((float)m), "Hz");
         cell(164, y, "Amp", mf_amplitude(&W, level(m), unit), units[unit]);
         cell(13, y + 15, "dF", hz((float)(v - u)), "Hz");
