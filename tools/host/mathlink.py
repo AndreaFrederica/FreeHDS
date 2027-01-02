@@ -371,8 +371,17 @@ class MathClient:
     def alignment(self):
         return _readings(self._query("MATH:ALIG?"), ("samples", "lag_s", "correlation", "gain", "bias", "edge_s"))
 
-    def align(self, match=False):
-        self._change(f"MATH:ALIG {int(bool(match))}")
+    def align(self, match=False, lane=None):
+        """Fit the stopped pair. With a lane, also select its matched difference."""
+        if type(match) is not bool:
+            raise MathError("Expected a match on/off value")
+        if lane is None:
+            self._change(f"MATH:ALIG {int(match)}")
+            return
+        _int(lane, 1, 2)
+        if not match or "ALIGN2" not in self.features():
+            raise MathError("Selecting a matched difference requires ALIGN2")
+        self._change(f"MATH{lane}:ALIG 2")
 
     def auto(self, lane=1):
         self._change(f"MATH{_int(lane, 1, 2)}:AUTO")

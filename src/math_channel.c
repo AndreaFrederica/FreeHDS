@@ -147,7 +147,7 @@ static void estimate_alignment(int8_t *a, int8_t *b, unsigned n, const struct sc
 }
 
 bool math_auto_align(bool match) {
-    if (!REC.aligned || REC.align.correlation < 0.65f) return false;
+    if (!REC.aligned || REC.align.correlation < 0.65f || !math_raw_available()) return false;
     struct mx_params p = math_cfg.params;
     p.skew = REC.align.samples;
     if (match) {

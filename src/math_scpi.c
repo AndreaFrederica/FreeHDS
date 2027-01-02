@@ -209,8 +209,16 @@ int math_set(const scpi_req_t *req) {
         return SCPI_OK;
     }
     case MQ_ALIGN:
-        if (!integer(&p, 0, 1, &a) || *p) return RANGE;
-        if (!ready() || fft() || !math_auto_align(a != 0)) return NO_DATA;
+        if (!integer(&p, 0, 2, &a) || *p) return RANGE;
+        if (!ready() || fft() || !next.expr[k].op || !math_auto_align(a != 0)) return NO_DATA;
+        // 0 and 1 keep their original meaning (coefficients only). 2
+        // also selects the matched difference in the requested lane,
+        // atomically with the successful fit, as on the front panel.
+        if (a == 2) {
+            math_change_op(k, MX_MATCH);
+            math_panel_focus(k);
+            math_panel_page(M_PAGE_ALIGN);
+        }
         analysis_math_restart();
         scope_ui_redraw();
         return SCPI_OK;
@@ -336,7 +344,7 @@ int math_query(const scpi_req_t *req, scpi_out_t *out) {
     struct mx_formula f = c->expr[k];
     switch (cmd) {
     case MQ_CAP:
-        scpi_out_str(out, "MATH1,2,300,4096,MTH1,FFT1,FFT2,MTR1,REF4");
+        scpi_out_str(out, "MATH1,2,300,4096,MTH1,FFT1,FFT2,MTR1,REF4,ALIGN2");
         return SCPI_OK;
     case MQ_STATE:
         scpi_out_str(out, !c->enabled ? "OFF" : modes_current() != MODE_SCOPE ? "INACTIVE" :
@@ -404,9 +412,10 @@ int math_query(const scpi_req_t *req, scpi_out_t *out) {
             scpi_out_str(out, bit ? "1" : "0");
         }
     } else if (cmd == MQ_ALIGN) {
-        if (!T.aligned) return NO_DATA;
-        numbers(out, (float[]){T.align.samples, T.align.samples / T.rate, T.align.correlation,
-                               T.align.gain, T.align.bias, T.align.edge / T.rate}, 6);
+        if (!T.aligned || !math_raw_available())
+            numbers(out, (float[]){BAD, BAD, BAD, BAD, BAD, BAD}, 6);
+        else numbers(out, (float[]){T.align.samples, T.align.samples / T.rate, T.align.correlation,
+                                    T.align.gain, T.align.bias, T.align.edge / T.rate}, 6);
     } else if (cmd == MQ_RAW) return raw(out);
     else return NO_DATA;
     return SCPI_OK;

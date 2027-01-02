@@ -25,7 +25,7 @@ int math_query(const scpi_req_t *req, scpi_out_t *out);
     {":MATH#:MEASure", NULL, math_query, (void *)MQ_MEAS}, \
     {":MATH:POWer", NULL, math_query, (void *)MQ_POWER}, \
     {":MATH#:EVENts", NULL, math_query, (void *)MQ_EVENTS}, \
-    {":MATH:ALIGn", math_set, math_query, (void *)MQ_ALIGN}, \
+    {":MATH#:ALIGn", math_set, math_query, (void *)MQ_ALIGN}, \
     {":MATH#:AUTO", math_set, NULL, (void *)MQ_AUTO}, \
     {":MATH:RESet", math_set, NULL, (void *)MQ_RESET}, \
     {":MATH#:SAVE", math_set, NULL, (void *)MQ_SAVE}, \
