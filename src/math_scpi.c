@@ -51,7 +51,7 @@ static bool integer(const char **p, int lo, int hi, int *v) {
     return true;
 }
 
-static bool number(const char **p, float *v) {
+static bool read_scalar(const char **p, float *v) {
     char s[32];
     double n;
     if (!token(p, s) || !scpi_param_number(s, &n, NULL) || !__builtin_isfinite(n) ||
@@ -71,9 +71,9 @@ static bool operation(const char **p, uint8_t *op) {
 
 static bool params(const char **p, struct mx_params *v) {
     int taps, event, ref, probe;
-    if (!number(p, &v->gain) || !number(p, &v->bias) || !number(p, &v->reference) ||
-        !number(p, &v->cutoff) || !number(p, &v->q) || !number(p, &v->ohms) ||
-        !number(p, &v->skew) || !number(p, &v->threshold) ||
+    if (!read_scalar(p, &v->gain) || !read_scalar(p, &v->bias) || !read_scalar(p, &v->reference) ||
+        !read_scalar(p, &v->cutoff) || !read_scalar(p, &v->q) || !read_scalar(p, &v->ohms) ||
+        !read_scalar(p, &v->skew) || !read_scalar(p, &v->threshold) ||
         !integer(p, 3, MX_TAPS, &taps) || !integer(p, 0, MX_BELOW, &event) ||
         !integer(p, 1, 4, &ref) || !integer(p, 0, 1, &probe)) return false;
     v->taps = (uint8_t)taps;
@@ -105,7 +105,7 @@ static bool setup(const char **p, struct math_setup *v) {
 
 static int set_range(const char *p) {
     float center, span;
-    if (!number(&p, &center) || !number(&p, &span) || *p) return RANGE;
+    if (!read_scalar(&p, &center) || !read_scalar(&p, &span) || *p) return RANGE;
     if (!ready() || !fft()) return NO_DATA;
     if (center < 0 || center > W.rate * 0.5f || span <= 0 || span > W.rate * 0.5f) return RANGE;
     int zoom = 0;
@@ -232,24 +232,19 @@ int math_set(const scpi_req_t *req) {
 }
 
 // Stream the visible part of a stopped record. A chunk, both raw inputs
-// (including deskew overlap), filter histories and a USB packet tail fit
+// (including deskew overlap) and a USB packet tail fit
 // below the meter's trend even if the user changes screens during transfer.
-enum { ROWS = 150, ROW_SIZE = 16, HEAD_SIZE = 20, RESERVE = 64, RAW_AT = 0 };
-enum { SAMPLES_AT = sizeof(struct mx_replay), OUT_AT = SAMPLES_AT + 2 * (ROWS + 2 * MX_SKEW) };
+enum { ROWS = 150, ROW_SIZE = 16, HEAD_SIZE = 20, RESERVE = 64 };
+enum { OUT_AT = 2 * (ROWS + 2 * MX_SKEW) };
 _Static_assert(OUT_AT + RESERVE + HEAD_SIZE + ROWS * ROW_SIZE <= DEEP_REPLY_CAP, "raw replay scratch");
 static struct { uint32_t n, done; bool failed; } stream;
 
 static bool piece(uint8_t *dst) {
-    struct mx_replay state;
-    int8_t *buf = deep_buffer();
-    if (!stream.done) mx_replay_begin(&state, &T.dsp);
-    else memcpy(&state, buf + RAW_AT, sizeof state);
     unsigned n = stream.n - stream.done;
     if (n > ROWS) n = ROWS;
     bool ok = !stream.failed && ready() && !fft() && T.length == stream.n &&
-              math_raw_chunk(&state, buf + SAMPLES_AT, stream.done, n, dst);
-    if (ok) memcpy(buf + RAW_AT, &state, sizeof state);
-    else {
+              math_raw_chunk(deep_buffer(), stream.done, n, dst);
+    if (!ok) {
         if (!stream.failed && stream.done) scpi_error_push(NO_DATA);
         stream.failed = true;
         // Complete the declared block with NaNs. No partial transport
@@ -272,6 +267,9 @@ static size_t more(const uint8_t *rest, size_t n, const uint8_t **next) {
 
 static int raw(scpi_out_t *out) {
     if (!res_record_may_read() || !math_raw_available()) return NO_DATA;
+    // res_record_may_read() excludes another acquisition during a
+    // streaming reply. Use the stopped filters in place, never in the IRQ.
+    mx_replay_begin(&T.dsp);
     stream.done = 0;
     stream.n = T.length;
     stream.failed = false;

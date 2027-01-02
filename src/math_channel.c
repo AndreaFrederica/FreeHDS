@@ -361,7 +361,7 @@ bool math_raw_available(void) {
         (w.col16 ? w.col16 : w.step * 65536U) == REC.stride;
 }
 
-bool math_raw_chunk(struct mx_replay *state, int8_t *scratch, unsigned offset, unsigned count, uint8_t *out) {
+bool math_raw_chunk(int8_t *scratch, unsigned offset, unsigned count, uint8_t *out) {
     struct scope_window w;
     struct scope_channel c[2];
     if (!math_raw_available() || offset > REC.length || count > REC.length - offset) return false;
@@ -394,8 +394,8 @@ bool math_raw_chunk(struct mx_replay *state, int8_t *scratch, unsigned offset, u
         float y = c[1].on ? (float)(b[i] - c[1].rec_pos) * bv : BAD;
         if (!c[1].on) aligned = BAD;
         float ref = ref_value((int)col, REC.ref_scale, REC.ref_pos);
-        float row[] = {x, y, mx_replay_value(state, &DSP, 0, x, y, aligned, ref),
-                            mx_replay_value(state, &DSP, 1, x, y, aligned, ref)};
+        float row[] = {x, y, mx_replay_value(&DSP, 0, x, y, aligned, ref),
+                            mx_replay_value(&DSP, 1, x, y, aligned, ref)};
         memcpy(out, row, sizeof row);
         out += sizeof row;
     }

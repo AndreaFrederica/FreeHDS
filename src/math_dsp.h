@@ -80,10 +80,10 @@ void mx_begin(struct mx_engine *e, const struct mx_formula f[MX_LANES], const st
 void mx_feed(struct mx_engine *e, int col, float ch1, float ch2, float ref, unsigned clipped);
 void mx_feed_pair(struct mx_engine *e, int col, float ch1, float ch2, float aligned, float ref, unsigned clipped);
 void mx_end(struct mx_engine *e);
-// A lossless replay uses a fresh filter bank without changing the display or running statistics.
-struct mx_replay { struct mx_filter state[2][2]; };
-void mx_replay_begin(struct mx_replay *s, const struct mx_engine *e);
-float mx_replay_value(struct mx_replay *s, const struct mx_engine *e, int lane,
+// After mx_end(), until the next mx_begin(), a stopped record may reuse
+// the transient filter bank. The spans, history and statistics stay frozen.
+void mx_replay_begin(struct mx_engine *e);
+float mx_replay_value(struct mx_engine *e, int lane,
                       float ch1, float ch2, float aligned, float ref);
 // Offset in samples of b relative to a. Positive means b arrives later.
 struct mx_alignment { float samples, correlation, gain, bias, edge; };

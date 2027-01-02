@@ -47,5 +47,5 @@ bool math_auto_align(bool match);
 float math_value(int lane, int column);
 unsigned math_export(void);
 bool math_raw_available(void);
-bool math_raw_chunk(struct mx_replay *state, int8_t *scratch, unsigned offset, unsigned count, uint8_t *out);
+bool math_raw_chunk(int8_t *scratch, unsigned offset, unsigned count, uint8_t *out);
 #endif

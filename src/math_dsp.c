@@ -277,7 +277,7 @@ static void edges(struct mx_edges *r, float x, unsigned i) {
     r->prev = x;
 }
 
-static inline float frequency(const struct mx_edges *r, float rate) {
+static inline float mx_edge_frequency(const struct mx_edges *r, float rate) {
     // Reject competing edge trains, e.g. a difference of unrelated inputs.
     // The first crossing can be biased while the hysteresis range settles.
     if (r->n < 2 || r->shortest < 2 || r->longest > 1.20f * r->shortest + 0.5f) return BAD;
@@ -307,22 +307,23 @@ static inline float pipeline(struct mx_filter *state, const struct mx_engine *e,
     return OK(v) && ABS(v) <= 1e16f ? v : BAD;
 }
 
-void mx_replay_begin(struct mx_replay *s, const struct mx_engine *e) {
-    memset(s, 0, sizeof *s);
+void mx_replay_begin(struct mx_engine *e) {
     for (int k = 0; k < MX_LANES; ++k) {
-        coefficients(s->state[k], e->formula[k].op, e);
-        coefficients(s->state[k] + 1, e->formula[k].post, e);
+        struct mx_filter *bank = e->lane[k].filter;
+        memset(bank, 0, sizeof e->lane[k].filter);
+        coefficients(bank, e->formula[k].op, e);
+        coefficients(bank + 1, e->formula[k].post, e);
     }
 }
 
-float mx_replay_value(struct mx_replay *s, const struct mx_engine *e, int k,
+float mx_replay_value(struct mx_engine *e, int k,
                       float ch1, float ch2, float aligned, float ref) {
     struct mx_formula f = e->formula[k];
     if (!f.op || e->lane[k].blocked) return BAD;
     if (mx_binary(f.op)) ch2 = aligned;
     float x = f.source ? ch2 : ch1, y = f.source ? ch1 : ch2;
     if ((f.op != MX_REF && !OK(x)) || (mx_binary(f.op) && !OK(y))) return BAD;
-    return pipeline(s->state[k], e, f, x, y, ref);
+    return pipeline(e->lane[k].filter, e, f, x, y, ref);
 }
 
 void mx_feed(struct mx_engine *e, int col, float ch1, float ch2, float ref, unsigned clipped) {
@@ -402,7 +403,7 @@ void mx_end(struct mx_engine *e) {
         if (!s->n) s->flags |= MX_EMPTY;
         s->mean = s->n ? l->total / s->n : BAD;
         s->rms = s->n ? root(l->squares / s->n) : BAD;
-        s->hz = frequency(&l->edge, e->rate);
+        s->hz = mx_edge_frequency(&l->edge, e->rate);
     }
     if (!e->power_n) return;
     struct mx_power *p = &e->power;
@@ -414,7 +415,7 @@ void mx_end(struct mx_engine *e) {
     if (p->pf > 1) p->pf = 1;
     if (p->pf < -1) p->pf = -1;
     p->energy = e->vi / e->rate;
-    float hz = frequency(&e->volts, e->rate), other = frequency(&e->current, e->rate);
+    float hz = mx_edge_frequency(&e->volts, e->rate), other = mx_edge_frequency(&e->current, e->rate);
     p->cycle_energy = OK(hz) ? p->watts / hz : BAD;
     p->phase = p->delay = BAD;
     if (OK(hz) && OK(other) && ABS(hz - other) < 0.03f * hz) {

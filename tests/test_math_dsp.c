@@ -175,10 +175,9 @@ static void independent_skew(void) {
     CHECK(e.lane[0].stats.flags == MX_GAP);
     CHECK(e.lane[1].stats.n == 2 && e.lane[1].stats.mean == 2);
     CHECK(e.lane[1].stats.flags == MX_CLIP);
-    struct mx_replay state;
-    mx_replay_begin(&state, &e);
-    CHECK(mx_replay_value(&state, &e, 0, 5, 1, 3, 0) == 2);
-    CHECK(mx_replay_value(&state, &e, 1, 5, 1, 3, 0) == 1);
+    mx_replay_begin(&e);
+    CHECK(mx_replay_value(&e, 0, 5, 1, 3, 0) == 2);
+    CHECK(mx_replay_value(&e, 1, 5, 1, 3, 0) == 1);
 }
 
 int main(void) {
