@@ -34,6 +34,8 @@ struct math_record {
     uint8_t segment;
     bool aligned, show[2];
     float draw_cost[2];
+    unsigned physical_cost;
+    int16_t ground;
 };
 
 extern struct math_setup math_cfg;

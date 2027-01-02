@@ -239,14 +239,22 @@ static void draw_overview(void) {
     gfx_hline(12, 56, 300, UI_FRAME);
     int end = 0, start = 0;
     int ink = CFG.fft_source == 1 ? UI_CH2 : UI_CH1;
-    for (int i = 0; i < MF_COLS; ++i) {
+    // In the busiest split views each overview pixel pair shares its
+    // extrema. The selected FFT still reads the original samples.
+    int pitch = controls.page == MF_WATERFALL || W.compare ? 2 : 1;
+    for (int i = 0; i < MF_COLS; i += pitch) {
         struct span s = W.waveform[i];
+        if (pitch == 2) {
+            struct span next = W.waveform[i + 1];
+            if (next.low < s.low) s.low = next.low;
+            if (next.high > s.high) s.high = next.high;
+        }
         int a = 56 - s.high / 6, b = 56 - s.low / 6;
         int lo = a, hi = b;
         if (i && a > end) lo = end;
         if (i && b < start) hi = start;
-        if (hi - lo < 5) gfx_vline(12 + i, lo, hi - lo + 1, ink);
-        else { gfx_pixel(12 + i, a, ink); gfx_pixel(12 + i, b, ink); }
+        if (hi - lo < 3) gfx_fill(12 + i, lo, pitch, hi - lo + 1, ink);
+        else { gfx_hline(12 + i, a, pitch, ink); gfx_hline(12 + i, b, pitch, ink); }
         start = a; end = b;
     }
     gfx_vline(12 + W.start_x, 35, 42, UI_VIOLET);
@@ -262,9 +270,11 @@ static void waterfall(int y) {
     for (int row = 0; row < W.rows; ++row) {
         if (!gfx_rows_visible(y + row, 1)) continue;
         const uint8_t *data = W.history[(W.head + MF_ROWS - 1 - row) % MF_ROWS];
-        for (int x = 0; x < MF_WIDTH; ++x) {
+        int pitch = W.compare && CFG.fft_layout == MF_SPLIT ? 2 : 1;
+        for (int x = 0; x < MF_WIDTH; x += pitch) {
             int v = (data[x / 2] >> ((x & 1) * 4)) & 15;
-            int a = x * 300 / MF_WIDTH, b = (x + 1) * 300 / MF_WIDTH;
+            if (pitch == 2 && (data[x / 2] >> 4) > v) v = data[x / 2] >> 4;
+            int a = x * 300 / MF_WIDTH, b = (x + pitch) * 300 / MF_WIDTH;
             gfx_hline(12 + a, y + row, b - a, palette[v]);
         }
     }
@@ -288,14 +298,17 @@ static void graph(int a, int b, int top, int bottom, bool overlay) {
     int radius = b - a < MF_COLS ? (2 * MF_COLS + b - a - 1) / (b - a) : 0;
     int extra = 2 * (bottom - top);
     if (!overlay) {
-        for (int i = 1; i < 5; ++i) gfx_hdots(12, top + (bottom - top) * i / 5, 300, 6, UI_FRAME);
+        for (int i = 1; i < 5; ++i)
+            gfx_hdots(12, top + (bottom - top) * i / 5, 300, ref || controls.page == MF_WATERFALL ? 25 : 12, UI_FRAME);
         for (int i = 1; i < 6; ++i) gfx_vline(12 + i * 50, bottom - 2, 3, UI_MUTED);
     }
     for (int i = 0; i < MF_COLS; ++i) {
         int x = 12 + i;
         int y = trace_y(mf_project(&W, a, b, i) / 128.0f, top, bottom);
         bool peak = i == peak_x;
-        if (ref) gfx_pixel(x, trace_y(W.reference[i] / 128.0f, top, bottom), UI_MUTED);
+        if (ref && (controls.page != MF_WATERFALL ||
+                    W.reference[i] > W.reference[i ^ 1] || (!(i & 1) && W.reference[i] == W.reference[i + 1])))
+            gfx_pixel(x, trace_y(W.reference[i] / 128.0f, top, bottom), UI_MUTED);
         int lo = previous < y ? previous : y, hi = previous > y ? previous : y;
         // Connect short changes and the strongest peak. Isolated columns
         // stay visible on a noisy floor without exceeding the LCD run limit.
@@ -313,8 +326,13 @@ static void graph(int a, int b, int top, int bottom, bool overlay) {
         float max = mf_amplitude(&W, 0, CFG.fft_unit);
         if (CFG.fft_unit >= M_FFT_RMS) max /= 1U << CFG.fft_scale;
         float min = CFG.fft_unit < M_FFT_RMS ? max - range_db[CFG.fft_scale] : 0;
-        gfx_text_box(241, top + 1, 68, 12, format(s, max, ""), &font_small, UI_MUTED, GFX_RIGHT);
-        gfx_text_box(241, bottom - 12, 68, 12, format(s, min, ""), &font_small, UI_MUTED, GFX_RIGHT);
+        for (int i = 0; i < 2; ++i) {
+            int y = i ? bottom - 12 : top + 1;
+            const char *label = format(s, i ? min : max, "");
+            int width = gfx_text_width(label, &font_small) + 3;
+            gfx_fill(309 - width, y, width, 12, UI_BLACK);
+            gfx_text_box(309 - width, y, width, 12, label, &font_small, UI_MUTED, GFX_RIGHT);
+        }
     }
 }
 
@@ -338,7 +356,7 @@ static void marker(int bin, int a, int b, int top, int bottom, const char *name,
 
 static void axis(int a, int b, int y) {
     char s[32];
-    gfx_fill(10, y, 302, 15, UI_BG);
+    gfx_fill(0, y, GFX_W, 15, UI_BG);
     text(12, y + 1, format(s, hz((float)a), "Hz"), UI_MUTED);
     gfx_text_box(100, y, 120, 15, format(s, hz((a + b) * 0.5f), "Hz"), &font_small, UI_VIOLET, GFX_CENTRE);
     gfx_text_box(220, y, 90, 15, format(s, hz((float)b), "Hz"), &font_small, UI_MUTED, GFX_RIGHT);
@@ -348,7 +366,7 @@ static void readings(int a, int b, int top, int bottom) {
     int y = UI_KEYS_Y - 31;
     int unit = CFG.fft_unit;
     int page = controls.page;
-    gfx_fill(10, y - 2, 302, 33, UI_BG);
+    gfx_fill(0, y - 2, GFX_W, 33, UI_BG);
     int k = R.peaks[0];
     if (controls.setup) {
         char s[32];
@@ -421,7 +439,7 @@ void mf_ui_draw(const char *error, bool ready, bool full, bool chooser) {
     int layout = CFG.fft_layout;
     if (full && layout == MF_OVERLAY) layout = MF_FULL;
     if (layout != MF_OVERLAY) gfx_fill(0, UI_GRID_Y, GFX_W, UI_GRID_H, UI_BLACK);
-    gfx_fill(10, UI_GRID_Y, 302, 15, UI_BG);
+    gfx_fill(0, UI_GRID_Y, GFX_W, 15, UI_BG);
     int y = UI_GRID_Y + 2;
     int x = ui_tag(12, y - 1, 14, "FFT", &font_small, UI_VIOLET, UI_BLACK) + 4;
     x = text(x, y, inputs[CFG.fft_source], CFG.fft_source == 1 ? UI_CH2 : UI_CH1);

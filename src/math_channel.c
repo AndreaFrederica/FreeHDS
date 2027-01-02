@@ -212,6 +212,25 @@ static void render_scale(int k, unsigned previous, float source) {
     REC.draw_cost[k] = cost;
 }
 
+// Only one physical input is painted by the MCU. In overlay mode both
+// physical traces are still rendered by the FPGA.
+static void physical_scale(int k, int pos) {
+    REC.ground = (int16_t)pos;
+    REC.physical_cost = 0;
+    struct span prev = {127, -128};
+    for (int x = 0; x < MX_COLS; ++x) {
+        struct span s = REC.channels[k][x];
+        if (s.low <= s.high) {
+            REC.physical_cost += s.high - s.low;
+            if (prev.low <= prev.high) {
+                if (prev.high < s.low) REC.physical_cost += s.low - prev.high;
+                else if (prev.low > s.high) REC.physical_cost += prev.low - s.high;
+            }
+        }
+        prev = s;
+    }
+}
+
 // Called with one held acquisition, even for a view split across reads.
 const char *math_capture(unsigned previous) {
     struct scope_window w;
@@ -312,6 +331,7 @@ const char *math_capture(unsigned previous) {
     }
     mx_end(&DSP);
     for (int k = 0; k < 2; ++k) {
+        if (REC.show[k]) physical_scale(k, c[k].pos);
         struct mx_formula f = math_cfg.expr[k];
         if (!f.op) continue;
         interpolate_empty(&DSP.lane[k], stride);

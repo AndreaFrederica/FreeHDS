@@ -552,7 +552,8 @@ void ui_scope_draw(const ui_scope_view_t *v, const ui_menu_t *menu) {
 #endif
     bool math = preview && v->math_trace && !v->msg_title && !v->prog_title[0];
     if (math) v->math_trace();
-    markers(v, math ? v->math_hidden : 0);
+    // A separate math pane draws its own ground at the rescaled Y position.
+    if (!math || !v->math_hidden) markers(v, 0);
     if (!v->trig_hidden && (!math || !v->math_hidden)) position_marker(v->trig_x, UI_GRID_Y + (math ? 15 : 0), trig_colour(v));
     if (!menu_open && v->cursors) cursor_lines(v);
 

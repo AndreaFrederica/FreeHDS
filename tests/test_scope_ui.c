@@ -204,12 +204,22 @@ void decode_set_ascii(bool on) { (void)on; }
 static float deep[DEEP_BUF_LEN / sizeof(float)] __attribute__((aligned(8)));
 static unsigned analysis_reads;
 static bool equal_inputs;
+static unsigned noise_width;
 static bool stepped_response;
 bool deep_hold(void) { return scope_pause(true); }
 void deep_resume(bool held) { if (held) scope_pause(false); }
 static bool metric_fixture, pulse_fixture;
 int deep_read_at(int ch, int8_t *dst, uint32_t first, unsigned n) {
     analysis_reads++;
+    if (noise_width) {
+        // A repeatable, unclipped signal on each input, independent of read boundaries.
+        for (unsigned i = 0; i < n; ++i) {
+            uint32_t word = ((first + i) * 2654435761U + ch * 2246822519U);
+            word = (word ^ (word >> 16)) * 3266489917U;
+            dst[i] = (int8_t)((int)((word >> 8) % (2 * noise_width + 1)) - (int)noise_width);
+        }
+        return (int)n;
+    }
     if (equal_inputs) {
         struct scope_channel c;
         scope_channel(ch, &c);
@@ -1609,7 +1619,7 @@ static void test_analysis(void) {
     analysis_close();
 }
 
-static void verify_math_frame(int op) {
+static int verify_math_frame(int op) {
     static uint8_t pixels[GFX_FRAME_BYTES], part[48 * GFX_W / 2];
     gfx_init(pixels);
     ui_scope_draw(&drawn, drawn_menu);
@@ -1627,6 +1637,69 @@ static void verify_math_frame(int op) {
         CHECK(!memcmp(part, pixels + y * GFX_W / 2, sizeof part), "math %d band %d", op, y);
     }
     gfx_init(pixels);
+    return runs;
+}
+
+static void test_math_density(void) {
+    int max_time = 0, max_fft = 0;
+    const int widths[] = {3, 11, 62, 121};
+    const float speeds[] = {0.000001f, 0.0001f, 0.0005f};
+    for (int lang = UI_EN; lang <= UI_ZH_CN; ++lang) {
+        ui_language = lang;
+        for (int i = 0; i < 3; ++i) {
+            scope_run(true);
+            scope_set_timebase(timebase_find(speeds[i]));
+            scope_run(false);
+            for (int n = 0; n < 4; ++n) {
+                noise_width = widths[n];
+                math_defaults();
+                scope_ui_set_setting(UI_MATH_MODE, MX_POWER);
+                math_change_op(1, MX_SDIFF);
+                math_cfg.expr[1].post = MX_MEDIAN;
+                math_cfg.position[1] = -23;
+                math_panel_focus(0);
+                for (int layout = M_OVERLAY; layout <= M_ONLY2; ++layout) {
+                    math_cfg.hide = (uint8_t)layout;
+                    analysis_math_restart();
+                    for (int p = M_PAGE_TRACE; p <= M_PAGE_POWER; ++p) {
+                        math_panel_page(p);
+                        frame();
+                        CHECK(analysis_math_ready(), "noisy pair available");
+                        int runs = verify_math_frame(40000 + lang * 10000 + i * 1000 + n * 100 + layout * 10 + p);
+                        if (runs > max_time) max_time = runs;
+                    }
+                }
+                scope_ui_set_setting(UI_MATH_MODE, MX_FFT);
+                math_cfg.window = MF_BLACKMAN;
+                math_cfg.fft_len = 3;
+                math_cfg.fft_source = 2;
+                math_cfg.fft_run = M_FFT_HOLD;
+                math_cfg.fft_layout = MF_SPLIT;
+                math_panel_focus(0);
+                frame();
+                struct mf_workspace *w = &scope_work.spectrum;
+                CHECK(analysis_math_ready() && w->n == 4096, "noisy differential FFT");
+                mf_reference(w, 0, w->n / 2);
+                for (int x = 0; x < MF_COLS; ++x) w->reference[x] = (int16_t)(-128 * ((x * 71) % 99));
+                w->rows = MF_ROWS;
+                for (int row = 0; row < MF_ROWS; ++row)
+                    for (int col = 0; col < MF_WIDTH / 2; ++col)
+                        w->history[row][col] = (uint8_t)(row * 91 + col * 71);
+                for (int p = 0; p < MF_PAGES; ++p) {
+                    mf_ui_page(p);
+                    frame();
+                    int runs = verify_math_frame(60000 + lang * 10000 + i * 1000 + n * 100 + p);
+                    if (runs > max_fft) max_fft = runs;
+                }
+            }
+        }
+    }
+    printf("Dense dual MATH / FFT: up to %d / %d of %d LCD runs\n", max_time, max_fft, LCD_RUNS_MAX);
+    ui_language = UI_EN;
+    noise_width = 0;
+    scope_run(true);
+    scope_set_timebase(timebase_find(0.0001));
+    scope_run(false);
 }
 
 static void test_math_channel(void) {
@@ -1730,6 +1803,11 @@ static void test_math_channel(void) {
     math_panel_focus(0);
     frame();
     CHECK(analysis_export() == 2076 && !memcmp(deep_buffer(), "FFT1", 4), "legacy FFT1 export");
+    for (int i = 0; i < 512; ++i) {
+        float db;
+        memcpy(&db, deep_buffer() + 28 + 4 * i, sizeof db);
+        CHECK(db == scope_work.spectrum.db[i] / 128.0f, "FFT1 bin %d in dBFS", i);
+    }
     CHECK(analysis_math_export() == 1076 && !memcmp(deep_buffer(), "FFT2", 4), "explicit FFT2 at 1024");
     key(KEY_F2); key(KEY_RIGHT); key(KEY_RIGHT); frame();
     CHECK(math_cfg.fft_len == 3 && scope_work.spectrum.n == 4096, "FFT setup 4096");
@@ -1775,6 +1853,7 @@ static void test_math_channel(void) {
     }
     key(KEY_F4); key(KEY_F4); key(KEY_DOWN); key(KEY_F4); frame();
     CHECK(math_cfg.expr[0].op == MX_ADD && analysis_math_ready(), "return from spectrum to time domain");
+    test_math_density();
     math_defaults(); math_panel_leave(); analysis_close();
 }
 
