@@ -240,7 +240,10 @@ static const char *text_value(const char *key) {
     memset(text, 0, sizeof text);
     tw_init(&w, text, 0, sizeof text - 1);
     settings_text(&w);
-    const char *p = strstr((const char *)text, key);
+    const char *start = (const char *)text;
+    const char *p = strstr(start, key);
+    // A shorter name can also be the suffix of another key (meter_segments).
+    while (p && p != start && p[-1] != '\n') p = strstr(p + 1, key);
     size_t n = 0;
     for (p = p ? p + strlen(key) : ""; p[n] && p[n] != '\n' && n + 1 < sizeof v; n++) v[n] = p[n];
     v[n] = 0;
@@ -955,7 +958,9 @@ int main(void) {
     settle();
     CHECK(stored_rec().avg == 0 && !(fpga_read(0x11) & 0x200));  // the default is a zero
     CHECK(scope_segments_value(scope_segments()) == 200 && !scope_segments_on() && stored_rec().segs == 7);
-    CHECK(strcmp(text_value("segments="), "200") == 0 && scope_set_segments_n(0) && scope_set_segments(true));
+    CHECK(strcmp(text_value("meter_segments="), "0") == 0);
+    CHECK(strcmp(text_value("segments="), "200") == 0);
+    CHECK(scope_set_segments_n(0) && scope_set_segments(true));
     settle();
     CHECK(stored_rec().segs == 1);
     settings_init(MODE_SCOPE);  // the number kept, the mode not
