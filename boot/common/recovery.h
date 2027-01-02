@@ -4,10 +4,18 @@
 #include "transaction.h"
 #ifdef UBL_SPI1_AB
 #include "fpgaflash.h"
+#if UBL_PROFILE == 4
+// Keep the original GD32 journal and its two disk overlays untouched.
+#define JOURNAL_A 0x1b0000U
+#define JOURNAL_B 0x1b1000U
+#define EXT_A 0x1b2000U
+#define EXT_B 0x1bc000U
+#else
 #define JOURNAL_A 0x190000U
 #define JOURNAL_B 0x191000U
 #define EXT_A 0x192000U
 #define EXT_B 0x19c000U
+#endif
 #define SLOT_BYTES 40960U
 #define UBL_WRITE_END (EXT_B + SLOT_BYTES)
 #define RESERVE_END UBL_WRITE_END

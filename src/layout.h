@@ -78,11 +78,14 @@
 #if UBL_PROFILE == 1
 #define APP_LINK_BASE UL(0x0800C800)
 #define APP_LINK_END UL(0x0807D000)
+#elif UBL_PROFILE == 4
+#define APP_LINK_BASE UL(0x0800D000)
+#define APP_LINK_END UL(0x0803C000)
 #else
 #define APP_LINK_BASE UL(0x0800D000)
 #define APP_LINK_END UL(0x080FC000)
 #endif
-#if UBL_PROFILE == 3
+#if UBL_PROFILE == 3 || UBL_PROFILE == 4
 #undef FLASH_ZERO_WAIT_END
 #define FLASH_ZERO_WAIT_END UL(0x08020000)
 #endif
@@ -156,6 +159,8 @@ struct app_tag {  // at APP_TAG_OFF in the image (lead.c): none in images up to 
 
 #ifndef UBL_PROFILE
 #define LOADER_TAG_MAGIC 0x4F534C54U
+#elif UBL_PROFILE == 4
+#define LOADER_TAG_MAGIC 0x55414204U
 #elif defined(UBL_SPI1_AB)
 #define LOADER_TAG_MAGIC 0x55414201U
 #else

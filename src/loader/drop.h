@@ -1,7 +1,11 @@
 #pragma once
 #include "msc.h"
 
+#if UBL_PROFILE == 4
+#define DROP_BASE 0x1c6000U
+#else
 #define DROP_BASE 0x1a6000U
+#endif
 #define DROP_BYTES 8448U
 #ifdef BIOS_PAIR
 #define DISK_A DROP_BASE

@@ -47,7 +47,7 @@ retry:
         uint32_t now = DWT->CYCCNT;
         if (now - start > 240000000U || i >= 24000000U) return false;
         if (fpga_read(FPGA_READY) != 1) low = now;
-        if (now - low >= 600000U) break; // 5 ms continuously ready at 120 MHz
+        if (now - low >= (UBL_PROFILE == 4 ? 1200000U : 600000U)) break; // 5 ms continuously ready at 120 MHz
         B.feed();
     }
 #else

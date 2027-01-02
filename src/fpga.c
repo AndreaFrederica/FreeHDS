@@ -13,7 +13,11 @@ void fpga_bus_init(void) {
     gpio_config(GPIOD, 0xFFB3U, GPIO_AF_PP | GPIO_50MHZ);
     gpio_config(GPIOE, 0xFFFCU, GPIO_AF_PP | GPIO_50MHZ);
     EXMC_SNCTL0 = 0x00001091U;
+    #if UBL_PROFILE == 4
+    EXMC_SNTCFG0 = 0x00031329U;
+#else
     EXMC_SNTCFG0 = 0x00010914U;
+#endif
     EXMC_SNWTCFG0 = 0x0FFFFFFFU;
 }
 

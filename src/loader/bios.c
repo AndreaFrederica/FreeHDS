@@ -109,7 +109,7 @@ static void contents(void) {
         row(2, "Image bytes", valid ? ui_fmt_fixed(buf, update_stock() ? APP_LINK_END-APP_LINK_BASE : c->length, 0) : "-", UI_TEXT);
         row(3, "APP CRC32", valid ? hex8(buf, update_stock() ? c->length : c->crc) : "-", UI_CH2);
         row(4, "SPI1 journal", mirror, UI_TEXT);
-        hint(valid ? "One application slot   /   450 KiB" : reason);
+        hint(valid ? (UBL_PROFILE == 4 ? "One application slot   /   188 KiB" : "One application slot   /   450 KiB") : reason);
         break;
     }
     case PAGE_HARDWARE:
@@ -190,7 +190,7 @@ static void draw(const struct update_progress *p, uint32_t n, uint32_t total) {
     gfx_fill(0, 0, 320, 240, UI_BG);
     gfx_fill(0, 0, 320, 25, UI_PANEL);
     text(10, 3, "FreeHDS  /  BIOS V" STR(LOADER_VERSION), UI_WHITE);
-    text(226, 3, "HDS272S VE", UI_CH2);
+    text(226, 3, UBL_PROFILE == 4 ? "HDS272S VC" : "HDS272S VE", UI_CH2);
     bool busy = service_busy() || update_receiving();
     if (patch_report()->running) {
         text(14, 31, "FPGA patch check", UI_ACCENT);

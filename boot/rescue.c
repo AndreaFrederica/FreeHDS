@@ -62,7 +62,14 @@ __attribute__((noreturn)) void rescue_usb(struct storage *s, bool nor) {
     gpio_set(GPIOB, GPIO_PIN_1);
     gpio_config(GPIOB, GPIO_PIN_1, GPIO_OUT_PP | GPIO_2MHZ);
     RCU_APB1EN &= ~RCU_APB1_USBD;
+#if UBL_PROFILE == 4
+    REG32(0x40021030) |= 1U << 25;
+    CRM_MISC3 |= 1U << 8;
+    RCU_APB2EN |= 1U << 22;
+    REG32(0x40015804) |= 3U;
+#else
     RCU_CFG0 = (RCU_CFG0 & ~RCU_CFG0_USBDPSC) | RCU_USBDPSC_DIV2_5;
+#endif
     RCU_APB1EN |= RCU_APB1_USBD;
     RCU_APB1RST |= RCU_APB1_USBD;
     RCU_APB1RST &= ~RCU_APB1_USBD;

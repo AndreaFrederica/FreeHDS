@@ -272,6 +272,9 @@ int main(void) {
     board_tick_start();
     for (uint32_t t0 = board_millis(); board_millis() - t0 < KEY_WAIT_MS;) board_watchdog_feed();
     bool key = keys_number(keys_code()) == STAY_KEY;
+#if UBL_PROFILE == 4
+    key |= keys_number(keys_code()) == KEY_SYSTEM;
+#endif
 
     const char *why = "";
     if (dry) why = "rehearsal: nothing is written";

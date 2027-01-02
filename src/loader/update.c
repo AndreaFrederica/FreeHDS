@@ -70,7 +70,7 @@ bool update_stock(void) {
 static bool bridge(const void *tag) {
     struct app_tag t;
     memcpy(&t, tag, sizeof t);
-    return t.magic == V3_BRIDGE && t.link == V3_CODE;
+    return UBL_PROFILE != 4 && t.magic == V3_BRIDGE && t.link == V3_CODE;
 }
 static bool upstream(void) { return bridge(update_flash(APP_LINK_BASE + APP_TAG_OFF)); }
 uint32_t update_entry(void) {
@@ -568,7 +568,7 @@ static int bios_info(const scpi_req_t *req, scpi_out_t *out) {
     const char *why;
     const char *format = !update_image_ok(&why) ? "INVALID" : update_stock() ? update_stock_name() :
                          upstream() ? "UPSTREAM_V3" : "FREEHDS_V4";
-    scpi_out_str(out, "HDS272S,VE,SPI1-AB,");
+    scpi_out_str(out, UBL_PROFILE == 4 ? "HDS272S,VC,SPI1-AB," : "HDS272S,VE,SPI1-AB,");
     scpi_out_str(out, format);
     return SCPI_OK;
 }
@@ -576,7 +576,7 @@ static int boot_list(const scpi_req_t *req, scpi_out_t *out) {
     (void)req;
     const char *why;
     if (service_busy() || update_receiving() || dry || !update_image_ok(&why)) return SCPI_ERR_EXEC;
-    scpi_out_str(out, !update_stock() && upstream() ? "0800D800,0800D000" : "0800C800");
+    scpi_out_str(out, !update_stock() && upstream() ? "0800D800,0800D000" : UBL_PROFILE == 4 ? "0800D000" : "0800C800");
     return SCPI_OK;
 }
 uint32_t update_alternate(void) { return !update_stock() && upstream() ? V3_LEAD : 0; }

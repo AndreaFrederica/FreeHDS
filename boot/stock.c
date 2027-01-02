@@ -14,7 +14,7 @@
 #include "spi1_hw.h"
 #include <string.h>
 
-#if UBL_PROFILE == 1
+#if UBL_PROFILE == 1 || UBL_PROFILE == 4
 // The APP reads the entire SPI1 window even after a warm FPGA reload.
 // Keep the original checksum and recognize only measured image combinations.
 struct layout_crc {
@@ -68,7 +68,7 @@ static bool checksum(struct ff_status *out) {
 #ifdef UBL_SPI1_AB
 static uint32_t selected;
 static const char *failure;
-const char *stock_reason(void) { return failure; }
+const char *stock_reason(void) { return UBL_PROFILE == 4 ? "Requires GD32 VE" : failure; }
 uint32_t stock_slot(void) { return selected; }
 
 uint32_t stock_layout(uint32_t primary, uint32_t golden, uint32_t window) {
@@ -85,6 +85,7 @@ static bool stock_flash(uint32_t tail_crc) {
 #ifdef UBL_SPI1_AB
     failure = "Device record mismatch";
 #endif
+    if (UBL_PROFILE == 4) return false; // GD32 stock APP does not fit the VC.
     if (ff_active() || memcmp((const void *)(OWON_REC_512K + 0x3c), "HDS272S", 7) ||
         memcmp((const void *)(OWON_REC_512K + 0x14), "V8.6.4", 6) || !stock_record(tail_crc))
         return false;
@@ -115,7 +116,7 @@ bool stock_platform(uint32_t tail_crc) {
     return stock_flash(tail_crc);
 }
 
-static bool stock_image(void) {
+static __attribute__((unused)) bool stock_image(void) {
     const uint32_t *token = (const uint32_t *)COMMIT_PAGE;
     return token[0] == 0x384e574f && token[3] == crc32(0, token, 12) &&
            stock_vectors(token[1], REG32(APP_LINK_BASE), REG32(APP_LINK_BASE + 4)) &&

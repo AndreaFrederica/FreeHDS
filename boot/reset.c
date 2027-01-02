@@ -29,10 +29,10 @@ static bool clocks(void) {
     RCU_CTL |= 1 << 16;
     if (!ready(&RCU_CTL, 1 << 17, 1 << 17))
         return false;
-#if UBL_PROFILE == 3
-    // 12 MHz HEXT / 2 x 20. The high PLL multiplier bits differ from GD32.
+#if defined(FREEHDS_AT32F403A)
+    // 12 MHz HEXT / 2 x 20 (VG) or x 40 (VC, both APB buses at 120 MHz). The high PLL multiplier bits differ from GD32.
     CRM_MISC3 &= ~(3U << 12);
-    RCU_CFG0 = 0xa00f0400U;
+    RCU_CFG0 = UBL_PROFILE == 4 ? 0xc01f6400U : 0xa00f0400U;
 #else
     RCU_APB1EN |= 1 << 28;
     REG32(0x40007000) |= 0xc000;
@@ -41,23 +41,23 @@ static bool clocks(void) {
     RCU_CTL |= 1 << 24;
     if (!ready(&RCU_CTL, 1 << 25, 1 << 25))
         return false;
-#if UBL_PROFILE != 3
+#ifndef FREEHDS_AT32F403A
     for (unsigned n = 16; n <= 17; n++) {
         REG32(0x40007000) |= 1U << n;
         if (!ready(&REG32(0x40007004), 1U << n, 1U << n))
             return false;
     }
 #endif
-#if UBL_PROFILE == 3
+#if defined(FREEHDS_AT32F403A)
     // AT32F403A RM 4.1.5, PLL above 108 MHz.
     CRM_MISC3 |= 3U << 4;
 #endif
     RCU_CFG0 |= 2;
-#if UBL_PROFILE == 3
+#if defined(FREEHDS_AT32F403A)
     __asm volatile(".rept 20\n nop\n .endr" ::: "memory");
 #endif
     bool ok = ready(&RCU_CFG0, 12, 8);
-#if UBL_PROFILE == 3
+#if defined(FREEHDS_AT32F403A)
     CRM_MISC3 &= ~(3U << 4);
 #endif
     return ok;
@@ -66,6 +66,12 @@ void boot_reset(void) {
     __disable_irq();
     SysTick->CTRL = 0;
     board_power_hold();
+#if UBL_PROFILE == 4
+    RCU_APB1EN |= 1U << 28;
+    REG32(0x40007000) |= 256;
+    REG32(0x40021020) &= ~1U; // release PC14 for System
+    REG32(0x40007000) &= ~256U;
+#endif
     SCB->VTOR = 0x08000000;
     SCB->CPACR |= 15U << 20;
     __DSB();
@@ -73,14 +79,14 @@ void boot_reset(void) {
     for (uint32_t *p = &_sbss; p < &_ebss; p++)
         *p = 0;
     uint32_t id = REG32(0xe0042000U);
-#if UBL_PROFILE == 3
-    if (id != 0x70050344U)
+#if defined(FREEHDS_AT32F403A)
+    if (id != (UBL_PROFILE == 4 ? 0x70050240U : 0x70050344U))
         halt();
 #else
     if ((id & 4095) != (UBL_PROFILE == 1 ? 0x414 : 0x430))
         halt();
 #endif
-    if (*(volatile uint16_t *)0x1ffff7e0 != (UBL_PROFILE == 1 ? 512 : 1024))
+    if (*(volatile uint16_t *)0x1ffff7e0 != (UBL_PROFILE == 4 ? 256 : UBL_PROFILE == 1 ? 512 : 1024))
         halt();
     RCU_RSTSCK |= 1;
     if (!ready(&RCU_RSTSCK, 2, 2))

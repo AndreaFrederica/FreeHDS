@@ -17,4 +17,4 @@ if len(image) != 8448:
 Path('disk.crc').write_bytes(pack('<I', crc32(image)))
 copy('--update-section', '.disk_crc=disk.crc')
 run([sys.argv[1], '-O', 'binary', '-R', '.disk', 'loader.elf', 'loader.bin'], check=True)
-print('BIOS disk @ SPI1 0x1a6000, %d bytes, CRC32 %08X' % (len(image), crc32(image)))
+print('BIOS disk overlay, %d bytes, CRC32 %08X' % (len(image), crc32(image)))

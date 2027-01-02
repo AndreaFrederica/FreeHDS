@@ -84,7 +84,13 @@ static int start(const scpi_req_t *r) {
         return SCPI_ERR_EXEC;
     if (!j.valid) {
         uint8_t buf[256];
-        for (unsigned a = JOURNAL_A; a < RESERVE_END; a += 256) {
+        for (unsigned a = JOURNAL_A; a <
+#if UBL_PROFILE == 4 && defined(BIOS_PAIR)
+             DISK_END;
+#else
+             RESERVE_END;
+#endif
+             a += 256) {
             if (!store.io.read(NULL, a, buf, 256))
                 return SCPI_ERR_EXEC;
             for (unsigned i = 0; i < 256; i++)

@@ -522,9 +522,20 @@ void USBD_LP_CAN0_RX0_IRQHandler(void) {
 // --- public ----------------------------------------------------------------------------------------------
 
 bool usb_clock_init(void) {
+#if UBL_PROFILE == 4
+    if ((RCU_CFG0 & RCU_CFG0_SCSS) != RCU_SCSS_PLL || rcu_ck_sys() != 240000000U) return false;
+#else
     if ((RCU_CFG0 & RCU_CFG0_SCSS) != RCU_SCSS_PLL || rcu_ck_sys() != 120000000U) return false;
+#endif
     RCU_APB1EN &= ~RCU_APB1_USBD;  // the prescaler must not change under a running USBD clock
-    RCU_CFG0 = (RCU_CFG0 & ~RCU_CFG0_USBDPSC) | RCU_USBDPSC_DIV2_5;  // 48 MHz from the 120 MHz PLL
+#if UBL_PROFILE == 4
+    REG32(0x40021030) |= 1U << 25;
+    CRM_MISC3 |= 1U << 8;
+    RCU_APB2EN |= 1U << 22;
+    REG32(0x40015804) |= 3U;
+#else
+    RCU_CFG0 = (RCU_CFG0 & ~RCU_CFG0_USBDPSC) | RCU_USBDPSC_DIV2_5;
+#endif  // 48 MHz from the 120 MHz PLL
     return true;
 }
 
@@ -537,6 +548,13 @@ bool usb_init(void) {
     RCU_APB1EN |= RCU_APB1_USBD;
     RCU_APB1RST |= RCU_APB1_USBD;
     RCU_APB1RST &= ~RCU_APB1_USBD;
+#if UBL_PROFILE == 4
+    U_CTL = CTL_SETRST | CTL_CLOSE;
+    gpio_clear(GPIOA, GPIO_PIN_12);
+    gpio_config(GPIOA, GPIO_PIN_12, GPIO_OUT_OD | GPIO_2MHZ);
+    for (uint32_t t = board_millis(); board_millis() - t < 200;) board_watchdog_feed();
+    gpio_config(GPIOA, GPIO_PIN_12, GPIO_IN_FLOATING);
+#endif
     U_CTL = CTL_SETRST;  // analog part on, still in reset; then wait tSTARTUP (about 1 us)
     for (volatile int i = 0; i < 200; i++) {
     }
