@@ -749,7 +749,7 @@ add_test(NAME scope_keys COMMAND test_scope_keys)
 # refs_app.c's slots
 add_library(scope_ui_spy OBJECT ../src/scope_ui.c)
 add_executable(test_scope_ui test_scope_ui.c $<TARGET_OBJECTS:scope_ui_spy> ../src/scope_keys.c ../src/scope.c
-  ../src/analysis.c ../src/spectrum.c ../src/math_dsp.c ../src/math_channel.c ../src/math_panel.c
+  ../src/analysis.c ../src/spectrum.c ../src/math_dsp.c ../src/math_channel.c ../src/math_panel.c ../src/math_fft.c
   ../src/trigout.c ../src/refs_app.c ../src/scope_hw.c ../src/scope_hw_fh.c ../src/topbase.c ../src/sinc.c ../src/scope_hw_stock.c ../src/cal.c ../src/boardmap.c ../src/timebase.c ../src/vdiv.c
   ../src/oscfmt.c ../src/scpi.c ../src/screenfreq.c ../src/ilv.c
   ../src/ctrfilter.c ../src/frame.c ${UI_SOURCES})
@@ -956,6 +956,14 @@ target_link_libraries(test_math_dsp PRIVATE m)
 target_link_options(test_math_dsp PRIVATE -fsanitize=address,undefined)
 set_target_properties(test_math_dsp PROPERTIES C_STANDARD 11)
 add_test(NAME math_dsp COMMAND test_math_dsp)
+
+add_executable(test_math_fft test_math_fft.c ../src/math_fft.c ../src/genwave.c)
+target_include_directories(test_math_fft PRIVATE ../src)
+target_compile_options(test_math_fft PRIVATE ${HOST_FLAGS} -Wdouble-promotion)
+target_link_libraries(test_math_fft PRIVATE m)
+target_link_options(test_math_fft PRIVATE -fsanitize=address,undefined)
+set_target_properties(test_math_fft PROPERTIES C_STANDARD 11)
+add_test(NAME math_fft COMMAND test_math_fft)
 
 add_executable(test_genwave test_genwave.c ../src/genwave.c)
 target_include_directories(test_genwave PRIVATE ../src)

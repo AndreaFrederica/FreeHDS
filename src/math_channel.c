@@ -10,7 +10,7 @@
 #define BAD __builtin_nanf("")
 #define ABS(x) __builtin_fabsf(x)
 #define OK(x) __builtin_isfinite(x)
-#define DEFAULT_MATH { .expr = {{MX_SUB, 0, 0, 0}}, .div = {M_AUTO, M_AUTO}, .fft_len = 1, \
+#define DEFAULT_MATH { .expr = {{MX_SUB, 0, 0, 0}}, .div = {M_AUTO, M_AUTO}, .fft_len = 1, .fft_track = 1, \
     .params = {.gain = 1, .reference = 1, .cutoff = 1000, .q = 0.70710678f, .ohms = 1, .taps = 9} }
 
 struct math_setup math_cfg = DEFAULT_MATH;
@@ -20,8 +20,8 @@ void math_defaults(void) { math_cfg = (struct math_setup)DEFAULT_MATH; }
 bool math_valid(const struct math_setup *s) {
     if (!mx_params_valid(&s->params) || !s->expr[0].op || s->expr[1].op == MX_FFT ||
         s->enabled > 1 || s->hide > M_ONLY2 || s->legacy > 2 || s->window > 4 ||
-        s->fft_len > 3 || s->fft_unit > M_FFT_PEAK || s->fft_run > M_FFT_WATER ||
-        s->fft_zoom > 7 || s->fft_source > 2 || s->fft_scale > 4 || s->fft_center > 2048) return false;
+        s->fft_len > 3 || s->fft_unit > M_FFT_PEAK || s->fft_run > M_FFT_MIN ||
+        s->fft_layout > 2 || s->fft_track > 1 || s->fft_zoom > 7 || s->fft_source > 2 || s->fft_scale > 4 || s->fft_center > 2048) return false;
     for (int k = 0; k < 2; ++k) {
         unsigned op = s->expr[k].op;
         if (s->expr[k].source && (op == MX_SUB || op == MX_RSUB || op == MX_POWER || op == MX_MATCH ||

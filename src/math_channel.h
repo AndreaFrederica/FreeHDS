@@ -6,7 +6,7 @@
 enum { M_AUTO = 100, M_FOLLOW = 101, M_OVERLAY = 0, M_SOLO, M_ONLY1, M_ONLY2 };
 enum { M_PAGE_TRACE, M_PAGE_STATS, M_PAGE_CURSORS, M_PAGE_SEARCH, M_PAGE_POWER, M_PAGE_ALIGN };
 enum { M_FFT_DBFS, M_FFT_DBV, M_FFT_RMS, M_FFT_PEAK };
-enum { M_FFT_LIVE, M_FFT_AVG4, M_FFT_AVG16, M_FFT_HOLD, M_FFT_WATER };
+enum { M_FFT_LIVE, M_FFT_AVG4, M_FFT_AVG16, M_FFT_HOLD, M_FFT_MIN };
 struct math_setup {
     struct mx_params params;
     struct mx_formula expr[2];
@@ -15,7 +15,7 @@ struct math_setup {
     uint8_t fft_len, fft_unit, fft_run, fft_zoom;
     uint16_t fft_center;
     int16_t fft_shift;
-    uint8_t fft_source, fft_scale, reserved[2];
+    uint8_t fft_source, fft_scale, fft_layout, fft_track;
 };
 struct math_record {
     struct mx_engine dsp;

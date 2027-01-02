@@ -3,6 +3,7 @@
 #include "analysis.h"
 #include "deepread.h"
 #include "math_channel.h"
+#include "math_fft.h"
 #include "scope.h"
 #include "wav_calc.h"
 
@@ -29,6 +30,7 @@ union scope_workspace {
     struct { int8_t x[ANALYSIS_N], y[ANALYSIS_N]; } xy;
     struct waveform wave;
     struct math_record math;
+    struct mf_workspace spectrum;
     struct {
         struct wav_meas channel[2];
         bool on[2];
