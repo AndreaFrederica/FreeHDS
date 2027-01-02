@@ -2,6 +2,7 @@
 #define SCOPE_WORKSPACE_H
 #include "analysis.h"
 #include "deepread.h"
+#include "math_dsp.h"
 #include "scope.h"
 #include "wav_calc.h"
 
@@ -27,6 +28,7 @@ union scope_workspace {
     } fft;
     struct { int8_t x[ANALYSIS_N], y[ANALYSIS_N]; } xy;
     struct waveform wave;
+    struct mx_engine math;
     struct {
         struct wav_meas channel[2];
         bool on[2];
