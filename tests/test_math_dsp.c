@@ -23,7 +23,8 @@ static void arithmetic(void) {
         {MX_ADD, 6, "V"}, {MX_SUB, 2, "V"}, {MX_RSUB, -2, "V"}, {MX_MUL, 8, "V^2"}, {MX_DIV, 2, ""},
         {MX_INV, -4, "V"}, {MX_ABS, 4, "V"}, {MX_SQUARE, 16, "V^2"}, {MX_ROOT, 2, "sqrtV"},
         {MX_MIN, 2, "V"}, {MX_MAX, 4, "V"}, {MX_MEAN, 3, "V"}, {MX_GAIN, 7, "V"},
-        {MX_LOG, 6.0206f, "dB"}, {MX_MATCH, 1, "V"}, {MX_REF, 3, "V"}, {MX_COMPARE, 1, "V"}
+        {MX_LOG, 6.0206f, "dB"}, {MX_MATCH, 1, "V"}, {MX_REF, 3, "V"}, {MX_COMPARE, 1, "V"},
+        {MX_REFDIV, 4.0f / 3, ""}, {MX_IMPEDANCE, 2, "ohm"}
     };
     p = mx_defaults();
     p.gain = 2; p.bias = -1; p.reference = 2;
@@ -135,8 +136,15 @@ static void power(void) {
     NEAR(e.power.pf, 0.5f, 1e-4f);
     NEAR(e.power.phase, 60, 0.3f);
     NEAR(e.power.energy, 2.5f, 0.001f);
+    NEAR(e.power.cycle_energy, 0.05f, 1e-5f);
     NEAR(e.lane[1].stats.hz, 100, 0.02f);
     CHECK(e.lane[1].stats.events == 49 && e.lane[1].stats.first == 5);
+    begin(MX_SUB, 0, MX_REFDIV, 10000);
+    for (int i = 0; i < 5000; ++i)
+        mx_feed(&e, i / 20, sinf(tau * (float)(i % 100) / 100), (i % 137) < 69 ? 0.75f : -0.75f, 0, 0);
+    mx_end(&e);
+    CHECK(isnan(e.lane[0].stats.hz));
+    CHECK(e.lane[1].stats.flags == (MX_DOMAIN | MX_EMPTY));
     int8_t a[1024], b[1024];
     for (int i = 0; i < 1024; ++i) {
         a[i] = (int8_t)(40 * sinf(tau * i / 93));

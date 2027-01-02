@@ -822,6 +822,7 @@ SLOW static void op_action(uint16_t id) {
 #ifndef FREEHDS_NO_ANALYSIS
     if (id == UI_MATH_OPEN) {
         menu.depth = 0;
+        math_panel_focus(0);
         analysis_math_open();
         force = true;
         return;
@@ -926,7 +927,7 @@ static bool op_enabled(uint16_t id) {
         if (id == UI_MATH_MODE) return true;
         if (id == UI_MATH_WINDOW) return mode == 1;
         if (id == UI_MATH_SOURCE) return mode && mode != MX_ADD && mode != MX_SUB && mode != MX_RSUB &&
-            mode != MX_POWER && mode != MX_MATCH && mode != MX_REF;
+            mode != MX_POWER && mode != MX_IMPEDANCE && mode != MX_MATCH && mode != MX_REF;
         return mode != 0;
     }
 #endif
@@ -2352,7 +2353,7 @@ bool scope_ui_poll(uint32_t now) {
         redraw(now);
         return true;
     }
-    if (analysis_math_poll(now, decode_proto() || box_open() || search.proto)) force = true;
+    if (analysis_math_poll(now, decode_proto() || box_open() || search.proto || autoset_active() || selfcal_active())) force = true;
     if (math_panel_pending()) force = true;
 #endif
     if (view.msg_title && sysmenu_about_tick(about_text)) force = true;  // About's clock

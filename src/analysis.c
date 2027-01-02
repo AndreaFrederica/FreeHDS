@@ -161,6 +161,9 @@ void analysis_math_set(unsigned id, int value) {
         break;
     case UI_MATH_SOURCE:
         if ((unsigned)value > 1) return;
+        unsigned op = math_cfg.expr[0].op;
+        if (op == MX_ADD || op == MX_SUB || op == MX_RSUB || op == MX_POWER || op == MX_MATCH || op == MX_IMPEDANCE)
+            return;
         math_cfg.expr[0].source = (uint8_t)value;
         math_cfg.fft_source = (uint8_t)value;
         break;
@@ -199,12 +202,14 @@ void analysis_math_open(void) {
     }
 }
 
+static bool update_plot(uint32_t now);
+
 CODE_PATH(HOT) bool analysis_math_poll(uint32_t now, bool suspend) {
     if (suspend || !math_cfg.enabled) {
         if (plot.overlay) analysis_close();
         return false;
     }
-    if (!plot.overlay) {
+    if (!scope_work_in_analysis || !plot.math) {
         analysis_math_open();
         plot.overlay = true;
     }
@@ -235,7 +240,7 @@ CODE_PATH(HOT) bool analysis_math_poll(uint32_t now, bool suspend) {
         plot.captures = plot.averaged = 0;
     }
     plot.continuous = si.running;
-    if (!analysis_update(now)) return false;
+    if (!update_plot(now)) return false;
     // Releasing a held record may itself restart acquisition. That restart is not a control change.
     scope_info(&si);
     plot.setup = si.setup_ms;
@@ -284,7 +289,7 @@ static void zoom_sweep(void) {
 
 void analysis_key(int key) {
     if (plot.math && plot.mode != ANALYSIS_FFT) {
-        if (key == KEY_BACK && !math_panel_editing()) { analysis_close(); return; }
+        if (key == KEY_BACK && !math_panel_editing()) { plot.overlay = true; math_panel_leave(); return; }
         math_panel_key(key, 0, true);
         return;
     }
@@ -945,6 +950,11 @@ static bool sweep_update(uint32_t now, const struct scope_info *si) {
 }
 
 bool analysis_update(uint32_t now) {
+    if (plot.math && scope_work_in_analysis) return analysis_math_poll(now, false);
+    return update_plot(now);
+}
+
+static bool update_plot(uint32_t now) {
     unsigned interval = plot.mode == ANALYSIS_FFT ? 100 : plot.math ? 65 : 300;
     if (!plot.pending && (!plot.continuous || now - plot.last < interval)) return false;
     struct scope_info si;

@@ -23,6 +23,9 @@ bool math_valid(const struct math_setup *s) {
         s->fft_len > 3 || s->fft_unit > M_FFT_PEAK || s->fft_run > M_FFT_WATER ||
         s->fft_zoom > 7 || s->fft_source > 2 || s->fft_scale > 4 || s->fft_center > 2048) return false;
     for (int k = 0; k < 2; ++k) {
+        unsigned op = s->expr[k].op;
+        if (s->expr[k].source && (op == MX_SUB || op == MX_RSUB || op == MX_POWER || op == MX_MATCH ||
+                                  op == MX_IMPEDANCE || op == MX_ADD)) return false;
         if (!mx_formula_valid(s->expr[k]) || s->position[k] < -100 || s->position[k] > 100 ||
             ((s->div[k] < -36 || s->div[k] > 54) && s->div[k] != M_AUTO && s->div[k] != M_FOLLOW))
             return false;
@@ -40,7 +43,7 @@ void math_change_op(int lane, unsigned op) {
     if (f->op == op) return;
     f->op = (uint8_t)op;
     f->post = 0;
-    if (op == MX_ADD || op == MX_SUB || op == MX_RSUB || op == MX_POWER || op == MX_MATCH) f->source = 0;
+    if (op == MX_ADD || op == MX_SUB || op == MX_RSUB || op == MX_POWER || op == MX_MATCH || op == MX_IMPEDANCE) f->source = 0;
     math_cfg.div[lane] = M_AUTO;
     math_cfg.position[lane] = 0;
     if (!lane) math_cfg.legacy = 0;
@@ -48,7 +51,7 @@ void math_change_op(int lane, unsigned op) {
 
 bool math_uses_ref(void) {
     for (int k = 0; k < 2; ++k)
-        if (math_cfg.expr[k].op == MX_REF || math_cfg.expr[k].op == MX_COMPARE) return true;
+        if (math_cfg.expr[k].op == MX_REF || math_cfg.expr[k].op == MX_COMPARE || math_cfg.expr[k].op == MX_REFDIV) return true;
     return false;
 }
 

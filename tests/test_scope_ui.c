@@ -1668,7 +1668,7 @@ static void test_math_channel(void) {
         scope_ui_set_setting(UI_MATH_MODE, m);
         frame();
         CHECK(drawn.math_trace && scope_work_in_analysis, "math %d active", m);
-        if (m != MX_REF && m != MX_COMPARE) {
+        if (m != MX_REF && m != MX_COMPARE && m != MX_REFDIV) {
             CHECK(analysis_math_ready(), "math %d computed", m);
             CHECK(analysis_export() == 4820 && !memcmp(deep_buffer(), "MTH1", 4), "math %d paired export", m);
         }

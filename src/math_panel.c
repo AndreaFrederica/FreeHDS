@@ -43,8 +43,8 @@ static const char *const actions[] = {
     "Find events", "Full screen", "Reset math"
 };
 static const char *const slots[] = {"R1", "R2", "R3", "R4"};
-static const uint8_t groups[] = {MX_FFT, MX_ADD, MX_RSUB, MX_INV, MX_DIFF, MX_RMS, MX_LP, MX_POWER, MX_REF, MX_COUNT};
-static const char *const categories[] = {"Spectrum", "Classic", "Two inputs", "Transform", "Calculus", "Trend", "Filter", "Power / match", "Reference"};
+static const uint8_t groups[] = {MX_FFT, MX_ADD, MX_RSUB, MX_INV, MX_DIFF, MX_RMS, MX_LP, MX_POWER, MX_REF, MX_IMPEDANCE, MX_COUNT};
+static const char *const categories[] = {"Spectrum", "Classic", "Two inputs", "Transform", "Calculus", "Trend", "Filter", "Power / match", "Reference", "Impedance"};
 
 static int limit(int x, int lo, int hi) { return x < lo ? lo : x > hi ? hi : x; }
 static int cycle(int n, int d, int total) { return (n + d + total) % total; }
@@ -91,16 +91,16 @@ static bool has_op(int op) { return selected()->op == op || selected()->post == 
 static bool offered(int id) {
     unsigned op = selected()->op, post = selected()->post;
     switch (id) {
-    case SOURCE: return op != MX_REF && op != MX_ADD && op != MX_SUB && op != MX_RSUB && op != MX_MATCH && op != MX_POWER;
+    case SOURCE: return op != MX_REF && op != MX_ADD && op != MX_SUB && op != MX_RSUB && op != MX_MATCH && op != MX_POWER && op != MX_IMPEDANCE;
     case POST: return op > MX_FFT && op != MX_AVG && op != MX_ENV;
     case FREQUENCY: return (op >= MX_LP && op <= MX_NOTCH) || (post >= MX_LP && post <= MX_NOTCH);
     case QUALITY: return offered(FREQUENCY);
     case TAPS: return (op >= MX_RMS && op <= MX_MEDIAN) || (post >= MX_RMS && post <= MX_MEDIAN);
     case GAIN: case BIAS: return has_op(MX_GAIN) || op == MX_MATCH;
     case DB_REF: return has_op(MX_LOG);
-    case SENSE: case OHMS: return op == MX_POWER;
+    case SENSE: case OHMS: return op == MX_POWER || op == MX_IMPEDANCE;
     case DESKEW: return mx_binary(op);
-    case SLOT: return op == MX_REF || op == MX_COMPARE;
+    case SLOT: return op == MX_REF || op == MX_COMPARE || op == MX_REFDIV;
     case EVENT: case THRESHOLD: return true;
     default: return false;
     }
@@ -113,7 +113,7 @@ static void next_param(int d) {
 static void edit_params(void) {
     ui.edit = EDIT_PARAMETER;
     ui.fine = false;
-    ui.param = selected()->op == MX_POWER ? SENSE : offered(FREQUENCY) ? FREQUENCY : offered(TAPS) ? TAPS :
+    ui.param = offered(SENSE) ? SENSE : offered(FREQUENCY) ? FREQUENCY : offered(TAPS) ? TAPS :
         offered(GAIN) ? GAIN : offered(SLOT) ? SLOT : offered(DB_REF) ? DB_REF : offered(SOURCE) ? SOURCE : POST;
 }
 
@@ -239,7 +239,7 @@ static void execute(bool full) {
         break;
     case FIND: ui.page = M_PAGE_SEARCH; go_event(1); break;
     case FULL:
-        if (full) analysis_close();
+        if (full) analysis_key(KEY_BACK);
         else analysis_math_open();
         break;
     case RESET:
@@ -304,8 +304,10 @@ SLOW bool math_panel_key(int key, unsigned repeat, bool full) {
         return true;
     }
     if (key == KEY_F3 || key == KEY_MEASURE) {
-        int count = selected()->op == MX_POWER ? 6 : 4;
+        if (ui.page == M_PAGE_ALIGN) { ui.page = M_PAGE_TRACE; return true; }
+        int count = selected()->op == MX_POWER ? 6 : mx_binary(selected()->op) ? 5 : 4;
         ui.page = (uint8_t)cycle(ui.page, 1, count);
+        if (ui.page == M_PAGE_POWER && selected()->op != MX_POWER) ui.page = M_PAGE_ALIGN;
         if (ui.page == M_PAGE_SEARCH) go_event(1);
         return true;
     }
@@ -517,7 +519,8 @@ static void markers(int k) {
         struct mx_power *p = &DSP.power;
         cell(13, y, "P", p->watts, "W"); cell(164, y, "S", p->va, "VA");
         cell(13, y + 15, "PF", p->pf, ""); cell(164, y + 15, "Energy", p->energy, "J");
-        gfx_fill(9, y - 32, 302, 30, UI_BG);
+        gfx_fill(9, y - 47, 302, 45, UI_BG);
+        cell(13, y - 45, "E/cyc", p->cycle_energy, "J"); tell(164, y - 45, "CH1 V   CH2 I", UI_MUTED);
         cell(13, y - 30, "Vrms", p->vrms, "V"); cell(164, y - 30, "Irms", p->irms, "A");
         cell(13, y - 15, "Phase", p->phase, "deg"); cell(164, y - 15, "Delay", p->delay, "s");
     } else if (ui.page == M_PAGE_ALIGN) {
@@ -526,7 +529,11 @@ static void markers(int k) {
         cell(13, y + 15, "Edge", DATA.align.edge / DATA.rate, "s"); cell(164, y + 15, "Shift", math_cfg.params.skew, "Sa");
     } else {
         struct mx_stats *s = &l->stats;
-        cell(13, y, "Pk-Pk", s->max - s->min, u); cell(164, y, "RMS", s->rms, u);
+        if (selected()->op == MX_AVG || selected()->op == MX_ENV) {
+            gfx_fill(9, y - 17, 302, 15, UI_BG);
+            tell(13, y - 15, "Latest acquisition", UI_MUTED);
+        }
+        cell(13, y, "Pk-Pk", s->n ? s->max - s->min : __builtin_nanf(""), u); cell(164, y, "RMS", s->rms, u);
         cell(13, y + 15, "Mean", __builtin_fabsf(s->mean) < s->rms * 1e-6f ? 0 : s->mean, u); cell(164, y + 15, "Freq", s->hz, "Hz");
     }
 }
@@ -542,8 +549,11 @@ static void legend(int k, int y, bool ready, const char *error) {
         x = tell(x - 3, y + 2, "(", UI_MUTED);
     }
     x = tell(x, y + 2, op_name(f.op), c);
-    if (f.op == MX_REF || f.op == MX_COMPARE) x = tell(x, y + 2, slots[math_cfg.params.ref], UI_TEXT);
-    else if (f.op != MX_ADD && f.op != MX_SUB && f.op != MX_RSUB && f.op != MX_POWER && f.op != MX_MATCH)
+    if (f.op == MX_REF || f.op == MX_COMPARE || f.op == MX_REFDIV) {
+        x = tell(x, y + 2, slots[math_cfg.params.ref], UI_TEXT);
+        if (f.op != MX_REF) x = tell(x, y + 2, f.source ? "CH2" : "CH1", f.source ? UI_CH2 : UI_CH1);
+    }
+    else if (f.op != MX_ADD && f.op != MX_SUB && f.op != MX_RSUB && f.op != MX_POWER && f.op != MX_IMPEDANCE && f.op != MX_MATCH)
         x = tell(x, y + 2, f.source ? "CH2" : "CH1", f.source ? UI_CH2 : UI_CH1);
     if (f.post) x = tell(x - 3, y + 2, ")", UI_MUTED);
     if (!ready || error) { tell(x, y + 2, error ? error : "Waiting", UI_ACCENT); return; }
@@ -553,9 +563,9 @@ static void legend(int k, int y, bool ready, const char *error) {
     x = tell(x + 2, y + 2, ui_fmt_si_short(text, math_division(k), unit(k)), UI_TEXT);
     x = tell(x - 4, y + 2, "/div", UI_MUTED);
     if (s->flags & MX_CLIP) tell(x, y + 2, "CLIP", UI_RED);
-    else if (s->flags & MX_DOMAIN) tell(x, y + 2, "GAP", UI_ACCENT);
-    else if (f.op == MX_COMPARE || f.op == MX_REF) tell(x, y + 2, "~ column", UI_MUTED);
-    else if (f.op == MX_POWER) tell(x, y + 2, "Common GND", UI_ACCENT);
+    else if (s->flags & (MX_DOMAIN | MX_GAP)) tell(x, y + 2, "GAP", UI_ACCENT);
+    else if (f.op == MX_COMPARE || f.op == MX_REFDIV || f.op == MX_REF) tell(x, y + 2, "~ column", UI_MUTED);
+    else if (f.op == MX_POWER || f.op == MX_IMPEDANCE) tell(x, y + 2, "CH1 V  CH2 I  Common GND", UI_ACCENT);
     else if ((f.op >= MX_LP && f.op <= MX_NOTCH) || (f.post >= MX_LP && f.post <= MX_NOTCH))
         tell(x, y + 2, ui_fmt_si_short(text, math_cfg.params.cutoff, "Hz"), c);
     else if (ui.focus && ui.lane == k && !ui.edit && !ui.page) tell(x, y + 2, "< Scale >", UI_MUTED);

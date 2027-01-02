@@ -13,14 +13,15 @@
     X(LOG, "dB re V") X(DIFF, "d/dt") X(SDIFF, "Smooth d/dt") X(INT, "Integral") X(ACINT, "AC integral") \
     X(RMS, "RMS") X(BOX, "Moving avg") X(PP, "Vpp trend") X(EMA, "Exponential") X(MEDIAN, "Median") \
     X(SG, "Savitzky") X(LP, "LPF") X(HP, "HPF") X(BP, "BPF") X(NOTCH, "Notch") X(N50, "Notch 50Hz") \
-    X(N60, "Notch 60Hz") X(POWER, "Power") X(MATCH, "A-(kB+b)") X(REF, "REF") X(COMPARE, "A - REF") X(PASS, "Input")
+    X(N60, "Notch 60Hz") X(POWER, "Power") X(MATCH, "A-(kB+b)") X(REF, "REF") X(COMPARE, "A - REF") X(PASS, "Input") \
+    X(REFDIV, "A / REF") X(IMPEDANCE, "V / I")
 #define MX_ENUM(k, s) MX_##k,
 enum mx_op { MX_OPERATIONS(MX_ENUM) MX_COUNT };
 #undef MX_ENUM
 
 enum { MX_COLS = 300, MX_TAPS = 31, MX_LANES = 2, MX_SKEW = 32 };
 enum mx_flag { MX_CLIP = 1, MX_DOMAIN = 2, MX_NYQUIST = 4, MX_EMPTY = 8, MX_GAP = 16 };
-enum mx_unit { MX_V, MX_V2, MX_RATIO, MX_ROOT_V, MX_DB, MX_VPS, MX_VS, MX_W, MX_WPS, MX_WS, MX_V2PS, MX_V2S, MX_HZ, MX_SEC };
+enum mx_unit { MX_V, MX_V2, MX_RATIO, MX_ROOT_V, MX_DB, MX_VPS, MX_VS, MX_W, MX_WPS, MX_WS, MX_V2PS, MX_V2S, MX_HZ, MX_SEC, MX_OHM };
 enum mx_event { MX_RISE, MX_FALL, MX_ABOVE, MX_BELOW };
 struct mx_formula { uint8_t op, post, source, _reserved; };
 struct mx_params {
@@ -34,9 +35,9 @@ struct mx_stats {
     int16_t first, last;
     uint8_t flags, unit;
 };
-struct mx_power { float vrms, irms, watts, va, pf, energy, phase, delay; };
+struct mx_power { float vrms, irms, watts, va, pf, energy, phase, delay, cycle_energy; };
 struct mx_edges {
-    float low, high, prev, first, last, candidate;
+    float low, high, prev, first, last, candidate, shortest, longest;
     unsigned n;
     bool armed, pending, have;
 };

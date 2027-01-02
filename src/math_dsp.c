@@ -31,7 +31,7 @@ bool mx_params_valid(const struct mx_params *p) {
 }
 
 bool mx_binary(unsigned op) {
-    return op == MX_ADD || op == MX_SUB || (op >= MX_RSUB && op <= MX_MEAN) || op == MX_POWER || op == MX_MATCH;
+    return op == MX_ADD || op == MX_SUB || (op >= MX_RSUB && op <= MX_MEAN) || op == MX_POWER || op == MX_MATCH || op == MX_IMPEDANCE;
 }
 
 bool mx_post(unsigned op) {
@@ -41,7 +41,8 @@ bool mx_post(unsigned op) {
 static unsigned base_unit(unsigned op) {
     switch (op) {
     case MX_MUL: case MX_SQUARE: return MX_V2;
-    case MX_DIV: return MX_RATIO;
+    case MX_DIV: case MX_REFDIV: return MX_RATIO;
+    case MX_IMPEDANCE: return MX_OHM;
     case MX_ROOT: return MX_ROOT_V;
     case MX_LOG: return MX_DB;
     case MX_DIFF: case MX_SDIFF: return MX_VPS;
@@ -63,7 +64,7 @@ static unsigned result_unit(struct mx_formula f) {
 }
 
 bool mx_formula_valid(struct mx_formula f) {
-    if (f.op >= MX_COUNT || f.source > 1 || !mx_post(f.post)) return false;
+    if (f.op >= MX_COUNT || f.source > 1 || f._reserved || !mx_post(f.post)) return false;
     if (f.op <= MX_FFT || f.op == MX_AVG || f.op == MX_ENV) return !f.post;
     unsigned u = base_unit(f.op);
     if (f.post == MX_ROOT) return u == MX_V || u == MX_V2;
@@ -75,7 +76,7 @@ bool mx_formula_valid(struct mx_formula f) {
 
 const char *mx_unit_name(unsigned u) {
     static const char *const names[] = {"V", "V^2", "", "sqrtV", "dB", "V/s", "Vs", "W", "W/s", "J",
-                                        "V^2/s", "V^2s", "Hz", "s"};
+                                        "V^2/s", "V^2s", "Hz", "s", "ohm"};
     return u < sizeof names / sizeof names[0] ? names[u] : "?";
 }
 
@@ -213,6 +214,8 @@ CODE_PATH(HOT) static float evaluate(struct mx_filter *f, unsigned op, float x, 
     case MX_MATCH: return x - (p->gain * y + p->bias);
     case MX_REF: return ref;
     case MX_COMPARE: return x - ref;
+    case MX_REFDIV: return ref == 0 ? BAD : x / ref;
+    case MX_IMPEDANCE: return y == 0 ? BAD : (x / y) * p->ohms;
     case MX_DIFF: {
         float v = f->filled ? (x - f->last) * e->rate : BAD;
         f->last = x;
@@ -263,6 +266,11 @@ static void edges(struct mx_edges *r, float x, unsigned i) {
         r->pending = true;
     }
     if (r->pending && x > m + h) {
+        if (r->n) {
+            float period = r->candidate - r->last;
+            if (r->n == 1 || period < r->shortest) r->shortest = period;
+            if (period > r->longest) r->longest = period;
+        }
         r->last = r->candidate;
         if (r->n < 1) r->first = r->last;
         r->n++;
@@ -272,7 +280,10 @@ static void edges(struct mx_edges *r, float x, unsigned i) {
 }
 
 static inline float frequency(const struct mx_edges *r, float rate) {
-    return r->n > 1 && r->last > r->first ? rate * (float)(r->n - 1) / (r->last - r->first) : BAD;
+    // Reject competing edge trains, e.g. a difference of unrelated inputs.
+    // The first crossing can be biased while the hysteresis range settles.
+    if (r->n < 2 || r->shortest < 2 || r->longest > 1.20f * r->shortest + 0.5f) return BAD;
+    return rate * (float)(r->n - 1) / (r->last - r->first);
 }
 
 static inline void finish_column(struct mx_lane *l, unsigned op, unsigned history) {
@@ -376,6 +387,7 @@ void mx_end(struct mx_engine *e) {
     if (p->pf < -1) p->pf = -1;
     p->energy = e->vi / e->rate;
     float hz = frequency(&e->volts, e->rate), other = frequency(&e->current, e->rate);
+    p->cycle_energy = OK(hz) ? p->watts / hz : BAD;
     p->phase = p->delay = BAD;
     if (OK(hz) && OK(other) && ABS(hz - other) < 0.03f * hz) {
         float cycles = (e->current.last - e->volts.last) * (hz / e->rate);
