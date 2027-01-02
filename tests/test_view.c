@@ -336,6 +336,25 @@ int main(void) {
             if (w.step > 1) edges(s_div);
         }
     }
+    // Stock resets its read counter on every request. A window discards the
+    // prefix, after the two dummy reads, even when the prefix spans many blocks.
+    scope_run(false);
+    for (int ch = 1; ch <= 2; ++ch) {
+        struct scope_window w;
+        scope_window(&w);
+        unsigned starts[] = {1, DEEP_BLOCK - 1, DEEP_BLOCK, w.len / 2, w.len - 7};
+        for (unsigned i = 0; i < sizeof starts / sizeof *starts; ++i) {
+            int8_t dst[32];
+            memset(dst, 0x55, sizeof dst);
+            unsigned first = starts[i], want = w.len - first;
+            if (want > 30) want = 30;
+            CHECK(deep_read_at(ch, dst + 1, first, 30) == (int)want);
+            CHECK(dst[0] == 0x55 && dst[want + 1] == 0x55);
+            for (unsigned j = 0; j < want; ++j) CHECK(dst[j + 1] == deep(ch, first + j, record_no));
+            CHECK(regs[0x39] == 0 && regs[0x2D] == 1);
+        }
+    }
+    scope_run(true);
     interleave();
     between();
     while (scpi_error_pop()) {}

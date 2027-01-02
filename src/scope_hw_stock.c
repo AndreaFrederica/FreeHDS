@@ -633,7 +633,7 @@ static bool wait_mode(uint32_t *waited) {
 // readout's. scope_deep_restore() puts the acquisition setup back.
 CODE_PATH(HOT) static bool stock_record(int ch, int8_t *dst, uint32_t first, unsigned n, uint32_t len, struct deep_info *d) {
     uint8_t src = ch == 2 ? 0x4C : 0x4B;
-    if (first) return false;  // the readout starts at the record's first sample: callers read from 0 (8000 fit)
+    if (first > len || n > len - first) return false;
     bool ok = false;
     const char *what = "4E";
     fpga_write(0x39, 1);  // deep-read mode
@@ -653,6 +653,14 @@ CODE_PATH(HOT) static bool stock_record(int ch, int8_t *dst, uint32_t first, uns
         // per block of 600 drop 2 samples each (loopback, 2026-11-30). Blocks only pace the watchdog.
         (void)fpga_read(src);
         (void)fpga_read(src);
+        // The stock stream always starts at zero. Discard in place: using
+        // dst as an 8K scratch would overwrite the other lane of a paired read.
+        while (first) {
+            unsigned k = first < DEEP_BLOCK ? first : DEEP_BLOCK;
+            for (unsigned i = 0; i < k; ++i) (void)fpga_read(src);
+            first -= k;
+            board_watchdog_feed();
+        }
         for (unsigned done = 0; done < n;) {
             unsigned k = n - done < DEEP_BLOCK ? n - done : DEEP_BLOCK;
             for (unsigned i = 0; i < k; i++) dst[done + i] = (int8_t)(uint8_t)fpga_read(src);
