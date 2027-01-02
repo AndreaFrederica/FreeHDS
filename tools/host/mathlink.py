@@ -23,6 +23,7 @@ MEASUREMENTS = ("vpp", "rms", "mean", "frequency", "min", "max", "division", "co
 POWER = ("vrms", "irms", "watts", "va", "pf", "joules", "joules_per_cycle", "phase_deg", "delay_s")
 FFT_METRICS = ("peak_hz", "peak_dbfs", "thd_pct", "thdn_pct", "snr_db", "sinad_db", "enob", "clip")
 MAX_BLOCK = 20 + 65536 * 16
+REF_ORIGINS = ("EMPTY", "CH1", "CH2", "M1", "M2")
 
 
 class MathError(ValueError):
@@ -245,6 +246,7 @@ class MathClient:
         self._ask = ask
         self._change = change
         self._block = block
+        self._features = None
 
     def _query(self, line):
         reply = self._ask(line)
@@ -254,6 +256,46 @@ class MathClient:
 
     def state(self):
         return self._query("MATH:STAT?")
+
+    def stopped(self):
+        return self._query("TRIG:STAT?") == "STOP"
+
+    def features(self):
+        """Query optional extensions only on an instrument advertising MATH1."""
+        if self._features is None:
+            parts = self._query("MATH:CAP?").split(",")
+            if parts[:4] != ["MATH1", "2", "300", "4096"]:
+                raise MathError("Unsupported MATH capability reply")
+            self._features = frozenset(parts[4:])
+        return self._features
+
+    def references(self):
+        """R1..R4 origins, independent of whether math is enabled."""
+        if "REF4" not in self.features():
+            raise MathError("This firmware cannot save math references")
+        origins = tuple(self._query("MATH:REF?").split(","))
+        if len(origins) != 4 or any(name not in REF_ORIGINS for name in origins):
+            raise MathError("Invalid reference list")
+        return origins
+
+    def save_reference(self, lane, slot, expected="EMPTY"):
+        """Store a stopped voltage envelope. Name the current source to replace it."""
+        _int(lane, 1, 2)
+        _int(slot, 1, 4)
+        if type(expected) is not str or expected not in REF_ORIGINS:
+            raise MathError("Invalid previous reference source")
+        if self.state() != "TIME" or not self.stopped():
+            raise MathError("Stop the scope on a valid time trace first")
+        if self.references()[slot - 1] != expected:
+            raise MathError(f"R{slot} changed. Refresh before saving.")
+        values = self.measures(lane)
+        if values["unit"] != "V" or not values["count"] or values["flags"]:
+            raise MathError("Save requires a valid, unclipped voltage trace")
+        self._change(f"MATH{lane}:SAVE {slot}")
+        origins = self.references()
+        if origins[slot - 1] != f"M{lane}":
+            raise MathError(f"Could not verify R{slot}. Refresh before retrying.")
+        return origins
 
     def wait(self, timeout=3.0):
         end = time.monotonic() + timeout
@@ -374,7 +416,7 @@ class MathClient:
         state = self.wait()
         if state == "OFF" or (raw and state != "TIME"):
             raise MathError("Enable time-domain math for a raw export" if raw else "Math is off")
-        if raw and self._query("TRIG:STAT?") != "STOP":
+        if raw and not self.stopped():
             raise MathError("Stop the scope before exporting the original samples")
         data = self._block("MATH:RAW?" if raw else "ANAL:DATA? PACK")
         if raw:
