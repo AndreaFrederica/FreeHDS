@@ -207,10 +207,10 @@ def decode(data):
         return Record("MTH1", start, a, b, cols)
     if tag == b"FFT1" and len(data) == 2076:
         df, peak, thd, thdn, sinad, enob = struct.unpack_from("<6f", data, 4)
-        power = struct.unpack_from("<512f", data, 28)
-        if not math.isfinite(df) or df <= 0 or any(not math.isfinite(x) or x < 0 for x in power):
+        db = struct.unpack_from("<512f", data, 28)
+        if not math.isfinite(df) or df <= 0 or not all(map(math.isfinite, db)):
             raise MathError("Invalid FFT1 data")
-        cols["dBFS"] = tuple(10 * math.log10(x) if x > 0 else -160.0 for x in power)
+        cols["dBFS"] = db
         return Record("FFT1", 0, df, df * 1024, cols,
                       dict(peak_hz=peak, thd_pct=thd if thd >= 0 else math.nan,
                            thdn_pct=thdn if thdn >= 0 else math.nan,

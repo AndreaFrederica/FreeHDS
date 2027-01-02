@@ -404,10 +404,12 @@ def main() -> int:
     p.add_argument("file", nargs="?", type=Path)
     p.add_argument("--slot", type=int, choices=range(1, 9), help="save in an SPI0 user slot")
     p.set_defaults(fn=cmd_theme)
-    for name, fn, help_text in (("analysis", scope_analysis.export, "save handheld FFT or sweep as CSV"),
+    for name, fn, help_text in (("analysis", scope_analysis.export, "save handheld math, FFT or sweep as CSV"),
                                 ("capture", scope_analysis.capture, "save stopped channels to NPZ")):
         p = sub.add_parser(name, help=help_text)
         p.add_argument("out", type=Path)
+        if name == "analysis":
+            p.add_argument("--raw", action="store_true", help="stopped MATH1 samples with CH1 and CH2")
         p.set_defaults(fn=fn)
     p = sub.add_parser("replay", help="measure a saved NPZ offline")
     p.add_argument("archive", type=Path)

@@ -242,6 +242,13 @@ class Panel:
         ax.grid(alpha=.22)
         ax.set_xlabel(names[0])
         for i, label in enumerate(names[1:], 1):
+            if label.endswith("_min") and label.startswith(("M1_", "M2_")):
+                colour = "#7732ad" if label.startswith("M1_") else "#008963"
+                ax.fill_between(rows[:, 0], rows[:, i], rows[:, i + 1], color=colour, alpha=.26)
+                ax.plot(rows[:, 0], rows[:, i:i+2], color=colour, linewidth=.85, label=[label[:2], "_nolegend_"])
+                continue
+            if label in ("M1_max", "M2_max"):
+                continue
             axis = ax.twinx() if bode and i == 2 else ax
             axis.plot(rows[:, 0], rows[:, i], color=("#a85b00", "#086ba8")[i-1], label=label, linewidth=1.1)
             if bode:

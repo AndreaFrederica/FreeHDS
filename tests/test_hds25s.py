@@ -487,6 +487,30 @@ class Tests(unittest.TestCase):
 
 
 class PortTest(unittest.TestCase):
+    def test_math_snapshots(self):
+        from mathlink import decode
+        frame = b"FFT2" + struct.pack("<12f", 25, 4096, 1, 0, 100, -6, 1, 2, 19, 22, 3, 0)
+        frame += struct.pack("<h", -6 * 128) * 2048
+        names, table, stats = analysis.analysis_table(frame)
+        self.assertEqual(names, ("frequency_hz", "dbfs"))
+        self.assertEqual(tuple(table[-1]), (25 * 2047, -6))
+        self.assertEqual(stats["peak_hz"], 100)
+        data = b"MTH1" + struct.pack("<4f", .125, -1, 8, 2)
+        data += struct.pack("<ff", -.25, .75)*300 + struct.pack("<ff", -2, 3)*300
+        names, table, _ = analysis.analysis_table(data)
+        self.assertEqual(names, ("time_s", "M1_min", "M1_max", "M2_min", "M2_max"))
+        self.assertEqual(tuple(table[2]), (-.75, -.25, .75, -2, 3))
+        raw = b"MTR1" + struct.pack("<8f", 8, -.25, 1, 2, 1, 2, -1, math.nan)
+        client = SimpleNamespace(record=lambda raw, data=raw: decode(data) if raw else None)
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "math.csv"
+            args = SimpleNamespace(out=path, raw=True)
+            analysis.export(SimpleNamespace(math_channel=lambda: client), args)
+            self.assertEqual(path.read_text().splitlines(), [
+                "time_s,CH1_V,CH2_V,M1,M2", "-0.25,1.0,2.0,-1.0,"])
+            with self.assertRaises(FileExistsError):
+                analysis.export(SimpleNamespace(math_channel=lambda: client), args)
+
     def test_analysis_snapshots(self):
         block = b"FFT1" + struct.pack("<6f", 4, 80, 1, 2, 34, 5.35) + bytes(512 * 4)
         names, table, stats = analysis.analysis_table(block)

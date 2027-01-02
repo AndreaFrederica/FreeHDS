@@ -86,7 +86,9 @@ unsigned mf_export(bool packed) {
                           valid ? r->sinad : 0, valid ? r->enob : 0};
         memcpy(buf + 4, values, sizeof values);
         for (int i = 0; i < W.n / 2; ++i) {
-            float value = mf_power(W.db[i]);
+            // Legacy ANAL:DATA? readers plot float dBFS directly. Only the
+            // averaging path uses linear power.
+            float value = W.db[i] / 128.0f;
             memcpy(buf + 4 + sizeof values + i * sizeof value, &value, sizeof value);
         }
         return 4 + sizeof values + sizeof(float) * (W.n / 2);

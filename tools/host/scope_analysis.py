@@ -4,8 +4,15 @@ import json
 
 import numpy as np
 
+if __package__:
+    from . import mathlink
+else:
+    import mathlink
+
 
 def analysis_table(data):
+    if data[:4] in (b"MTH1", b"FFT2", b"MTR1"):
+        return math_table(mathlink.decode(data))
     values = np.frombuffer(data[4:], dtype="<f4")
     if not np.isfinite(values).all():
         raise ValueError("non-finite analysis result")
@@ -31,6 +38,18 @@ def analysis_table(data):
     return ("frequency_hz", "gain_db", "phase_deg"), table, stats
 
 
+def math_table(record):
+    """Keep every envelope bound and the raw time origin. The default
+    spectrum graph uses dBFS, like the original FFT1 snapshot."""
+    spectrum = record.kind.startswith("FFT")
+    columns = {"dbfs": record.columns["dBFS"]} if spectrum else record.columns
+    x = record.start + np.arange(len(next(iter(columns.values())))) * record.step
+    units = "frequency_hz" if spectrum else "time_s"
+    stats = {"sample_rate_hz": record.rate, "bin_hz" if spectrum else "interval_s": record.step}
+    stats.update((k, v) for k, v in record.metrics.items() if np.isfinite(v))
+    return (units, *columns), np.column_stack((x, *columns.values())), stats
+
+
 def save_csv(path, names, rows):
     with path.open("x", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream)
@@ -39,8 +58,11 @@ def save_csv(path, names, rows):
 
 
 def export(scope, args):
-    names, table, stats = analysis_table(scope.query_ieee("ANAL:DATA?"))
-    save_csv(args.out, names, table)
+    if getattr(args, "raw", False):
+        names, table, stats = math_table(scope.math_channel().record(raw=True))
+    else:
+        names, table, stats = analysis_table(scope.query_ieee("ANAL:DATA?"))
+    save_csv(args.out, names, (tuple(x if np.isfinite(x) else "" for x in row) for row in table))
     print(json.dumps(stats, default=float))
 
 
