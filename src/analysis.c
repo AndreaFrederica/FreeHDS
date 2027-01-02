@@ -1173,7 +1173,8 @@ static void spectrum(void) {
         cost += distance(top, previous);
         previous = top;
     }
-    bool dense = !scope_has_pixel_frame() && cost > (split ? 1500 : 3000);
+    bool pixel_frame = scope_has_pixel_frame();
+    bool dense = !pixel_frame && cost > (split ? 1500 : 3000);
     for (int x = 0; x < COLS; x++) {
         int top = tops[x];
         // On a busy spectrum keep the five strongest lines visible above the noise floor.
@@ -1197,7 +1198,12 @@ static void spectrum(void) {
         return;
     }
     int marker = 32 + plot.cursor / 2;
-    if (split) {
+    if (pixel_frame) {
+        // Keep even a one-pixel bar at the floor. The cap stays above the
+        // graph when the selected bin reaches full scale.
+        gfx_hline(marker - 2, start - 3, 5, UI_PINK);
+        gfx_vline(marker, start - 2, tops[plot.cursor / 2] - start + 2, UI_PINK);
+    } else if (split) {
         gfx_hline(marker - 2, start, 5, UI_PINK);
         for (int y = start; y <= 184; y += 4) gfx_pixel(marker, y, UI_PINK);
     } else gfx_vline(marker, start, 185 - start, UI_PINK);

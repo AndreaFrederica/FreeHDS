@@ -275,11 +275,18 @@ static const char *setting(char *s, bool ready) {
     }
 }
 
+static void window_edges(void) {
+    gfx_vline(12 + W.start_x, 35, 42, UI_VIOLET);
+    gfx_vline(12 + W.end_x, 35, 42, UI_VIOLET);
+}
+
 static void draw_overview(bool pixel_frame) {
     if (!gfx_rows_visible(34, 46)) return;
     gfx_fill(10, 34, 302, 46, UI_BLACK);
     gfx_fill(12 + W.start_x, 35, W.end_x - W.start_x + 1, 42, UI_PANEL);
     gfx_hline(12, 56, 300, UI_FRAME);
+    // The window edges are guides. Keep the overview trace on top.
+    if (pixel_frame) window_edges();
     int end = 0, start = 0;
     int ink = CFG.fft_source == 2 ? UI_VIOLET : CFG.fft_source == 1 ? UI_CH2 : UI_CH1;
     // In the busiest split views each overview pixel pair shares its
@@ -300,8 +307,7 @@ static void draw_overview(bool pixel_frame) {
         else { gfx_hline(12 + i, a, pitch, ink); gfx_hline(12 + i, b, pitch, ink); }
         start = a; end = b;
     }
-    gfx_vline(12 + W.start_x, 35, 42, UI_VIOLET);
-    gfx_vline(12 + W.end_x, 35, 42, UI_VIOLET);
+    if (!pixel_frame) window_edges();
 }
 
 static void waterfall(int y, bool pixel_frame) {
@@ -374,26 +380,42 @@ static void graph(int a, int b, int top, int bottom, bool overlay, bool compact,
             gfx_vline(x, y, bottom - y + 1, UI_VIOLET);
         previous = y;
     }
-    if (!overlay && !CFG.position[0]) {
-        char s[32];
-        float max = mf_amplitude(&W, 0, CFG.fft_unit);
-        if (CFG.fft_unit >= M_FFT_RMS) max /= 1U << CFG.fft_scale;
-        float min = CFG.fft_unit < M_FFT_RMS ? max - range_db[CFG.fft_scale] : 0;
-        for (int i = 0; i < 2; ++i) {
+}
+
+static void scale_labels(int top, int bottom, int base, bool pixel_frame) {
+    if (pixel_frame ? !gfx_rows_visible(base, UI_STRIP_H) : !gfx_rows_visible(top, bottom - top + 1)) return;
+    char s[32];
+    float max = mf_amplitude(&W, 0, CFG.fft_unit);
+    if (CFG.fft_unit >= M_FFT_RMS) max /= 1U << CFG.fft_scale;
+    float min = CFG.fft_unit < M_FFT_RMS ? max - range_db[CFG.fft_scale] : 0;
+    for (int i = 0; i < 2; ++i) {
+        const char *label = format(s, i ? min : max, "");
+        int width = gfx_text_width(label, &font_small) + 3;
+        if (pixel_frame) {
+            // Use the two gaps between frequency ticks. The previous black
+            // boxes in the right corners could erase a long, quiet tail.
+            int x = (i ? 102 : 218) - (width + 6) / 2;
+            x = gfx_text(x, base + 1, i ? UI_ARROW_DOWN : UI_ARROW_UP, &font_small, UI_MUTED);
+            gfx_text(x + 1, base + 1, label, &font_small, UI_MUTED);
+        } else {
             int y = i ? bottom - 12 : top + 1;
-            const char *label = format(s, i ? min : max, "");
-            int width = gfx_text_width(label, &font_small) + 3;
             gfx_fill(309 - width, y, width, 12, UI_BLACK);
             gfx_text_box(309 - width, y, width, 12, label, &font_small, UI_MUTED, GFX_RIGHT);
         }
     }
 }
 
-static void marker(int bin, int a, int b, int top, int bottom, const char *name, int ink, bool line) {
+static void marker(int bin, int a, int b, int top, int bottom, const char *name, int ink, bool line, bool separate) {
     if (bin < a || bin >= b) return;
     int x = 12 + mf_x(bin, a, b);
     int y = trace_y(level(bin), top, bottom);
-    if (line) gfx_vline(x, top + 14, bottom - top - 13, ink);
+    if (separate) {
+        // The caller has reserved a tag row above the graph. Draw pointers
+        // before the spectrum so crossings cannot remove a sample column.
+        gfx_vline(x, top - 1, (line ? bottom : y) - top + 2, name ? ink : UI_MUTED);
+        if (!name) return;
+        top -= UI_STRIP_H;
+    } else if (line) gfx_vline(x, top + 14, bottom - top - 13, ink);
     else {
         gfx_vline(x, y, 1, ink);
         if (y > top + 16) top = y - 16;
@@ -489,6 +511,65 @@ static bool pinned_peak(int rank) {
     return false;
 }
 
+// In a dedicated Map 1 pane there is room for a two-line legend outside
+// the live graph. Order the visible peaks by frequency while keeping P1..P5
+// tied to their amplitude ranks, including when the view is zoomed.
+static int peak_strip(int a, int b, int top, int bottom, bool list) {
+    int ranks[NUM(R.peaks)], count = 0;
+    for (int i = 0; i < NUM(R.peaks); ++i) {
+        int k = R.peaks[i];
+        if (!k || k < a || k >= b || W.db[k] <= MF_FLOOR) continue;
+        if (!list && math_pins.labels == M_LABEL_AUTO && !pinned_peak(i) &&
+            (count >= 3 || (count && W.db[k] < W.db[R.peaks[0]] - 40 * 128))) continue;
+        int j = count++;
+        while (j && R.peaks[ranks[j - 1]] > k) {
+            ranks[j] = ranks[j - 1];
+            --j;
+        }
+        ranks[j] = i;
+    }
+    if (!count) return top;
+    int start = top + TAG_H + 2;
+    if (!gfx_rows_visible(top, bottom - top + 1)) return start;
+    int width = MF_COLS / count, margin = MF_COLS / NUM(R.peaks) / 2 - 1;
+    for (int j = 0; j < count; ++j) {
+        int i = ranks[j], bin = R.peaks[i];
+        int ink = list && controls.select == i ? UI_PINK : !i || pinned_peak(i) ? UI_ACCENT : UI_TEXT;
+        int x = 12 + mf_x(bin, a, b), y = trace_y(level(bin), start, bottom);
+        int left = 12 + j * width, right = left + width - 2;
+        int centre = clamp(x, left + margin, right - margin);
+        gfx_line(centre, start - 2, x, y, ink);
+        if (!gfx_rows_visible(top, TAG_H)) continue;
+        char rank[] = {'P', (char)('1' + i), 0}, s[28];
+        float f, amp;
+        if (!mf_tone(i, &f, &amp)) continue;
+        // Tight columns share the unit with the axis or header. A wide
+        // SI prefix (e.g. MHz) must not run into the next rank's badge.
+        int prefix = gfx_text_width(rank, &font_small) + 8;
+        const char *freq = format(s, f, "Hz");
+        int fw = gfx_text_width(freq, &font_small);
+        if (fw + prefix > right - left) {
+            freq = ui_fmt_si_short(s, f, "");
+            fw = gfx_text_width(freq, &font_small);
+            if (fw + prefix > right - left) {
+                freq = ui_fmt_si3(s, f, "");
+                fw = gfx_text_width(freq, &font_small);
+            }
+        }
+        int label = clamp(centre - (fw + prefix) / 2, left, right - fw - prefix);
+        int end = ui_tag(label, top, 12, rank, &font_small, ink, UI_BLACK);
+        gfx_text(end + 2, top, freq, &font_small, ink);
+        const char *value = format(s, amp, units[CFG.fft_unit]);
+        int aw = gfx_text_width(value, &font_small);
+        if (aw > width - 2) {
+            value = CFG.fft_unit < M_FFT_RMS ? format(s, amp, "") : ui_fmt_si_short(s, amp, "");
+            aw = gfx_text_width(value, &font_small);
+        }
+        gfx_text(clamp(centre - aw / 2, left, right - aw), top + 13, value, &font_small, UI_TEXT);
+    }
+    return start;
+}
+
 static void peak_labels(int a, int b, int top, int bottom, bool axis_text, bool list, int limit, bool pixel_frame) {
     if (!gfx_rows_visible(top, bottom - top + 1)) return;
     struct peak_box p[NUM(R.peaks)];
@@ -565,7 +646,7 @@ static void peak_labels(int a, int b, int top, int bottom, bool axis_text, bool 
     }
 }
 
-static void readings(int a, int b, int top, int bottom) {
+static void readings(int a, int b, int top, int bottom, bool separate) {
     int y = UI_KEYS_Y - 31;
     int unit = CFG.fft_unit;
     int page = controls.page;
@@ -582,8 +663,8 @@ static void readings(int a, int b, int top, int bottom) {
     } else if (page == MF_CURSORS) {
         int u = W.marker[0], v = W.marker[1], m = W.marker[controls.marker];
         // Paint the active line last, including when two bins share one column.
-        marker(W.marker[!controls.marker], a, b, top, bottom, controls.marker ? "A" : "B", UI_TEXT, true);
-        marker(m, a, b, top, bottom, controls.marker ? "B" : "A", UI_PINK, true);
+        marker(W.marker[!controls.marker], a, b, top, bottom, controls.marker ? "A" : "B", UI_TEXT, true, separate);
+        marker(m, a, b, top, bottom, controls.marker ? "B" : "A", UI_PINK, true, separate);
         cell(13, y, controls.marker ? "B" : "A", hz((float)m), "Hz");
         cell(164, y, "Amp", mf_amplitude(&W, level(m), unit), units[unit]);
         cell(13, y + 15, "dF", hz((float)(v - u)), "Hz");
@@ -613,7 +694,7 @@ static void readings(int a, int b, int top, int bottom) {
             if (room) used[shown++] = bin;
             char label[8];
             ui_fmt_fixed(label, i + 1, 0);
-            marker(bin, a, b, top, bottom, room ? label : NULL, i == c ? UI_PINK : UI_TEXT, false);
+            marker(bin, a, b, top, bottom, room ? label : NULL, i == c ? UI_PINK : UI_TEXT, false, separate);
         }
         char label[6] = {harmonics ? 'H' : 'P'};
         ui_fmt_fixed(label + 1, c + 1, 0);
@@ -626,8 +707,8 @@ static void readings(int a, int b, int top, int bottom) {
     } else {
         bool global = k && k >= a && k < b;
         if (!global) k = mf_peak(&W, a, b);
-        if (W.db[k] > MF_FLOOR && (math_pins.labels == M_LABEL_OFF || controls.page != MF_PEAK || !global))
-            marker(k, a, b, top, bottom, "P", UI_ACCENT, false);
+        if (!separate && W.db[k] > MF_FLOOR && (math_pins.labels == M_LABEL_OFF || controls.page != MF_PEAK || !global))
+            marker(k, a, b, top, bottom, "P", UI_ACCENT, false, false);
         float f = global ? R.peak_bin : (float)k;
         float db = global ? R.peak_db : level(k);
         cell(13, y, "Peak", W.db[k] <= MF_FLOOR ? __builtin_nanf("") : hz(f), "Hz");
@@ -678,12 +759,23 @@ void mf_ui_draw(const char *error, bool ready, bool full, bool chooser, int floo
     if (base < top + 15) { top = 36; gfx_fill(10, 34, 302, 46, UI_BLACK); }
     int bottom = base - 1 - (water ? MF_ROWS : 0);
     bool compact = !focus && !chooser && floor < UI_KEYS_Y - 1;
+    bool list = focus && !controls.setup && controls.page == MF_LIST;
+    bool labels_on = !cursors && math_pins.labels != M_LABEL_OFF && (plain || list);
+    bool separate = pixel_frame && layout != MF_OVERLAY;
+    if (separate) {
+        // Always paint the live curve last inside the plot. Every band must
+        // use the same graph bounds even if it cannot see the legend.
+        if (labels_on && bottom - top >= TAG_H + 18) top = peak_strip(a, b, top, bottom, list);
+        else if (focus && !controls.setup && (controls.page == MF_CURSORS || controls.page == MF_HARMONIC || list))
+            top += UI_STRIP_H;
+        if (focus && !pins) readings(a, b, top, bottom, true);
+    }
     graph(a, b, top, bottom, layout == MF_OVERLAY, compact, pixel_frame);
     if (water) waterfall(bottom + 1, pixel_frame);
     axis(a, b, base, cursors && !pixel_frame);
-    if (focus && !pins) readings(a, b, top, bottom);
-    bool list = focus && !controls.setup && controls.page == MF_LIST;
-    if (!cursors && math_pins.labels != M_LABEL_OFF && (plain || list)) {
+    if (layout != MF_OVERLAY && !CFG.position[0]) scale_labels(top, bottom, base, pixel_frame);
+    if (!separate && focus && !pins) readings(a, b, top, bottom, false);
+    if (!separate && labels_on) {
         // Each two-line label can take several hundred of the stock LCD's
         // 8192 colour runs. Reserve room for the reference and readout rows.
         int limit = NUM(R.peaks);

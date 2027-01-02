@@ -6,6 +6,9 @@ History was squashed on 2026-11-30 and again on 2026-12-01 (the old commits: tag
 
 ## Unreleased
 
+- On FreeHDS Map 1, split and full FFT views keep the live spectrum continuous through
+  peak labels, cursors and scale values. The 1024-point signal analysis marker ends above
+  its bar. The OWON drawing limits and FFT measurements stay unchanged.
 - Full on GD32 adds two independent math traces, eight front-panel presets, two-stage sample arithmetic,
   filtering, event search, power readings, deskew, voltage reference storage and a 512–4096 point FFT.
   Hold CH1/2 on the grid to resume math. Hold Measure on M1 or M2 to choose a preset.

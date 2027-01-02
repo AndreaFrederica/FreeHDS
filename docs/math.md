@@ -2,7 +2,7 @@
 
 [简体中文](math.zh-CN.md) · [Instrument guide](user-guide.md#math-channel-on-the-scope) · [Commands and data formats](math-scpi.md)
 
-This guide covers the **full** application with `MATH1` on the original GD32F303VE. It runs with the OWON FPGA image and with supported FreeHDS gateware. The examples use the 320 × 240 GD32 simulator.
+This guide covers the **full** application with `MATH1` on the original GD32F303VE. It runs with the OWON FPGA image and with supported FreeHDS gateware. The 320 × 240 screenshots come from GD32 simulation. Images marked FreeHDS Map 1 use the open FPGA RTL. The other examples use the OWON register model.
 
 ## Get a difference trace
 
@@ -94,7 +94,17 @@ These examples show the FreeHDS display. Both include four pinned values and fou
 - **Delay** uses two similar signals on a stopped record. Return to Trace with **Back**, then use **F4 → Align time** to apply the shift. **Match gain + time** also estimates gain and DC offset and switches the selected trace to CH1 − (k × CH2 + b). The fit checks up to 2048 samples, searches ±32 samples and requires correlation ≥ 0.65 to apply. Positive delay means CH2 arrived later. Fine adjustment is 0.05 sample. Periodic signals can give several plausible lags.
 - **Power** uses CH1 as voltage and CH2 as the shunt or current probe voltage. Set Ω or V/A under F2. Current equals CH2 volts divided by that value. Read instantaneous power, mean real power, apparent power, power factor, RMS voltage/current, phase, delay, energy over the visible interval and estimated energy per cycle. **V / I** is an instantaneous ratio. The power statistics precede any second stage. Deskew affects all binary operations, so match probes on the same signal before measuring a real phase difference. Clear the shift when it is no longer appropriate.
 
-The inputs share a ground. Subtraction and gain matching add no electrical isolation. Respect the instrument and probe ratings.
+### Measuring power
+
+1. Enable both channels, select DC coupling and check the probe factors, polarity and zero. Select a time-domain math trace, hold **Measure** and press **F4** on preset bank 1. This opens the **Power** page.
+2. Press **F2**. Under **Current**, select **Shunt** or **Probe** with Left/Right. Press **Down** for **Sensitivity** and adjust the resistance or conversion factor with Left/Right. **F3** toggles fine steps. For a probe rated at 100 mV/A, enter 0.1 V/A.
+3. Press **F4** to finish editing. On Power, press **F4** again to pin readings. From the trace, cycle through the pages with **Measure** or **F3** to return to Power.
+
+For each valid sample pair, the scope calculates `i = CH2 / factor` and plots instantaneous power `p = CH1 × i`. Real power **P** is the mean of p over the visible interval, including DC. Apparent power **S = Vrms × Irms** and power factor **PF = P / S**. Select a whole number of stable cycles to reduce averaging error.
+
+The example above uses two simulated 1 kHz sine waves. CH1 is 20 Vpp and CH2 is 8 Vpp, lagging by 22.5°. With a 4 Ω conversion factor the expected real power is about 4.62 W. The firmware reads about 4.63 W. Use the actual shunt or probe rating for your circuit.
+
+**Both inputs share a ground.** For a low-side shunt on an isolated low-voltage supply, connect both ground clips to supply negative. Place the CH2 tip at the load side of the shunt and the CH1 tip at load positive. This includes the shunt loss. To measure the load alone, use a suitably rated differential voltage probe across the load or a current probe in place of the shunt. Never attach the ground clips to different potentials. Math subtraction provides no electrical isolation.
 
 ## References
 
@@ -106,7 +116,13 @@ Use **Reference**, **Compare A** or **A / REF** and choose the saved slot. Match
 
 Choose **FFT** with F1 on M1. **F4** on the Peak page returns to the operation selector. The standalone [Signal analysis](user-guide.md#signal-analysis) page has its own controls.
 
-![FFT time window and spectrum](images/math-fft.png) ![Harmonic distortion from the GD32 simulator](images/math-distortion.png)
+On **FreeHDS Map 1**, choose **F2 → Layout → Split** or **Full**. The peak legend sits above the graph in frequency order. P1–P5 still indicate strength and the selected peak is pink. With five peaks, frequencies may be shortened to three significant digits. The selected value appears in detail below. The ↓ and ↑ readings on the frequency axis give the lower and upper amplitude limits. Choose **F2 → Peak labels → Off** on the Peak page to use the full graph height.
+
+![FreeHDS Map 1 split FFT with P2 selected](images/math-freehds-fft-split.png) ![FreeHDS Map 1 full FFT without labels](images/math-freehds-fft-full.png)
+
+**Signal analysis → FFT** uses a separate 1024-point blue bar graph. **Auto** switches between split and full views. On Map 1 the pink cursor ends just above the selected bar. The two MATH examples below use the OWON register model, which can show dense traces as dots.
+
+![OWON model split FFT](images/math-fft.png) ![OWON model harmonic distortion](images/math-distortion.png)
 
 | Key | Spectrum control |
 |---|---|

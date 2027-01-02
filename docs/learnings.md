@@ -267,6 +267,10 @@ reason no longer holds.
   FreeHDS Map 1 stores all 19,200 words. Use the cached `scope_has_pixel_frame()` capability to skip
   run limits on math and analysis plots. Pass it in the scope view so band painting never reads the bus.
   A missing READY, unknown map or lost setup must not inherit a previous frame's capability.
+- **Check FFT continuity after drawing all annotations** (Map 1 spectrum views). A complete
+  pixel store faithfully reproduces a gap painted by the MCU. Keep labels outside the graph
+  and draw the live trace over the guides. Test every projected span, including quiet bins
+  near the lower right corner and the fallback marker when peak labels are disabled.
 - **Check the grid after Back as well as the math editor** (scope UI, math plots and readouts).
   Returning control restores the channel readings and physical cursors. Count their colour runs together with
   the pinned values, peaks and any reference. The gaps between readouts must preserve the underlying pixels.

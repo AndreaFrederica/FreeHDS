@@ -1345,6 +1345,19 @@ static void check_spectrum_footer(void) {
     CHECK(edge_ink && marker_ink, "frequency axis ends at plot edge, marker fits above soft keys");
 }
 
+static void check_spectrum_bars(int start) {
+    // The crosshair must not erase even a one-pixel bar on Map 1.
+    int marker = 0;
+    for (int i = 0; i < ANALYSIS_COLS; i++) {
+        int x = 32 + i, top = scope_work.fft.tops[i];
+        marker += gfx_get(x, start - 2) == UI_PINK;
+        int y = top;
+        while (y <= 184 && gfx_get(x, y) == UI_CH2) ++y;
+        CHECK(top >= start && top <= 184 && y == 185, "FFT bar %d from %d interrupted at %d", i, top, y);
+    }
+    CHECK(marker == 1, "one visible spectrum marker above the bars");
+}
+
 static void test_analysis(void) {
     ours = true;
     scope_init();
@@ -1486,6 +1499,7 @@ static void test_analysis(void) {
             if (mode == ANALYSIS_FFT || mode == ANALYSIS_GAIN) check_spectrum_footer();
         }
         if (mode == ANALYSIS_FFT) {
+            check_spectrum_bars(104);
             struct scope_window w;
             scope_window(&w);
             for (int x = 0; x < ANALYSIS_COLS; x++) {
@@ -1502,6 +1516,7 @@ static void test_analysis(void) {
             analysis_key(KEY_AUTO);
             analysis_draw();
             check_spectrum_footer();
+            check_spectrum_bars(24);
             CHECK(gfx_get(32, 56) != UI_CH1, "full spectrum hides waveform");
             analysis_key(KEY_AUTO);
             CHECK(analysis_reads == 1, "layout change reuses FFT capture");
@@ -1745,6 +1760,66 @@ static void test_time_pins(void) {
     frame();
 }
 
+// A nonzero pixel count can hide missing slopes and blank columns. Check the
+// complete path between adjacent projected samples, including the right edge.
+static void test_fft_continuity(void) {
+    static uint8_t pixels[GFX_FRAME_BYTES], band[GFX_W * 48 / 2];
+    struct mf_workspace *w = &scope_work.spectrum;
+    struct mf_workspace original = *w;
+    struct math_setup cfg = math_cfg;
+    struct math_pins saved = math_pins;
+    math_pins = (struct math_pins){0};
+    math_cfg.fft_zoom = math_cfg.fft_scale = math_cfg.position[0] = 0;
+    math_cfg.fft_unit = M_FFT_DBFS;
+    w->marker[0] = w->marker[1] = 1;
+    for (int i = 2; i < 511; i++) {
+        if (w->db[i] == MF_FLOOR) w->db[i] = (int16_t)(-128 * (i < 450 ? 20 + i * 47 % 90 : 95));
+    }
+    mf_reference(w, 0, 512);
+    for (int layout = MF_SPLIT; layout <= MF_FULL; ++layout) {
+        math_cfg.fft_layout = (uint8_t)layout;
+        int origin = layout == MF_SPLIT ? 81 : 36;
+        for (int labels = M_LABEL_AUTO; labels <= M_LABEL_OFF; ++labels) {
+            math_pins.labels = (uint8_t)labels;
+            for (int page = MF_PEAK; page < MF_PAGES; ++page) {
+                mf_ui_page((unsigned)page);
+                bool detailed = (page == MF_PEAK || page == MF_LIST) && labels != M_LABEL_OFF;
+                bool marks = page == MF_CURSORS || page == MF_HARMONIC || page == MF_LIST;
+                int top = origin + (detailed ? 28 : marks ? 14 : 0);
+                int bottom = 158 - (page == MF_WATERFALL ? MF_ROWS : page == MF_DISTORTION ? 15 : 0);
+                gfx_init(pixels);
+                gfx_clear(UI_BG);
+                mf_ui_draw(NULL, true, true, false, UI_KEYS_Y, false, true);
+                int last = 0;
+                for (int i = 0; i < MF_COLS; ++i) {
+                    int db = mf_project(w, 0, 512, i) / 128;
+                    int y = db <= -100 ? bottom : top + ((bottom - top) * -db + 50) / 100;
+                    if (!i) last = y;
+                    int lo = last < y ? last : y, hi = last > y ? last : y;
+                    CHECK(ink_in(12 + i, lo, 1, hi - lo + 1, UI_VIOLET) == hi - lo + 1,
+                          "FFT gap layout %d labels %d page %d col %d, y=%d..%d", layout, labels, page, i, lo, hi);
+                    last = y;
+                }
+                if (detailed) CHECK(ink_in(12, origin, 300, 26, page == MF_LIST ? UI_PINK : UI_ACCENT) > 50,
+                                    "legend retains the selected peak");
+                if (page == MF_PEAK && labels == M_LABEL_OFF)
+                    CHECK(!ink_in(12, origin, 300, bottom - origin + 1, UI_ACCENT), "no fallback P when labels are off");
+                for (int y = 0; y < GFX_H; y += 48) {
+                    gfx_band(band, y, 48);
+                    gfx_clear(UI_BG);
+                    mf_ui_draw(NULL, true, true, false, UI_KEYS_Y, false, true);
+                    CHECK(!memcmp(band, pixels + y * GFX_W / 2, sizeof band), "standalone FFT band %d", y);
+                }
+            }
+        }
+    }
+    gfx_init(pixels);
+    math_cfg = cfg;
+    math_pins = saved;
+    mf_ui_reset();
+    *w = original;
+}
+
 static void test_fft_pins(void) {
     struct mf_workspace *w = &scope_work.spectrum;
     struct math_setup cfg = math_cfg;
@@ -1758,6 +1833,7 @@ static void test_fft_pins(void) {
     CHECK(mf_tone(0, &hz, &amp) && hz == 1.125f * (w->rate / w->n) && amp == -3.25f, "estimated fundamental on label");
     CHECK(mf_tone(1, &hz, &amp) && hz == 108 * (w->rate / w->n) && amp == -16, "secondary bin and calibrated level");
     CHECK(!mf_tone(5, &hz, &amp), "no invented sixth peak");
+    test_fft_continuity();
     key(KEY_F2); key(KEY_UP); key(KEY_UP); key(KEY_RIGHT); key(KEY_F4); frame();
     CHECK(math_pins.labels == M_LABEL_ALL && !math_panel_editing(), "show all peak labels in FFT setup");
     verify_math_frame(4010);
