@@ -35,7 +35,9 @@ _Static_assert(offsetof(struct settings, ser) == SETTINGS_V1L_LEN, "ser follows 
 _Static_assert(sizeof(struct settings_serial) == 24, "struct settings_serial has padding");
 _Static_assert(offsetof(struct settings, i2c) == SETTINGS_V1M_LEN, "i2c follows the 312-byte record");
 _Static_assert(sizeof(struct settings_i2c) == 24, "struct settings_i2c has padding");
-_Static_assert(sizeof(struct settings) == 336, "struct settings has padding");
+_Static_assert(offsetof(struct settings, math) == SETTINGS_V1N_LEN, "math follows the 336-byte record");
+_Static_assert(sizeof(struct settings_math) == 72, "math block ABI");
+_Static_assert(sizeof(struct settings) == 408, "struct settings has padding");
 _Static_assert(sizeof(struct settings) <= SLOG_MAX, "struct settings too big for a record");
 
 // The core block (the first 48 bytes): a bad one refuses the record. The later blocks check themselves.
@@ -170,6 +172,17 @@ static uint8_t block_check(const void *block, size_t n, uint8_t key) {
         any |= b[i];
     }
     return any ? (uint8_t)(x ^ key) : 0U;
+}
+
+void settings_math_seal(struct settings_math *m) {
+    m->version = 1;
+    m->check = block_check(m, offsetof(struct settings_math, check), 0x95);
+}
+
+static bool math_block_valid(const void *block) {
+    const uint8_t *bytes = block;
+    return bytes[offsetof(struct settings_math, version)] <= 1 &&
+        bytes[offsetof(struct settings_math, check)] == block_check(block, offsetof(struct settings_math, check), 0x95);
 }
 
 static uint8_t trig_check(const struct settings_trig *t) {
@@ -437,6 +450,7 @@ const struct slog_block settings_blocks[] = {
     {SETTINGS_V1K_LEN, tref_valid},
     {SETTINGS_V1L_LEN, ext_block_valid},
     {SETTINGS_V1M_LEN, serial_block_valid},
-    {sizeof(struct settings), i2c_block_valid},
+    {SETTINGS_V1N_LEN, i2c_block_valid},
+    {sizeof(struct settings), math_block_valid},
 };
 const int settings_block_count = (int)(sizeof settings_blocks / sizeof settings_blocks[0]);

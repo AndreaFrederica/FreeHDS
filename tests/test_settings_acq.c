@@ -213,6 +213,9 @@ void scope_ui_set_meas_both(bool on) { (void)on; }
 void scope_ui_set_prefs(uint16_t m, uint8_t ch, bool r) { (void)m, (void)ch, (void)r; }
 void scope_ui_set_single_save(bool on) { (void)on; }
 void scope_ui_set_span_record(bool on) { (void)on; }
+struct math_setup math_cfg;
+bool math_valid(const struct math_setup *s) { (void)s; return true; }
+void math_defaults(void) { math_cfg = (struct math_setup){0}; }
 uint32_t analysis_saved_uv(int ch, uint32_t uv) { (void)ch; return uv; }
 void analysis_saved_window(uint16_t *tb, int32_t *offset) { (void)tb; (void)offset; }
 unsigned scope_ui_saved_sweep(unsigned current) { return current; }
@@ -323,7 +326,8 @@ static void trims_kept_apart(const struct settings *was) {
 // The blocks after the trims: set through their modules, stored, loaded; a 232-byte record of the build before gives the
 // defaults, which are stored as zeros but for one
 static void later_blocks(struct settings s) {
-    static const struct settings zero = {.thin = 1};  // but Thin trace, on since 0.26.0
+    struct settings zero = {.thin = 1};  // Thin trace plus the versioned MATH defaults
+    settings_math_seal(&zero.math);
     const size_t at = offsetof(struct settings, loop_low), n = sizeof s - at;
     trend_visible = true;
     segments = true;

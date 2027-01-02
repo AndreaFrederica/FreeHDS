@@ -303,6 +303,10 @@ static void collect(struct settings *s) {
     s->ext.meter_display = (uint8_t)scope_ui_meter_display();
     s->ext.readout_language = (uint8_t)ui_readout_language;
     settings_ext_seal(&s->ext);
+#ifndef FREEHDS_NO_ANALYSIS
+    s->math.setup = math_cfg;
+    settings_math_seal(&s->math);
+#endif
     s->probe[0] = (uint8_t)(1 + probe_idx(c1.probe));
     s->probe[1] = (uint8_t)(1 + probe_idx(c2.probe));
     s->input[0] = c1.input;
@@ -694,6 +698,11 @@ CODE_PATH(COLD) static void apply(const struct settings *s) {
                                                               : (enum gen_shape)s->gen_shape);
 
     decode_set_proto((enum decode_proto)settings_dec_proto(s));
+#ifndef FREEHDS_NO_ANALYSIS
+    if (s->math.version == 1 && math_valid(&s->math.setup)) math_cfg = s->math.setup;
+    else math_defaults();
+    if (settings_dec_proto(s)) math_cfg.enabled = 0;
+#endif
     decode_set_rx(settings_dec_rx(s));
     decode_set_source(s->dec_source);
     decode_set_baud(s->dec_baud);

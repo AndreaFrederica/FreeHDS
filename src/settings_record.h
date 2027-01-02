@@ -8,6 +8,7 @@
 
 #include "ilv.h"
 #include "settings_log.h"
+#include "math_channel.h"
 
 #define SETTINGS_VERSION 1  // change it whenever struct settings changes: older records then give defaults
 
@@ -87,6 +88,13 @@ struct settings_i2c {
 };
 
 // Laid out without padding, so two copies compare with memcmp
+// Appended after I2C. A zero block belongs to a build without MATH.
+struct settings_math {
+    struct math_setup setup;
+    uint8_t version, reserved[6], check;
+};
+void settings_math_seal(struct settings_math *m);
+
 struct settings {
     double gen_freq_hz;
     int32_t gen_amp_mv, gen_offset_mv;
@@ -153,6 +161,7 @@ struct settings {
     struct settings_ext ext;  // offset 256 (2026-12-21); 0.20.0 to 0.21.1 leave it out and load all before it
     struct settings_serial ser;  // offset 288 (2026-12-23)
     struct settings_i2c i2c;     // offset 312 (2026-12-25)
+    struct settings_math math;   // offset 336
 };
 #define SETTINGS_MEAS_CORE 9U  // panel rows meas_on keeps: 0.6 refuses a record with more
 #define SETTINGS_METER_FUNC_TEMP 13U  // the removed thermocouple function: a record with it starts in DC V
@@ -181,6 +190,7 @@ struct settings {
 #define SETTINGS_V1K_LEN 256U // the record before `ext`: 0.20.0's to 0.21.1's
 #define SETTINGS_V1L_LEN 288U // the record before `ser`
 #define SETTINGS_V1M_LEN 312U // the record before `i2c`: 0.25.0's
+#define SETTINGS_V1N_LEN 336U // the record before math
 #define SETTINGS_LOOP_HIGH 1000  // loop_high is kept less this, meterloop.h's default
 
 // Our gateware's trims as scope.c takes them: none (false) if the block fails its check

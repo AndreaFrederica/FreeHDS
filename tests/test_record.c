@@ -154,12 +154,12 @@ int main(void) {
     const struct settings w = user_record();
     struct settings r;
     CHECK(ilv_valid(&defaults.ilv) && ilv_valid(&w.ilv));
-    CHECK(settings_block_count == 14 && settings_blocks[0].end == 48 && settings_blocks[1].end == 112 &&
+    CHECK(settings_block_count == 15 && settings_blocks[0].end == 48 && settings_blocks[1].end == 112 &&
           settings_blocks[2].end == 120 && settings_blocks[3].end == 128 && settings_blocks[4].end == 136 &&
           settings_blocks[5].end == 144 && settings_blocks[6].end == 168 && settings_blocks[7].end == 232 &&
           settings_blocks[8].end == 248 && settings_blocks[9].end == 252 &&
           settings_blocks[10].end == 256 && settings_blocks[11].end == 288 && settings_blocks[12].end == 312 &&
-          settings_blocks[13].end == sizeof(struct settings));
+          settings_blocks[13].end == 336 && settings_blocks[14].end == sizeof(struct settings));
 
     // This build's own record: every block
     CHECK(store(&fl, &w, sizeof w));
@@ -357,7 +357,7 @@ int main(void) {
     CHECK(store(&fl, &tp, sizeof tp) && load(&fl, &r, &defaults) == ALL && r.tref == 1);
 
     // The block past 256 (2026-12-21), with its check over every byte of it
-    CHECK(offsetof(struct settings, ext) == 256 && offsetof(struct settings, ser) == 288 && offsetof(struct settings, i2c) == 312 && sizeof(struct settings) == 336 && sizeof(struct settings) <= SLOG_MAX);
+    CHECK(offsetof(struct settings, ext) == 256 && offsetof(struct settings, ser) == 288 && offsetof(struct settings, i2c) == 312 && offsetof(struct settings, math) == 336 && sizeof(struct settings) == 408 && sizeof(struct settings) <= SLOG_MAX);
     struct settings e = w;
     e.tref = 1, e.interp = 1, e.vernier = 1;
     CHECK(settings_ext_valid(&e.ext) && settings_clamp_factor(&e) == METERCLAMP_DEFAULT);  // zeros
@@ -391,14 +391,14 @@ int main(void) {
         CHECK(store(&fl, &u, sizeof u) && load(&fl, &r, &defaults) == ALL && settings_serial(&r.ser, &sb) && !memcmp(&ser, &sb, sizeof ser));
         CHECK(load_v0_21(&fl, &r, &defaults) == 11 && memcmp(&r, &e, SETTINGS_V1K_LEN) == 0);
     }
-    CHECK(store(&fl, &u, SETTINGS_V1L_LEN) && load(&fl, &r, &defaults) == ALL - 2 && !settings_serial(&r.ser, &sb) && !memcmp(&r.ext, &e.ext, sizeof e.ext));
+    CHECK(store(&fl, &u, SETTINGS_V1L_LEN) && load(&fl, &r, &defaults) == ALL - 3 && !settings_serial(&r.ser, &sb) && !memcmp(&r.ext, &e.ext, sizeof e.ext));
     for (unsigned i = 0; i < 8 * sizeof u.ser; i++) {
         struct settings bad = u;
         ((uint8_t *)&bad.ser)[i / 8] ^= (uint8_t)(1U << i % 8);
         CHECK(store(&fl, &bad, sizeof bad) && load(&fl, &r, &defaults) == ALL - 1);
         CHECK(memcmp(&r, &u, SETTINGS_V1L_LEN) == 0 && !settings_serial(&r.ser, &sb) && sb.burst == 0);
     }
-    CHECK(store(&fl, &u, SETTINGS_V1M_LEN) && load(&fl, &r, &defaults) == ALL - 1 && !memcmp(&r, &u, SETTINGS_V1M_LEN));  // 0.25.0's
+    CHECK(store(&fl, &u, SETTINGS_V1M_LEN) && load(&fl, &r, &defaults) == ALL - 2 && !memcmp(&r, &u, SETTINGS_V1M_LEN));  // 0.25.0's
     // The I2C trigger's the same way
     struct scope_i2c ic, ib;
     static const struct scope_i2c no_i2c;
@@ -420,6 +420,23 @@ int main(void) {
         ((uint8_t *)&bad.i2c)[i / 8] ^= (uint8_t)(1U << i % 8);
         CHECK(store(&fl, &bad, sizeof bad) && load(&fl, &r, &defaults) == ALL - 1);
         CHECK(memcmp(&r, &v, SETTINGS_V1M_LEN) == 0 && !settings_i2c(&r.i2c, &ib) && !memcmp(&ib, &no_i2c, sizeof ib));
+    }
+    // Dropping or damaging MATH never invalidates trims or any earlier block.
+    struct settings mx = v;
+    mx.math.setup.enabled = 1;
+    mx.math.setup.expr[0].op = MX_SUB;
+    mx.math.setup.expr[0].post = MX_ABS;
+    mx.math.setup.position[0] = -37;
+    mx.math.setup.params.cutoff = 123.5f;
+    settings_math_seal(&mx.math);
+    CHECK(store(&fl, &mx, sizeof mx) && load(&fl, &r, &defaults) == ALL && !memcmp(&mx, &r, sizeof r));
+    CHECK(store(&fl, &mx, SETTINGS_V1N_LEN) && load(&fl, &r, &defaults) == ALL - 1 &&
+          !memcmp(&r, &mx, SETTINGS_V1N_LEN) && !memcmp(&r.math, &defaults.math, sizeof r.math));
+    for (unsigned bit = 0; bit < 8 * sizeof mx.math; ++bit) {
+        struct settings bad = mx;
+        ((uint8_t *)&bad.math)[bit / 8] ^= (uint8_t)(1U << (bit % 8));
+        CHECK(store(&fl, &bad, sizeof bad) && load(&fl, &r, &defaults) == ALL - 1);
+        CHECK(!memcmp(&r, &mx, SETTINGS_V1N_LEN) && !memcmp(&r.math, &defaults.math, sizeof r.math));
     }
     struct settings_i2c odd_i2c = {.on = 2, .event = SCOPE_IE_COUNT, .dir = SCOPE_ID_COUNT, .ack = SCOPE_IA_COUNT, .qual = SCOPE_SQ_COUNT,
                                .addr = 0x85, .addr_mask = 0xFF, .nth = SCOPE_I2C_BYTE_MAX + 1};
