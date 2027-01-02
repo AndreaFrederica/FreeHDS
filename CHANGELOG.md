@@ -6,6 +6,13 @@ History was squashed on 2026-11-30 and again on 2026-12-01 (the old commits: tag
 
 ## Unreleased
 
+- Full on GD32 adds two independent math traces, eight front-panel presets, two-stage sample arithmetic,
+  filtering, event search, power readings, deskew, voltage reference storage and a 512–4096 point FFT.
+  Hold CH1/2 on the grid to resume math. Hold Measure on M1 or M2 to choose a preset.
+- The MATH1 interface exposes both formulas and settings, column snapshots, stopped sample replay and
+  calibrated spectra. Legacy 1024-point FFT1 readers retain float dBFS. See [math](docs/math.md)
+  and [the SCPI reference](docs/math-scpi.md).
+
 - Full supports 8192 direct points (AWG2) and up to 4096 timed steps (AWG3) with the offline waveform editor.
   AWG3 playback requires FreeHDS gateware with FEATURES bit 15.
 - Pack translated labels as 9-bit symbols. The full build now requires its matching SPI0 font pack with the translation index.

@@ -295,6 +295,8 @@ a streamed reply with 56 bytes unsent, which fit in front of the second channel'
 ## FreeHDS analysis and palette
 
 - `ANAL:DATA?` reads the current chart as a definite block. The first four bytes identify the layout.
+  For the two math traces, `ANAL:DATA? PACK`, `MATH:RAW?`, `MTH1`, `MTR1` and `FFT2` see
+  [MATH1 commands and binary layouts](math-scpi.md). Check the `DATA` list in `SYST:CAP?` first.
   `FFT1` contains little-endian float32 bin spacing in Hz, peak Hz, THD %, THD+N %, SINAD dB and ENOB,
   then 512 float32 bins in dBFS. Negative THD or THD+N indicates an unavailable estimate. SINAD and ENOB
   require valid THD+N. `BODE` contains float32 triples of Hz, gain dB and phase degrees. Error −230 indicates
@@ -368,9 +370,10 @@ allows retry. See [installation and recovery](development.md#optional-spi0-fonts
 `DEC:PROT DMX` selects DMX512 and automatic RDM checks. With DMX selected, use `DEC:RS485:SOUR` to choose
 CHAN1, CHAN2 or DIFF, and `DEC:RS485:POL` for NORM or INV. BRK marks a break,
 S prefixes the start code, ! marks a timing or framing problem, and ? flags an RDM checksum mismatch.
-The scope's M channel uses `ACQ:CONT MATH,1` (0 off, 1 FFT, 2 sum, 3 difference, 4 average, 5 envelope).
+The scope retains `ACQ:CONT MATH,1`. The first six indices remain 0 off, 1 FFT, 2 sum, 3 difference,
+4 average and 5 envelope. On MATH1 builds `MATH:OPER?` lists all indices in order.
 The same command takes MSOURCE (0 CH1, 1 CH2), MPOS (-3 to 3), MSCALE (0 to 2 for 1x, 2x, 4x),
-MWINDOW (0 Hann, 1 rectangular, 2 Blackman) and MOPEN (open the independent page, no argument).
+MWINDOW (0 Hann, 1 rectangular, 2 Blackman, 3 flat top, 4 Hamming) and MOPEN (open the math page, no argument).
 Read a value with `ACQ:CONT? MATH` or the corresponding row name.
 
 For stopped-record search on the scope, `ACQ:CONT MATCH,2` and `ACQ:CONT BYTE,85` select the item value 0x55.

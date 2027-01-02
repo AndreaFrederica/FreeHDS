@@ -172,10 +172,10 @@ the scope* (host tests only). `:SYSTem:KEY` sends them: `F2,1200` is a hold, `RI
 | Up, Down, Left, Right | The mode's value: one step | Repeat: steps 1, 2, 4, 8, 16, 25 (the level steps up to 8 times as far); Scale: one step per 500 ms |
 | AUTO | **Auto Setup**; tapped again, or Back, cancels it | - |
 | Back | Closes what is open, innermost first: a running Auto Setup (settings back), the decode table (Decode > View back to Strip, the waveform shown), the cursors (the arrows return to the mode before), a toast. In a menu: leaves it | - |
-| Measure | Measure menu | Show measurements for the selected visible channel and open Measure |
+| Measure | Measure menu. With M selected, cycle math pages | Show measurements for the selected visible channel and open Measure. With M selected, open formula presets |
 | System | Settings | - |
 | Play/Pause | Run / stop | Generator output on / off |
-| CH1/2 | Open channel controls. Tap again to select the other channel, including an inactive one | Toggle the selected trace and select the other one when hiding it |
+| CH1/2 | Open channel controls. With math enabled, cycle the available controls. In FFT, change source | From the normal grid, toggle math. With physical channel controls already open, toggle that input |
 | HOR | Open horizontal controls. Up zooms in, Down zooms out, Left/Right pan | Running, return to the trigger reference. Stopped with FreeHDS gateware, restore the captured timebase and position |
 | Trig | Open trigger controls. Up/Down adjust the level, Left/Right move the trigger point | Set the active trigger to 50%, as with F3 |
 | Mode | The meter (at the key's release) | The generator |
@@ -230,19 +230,15 @@ Generator, or hold Play/Pause on the scope.
 
 ### Math channel on the scope
 
-**F4 > Analyze > MATH** adds a violet M trace to the live grid. Choose FFT, CH1 + CH2, CH1 - CH2,
-Average or Envelope. Select OFF to hide M. The physical channels keep their controls. Position moves M
-through seven levels. Scale selects 1x, 2x or 4x. Choose CH1 or CH2 for a single-input operation.
-Full screen opens that operation in Signal analysis. Back returns to the grid with M enabled.
-M and Decode share scratch memory. Selecting either from the panel switches the other off.
+On the normal grid close any channel controls with **Back**, then **hold CH1/2**. The initial M1
+formula is CH1 − CH2. Use Up/Down to move it, Left/Right to scale it and Auto to fit. Hold Measure
+for presets. F1 picks the operation, F2 edits its parameters and optional second stage, F3 cycles
+readings and F4 opens tools, including M2 and reference storage. Back leaves the trace visible.
+The channel menus and **F4 > Analyze > MATH** also work. Enabling protocol decode replaces math.
 
-- FFT uses a 1024-sample block around the trigger. The strip gives the frequency span from zero to half
-  the sampling rate, the strongest peak and the vertical scale (20, 10 or 5 dB/div). Time cursors belong
-  to CH1 and CH2. The M marker is two divisions below 0 dBFS. Choose Hann, Rect or Blackman under Window.
-- Time-domain operations follow the 300 displayed columns. Addition and subtraction bound each column
-  using both inputs’ extrema, so the displayed interval can be wider than a sample-by-sample result.
-  Use the independent analysis page for sample-by-sample arithmetic. Average and Envelope accumulate
-  across refreshes until a new setup, source or record selection.
+Time-domain math runs on matched samples before reduction to 300 columns. The math FFT uses
+512, 1024, 2048 or 4096 samples. Its settings and keys differ from the separate Signal analysis page below.
+See the [math guide](math.md), [中文指南](math.zh-CN.md) and [SCPI and binary layouts](math-scpi.md).
 
 ### Signal analysis
 
@@ -301,6 +297,7 @@ uv run --with matplotlib --with pillow --with numpy --with pyusb python tools/ho
 python tools/host/oscm.py capture board.npz
 python tools/host/oscm.py replay board.npz --csv samples.csv --fft spectrum.csv
 python tools/host/oscm.py analysis chart.csv
+python tools/host/oscm.py analysis stopped-samples.csv --raw
 ~~~
 
 Stop acquisition before capture. The archive stores visible channels as WAV:DATA? bytes plus their scale
