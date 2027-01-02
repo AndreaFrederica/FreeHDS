@@ -9,6 +9,7 @@
 #include "scope_workspace.h"
 #include "math_panel.h"
 #include "math_fft_ui.h"
+#include "math_scpi.h"
 union scope_workspace scope_work;
 bool scope_work_in_analysis;
 #include "genwave.h"
@@ -1693,6 +1694,7 @@ static void test_math_channel(void) {
     math_panel_focus(0);
     frame();
     CHECK(analysis_export() == 2076 && !memcmp(deep_buffer(), "FFT1", 4), "legacy FFT1 export");
+    CHECK(analysis_math_export() == 1076 && !memcmp(deep_buffer(), "FFT2", 4), "explicit FFT2 at 1024");
     key(KEY_F2); key(KEY_RIGHT); key(KEY_RIGHT); frame();
     CHECK(math_cfg.fft_len == 3 && scope_work.spectrum.n == 4096, "FFT setup 4096");
     CHECK(analysis_export() == 4148 && !memcmp(deep_buffer(), "FFT2", 4), "packed FFT2 export");
@@ -1736,6 +1738,156 @@ static void test_math_channel(void) {
     math_defaults(); math_panel_leave(); analysis_close();
 }
 
+static scpi_out_t execute_math(const char *line, int error) {
+    char input[SCPI_LINE_MAX + 1];
+    static char data[513];
+    scpi_out_t out = {.buf = data, .cap = sizeof data - 1};
+    strcpy(input, line);
+    bool reply = scpi_execute(input, strlen(line), &out);
+    CHECK(reply == (strchr(line, '?') != NULL), "SCPI reply %s", line);
+    int actual = scpi_error_pop();
+    CHECK(error == actual, "%s: error %d expected %d, got %.*s", line, actual, error, (int)out.len, data);
+    data[out.len] = 0;
+    return out;
+}
+
+static void query_math(const char *line, const char *prefix) {
+    scpi_out_t out = execute_math(line, 0);
+    CHECK(!strncmp(out.buf, prefix, strlen(prefix)), "%s: expected %s, got %s", line, prefix, out.buf);
+}
+
+static void test_math_link(void) {
+    static const scpi_cmd_t commands[] = {MATH_COMMANDS};
+    scpi_init("serial", "test");
+    CHECK(SCPI_REGISTER(commands), "MATH commands");
+    may_read = true;
+    scope_ui_set_setting(UI_DEC_PROTO, DECODE_OFF);
+    query_math("MATH:CAP?", "MATH1,2,300,4096");
+    query_math("MATH:OPER?", "OFF,FFT,ADD,SUB,AVG,ENV,RSUB,MUL,DIV");
+    query_math("MATH:STAT?", "OFF");
+    execute_math("MATH:EXPR SUB,ABS,1", 0);
+    execute_math("MATH2:EXPR LP,DIFF,2", 0);
+    query_math("MATH1:EXPR?", "SUB,ABS,1");
+    query_math("MATH2:EXPR?", "LP,DIFF,2");
+    execute_math("MATH:PAR 1,-0.03,1,1234,0.7,0.1,-3.5,0,13,1,4,0", 0);
+    query_math("MATH:PAR?", "1.0000000e+00,");
+    execute_math("MATH:DISP 1,3", 0);
+    execute_math("MATH2:VIEW -72,-3", 0);
+    query_math("MATH2:VIEW?", "-72,-3");
+    frame();
+    query_math("MATH:STAT?", "TIME");
+    query_math("MATH:MEAS?", "V,");
+    query_math("MATH2:MEAS?", "V/s,");
+    execute_math("MATH:MARK 29,245", 0);
+    query_math("MATH:MARK?", "29,245");
+    execute_math("MATH:PAGE 2,2", 0);
+    CHECK(math_panel_active() && math_panel_lane() == 1, "M2 markers selected");
+    scpi_out_t out = execute_math("MATH2:EVEN?", 0);
+    CHECK(out.len >= 306 && out.len < 330, "events + bitmap");
+    const char *bad[] = {
+        "MATH0:EXPR ADD,OFF,1", "MATH3:EXPR ADD,OFF,1", "MATH:EXPR POWER,LOG,1", "MATH:EXPR ADD,OFF,2",
+        "MATH:EXPR XX,OFF,1", "MATH2:EXPR FFT,OFF,1", "MATH:VIEW 0,98",
+        "MATH:VIEW -101,0", "MATH:PAR 1,0,1,1,1,0,0,0,3,1,1,0", "MATH:PAR 1,0,1,1,1,1,0,0,4,1,1,0",
+        "MATH:MARK 300,0", "MATH:MARK -1,200", "MATH:DISP 1,4", "MATH:PAGE 1,4",
+        "MATH:FFT:SET 1536,0,1,0,0,0,0,0,1", "MATH:FFT:SET 512,0,1,0,0,0,0,0,1,1",
+        "MATH:FFT:SET 512,0,1,0,0,0,0,0,3", "MATH:FFT:SET 4096,5,1,0,0,0,0,0,0"
+    };
+    for (unsigned i = 0; i < sizeof bad / sizeof *bad; ++i) {
+        struct math_setup keep = math_cfg;
+        execute_math(bad[i], -222);
+        CHECK(!memcmp(&keep, &math_cfg, sizeof keep), "no partial changes from %s", bad[i]);
+    }
+    execute_math("MATH:EXPR ADD,OFF,1,", SCPI_ERR_DATA_TYPE);
+    query_math("MATH:EXPR?", "SUB,ABS,1");
+    execute_math("MATH:VIEW? 1", SCPI_ERR_PARAM_NOT_ALLOWED);
+    execute_math("MATH:POW?", -230);
+    execute_math("MATH:EXPR POWER,OFF,1", 0);
+    frame();
+    execute_math("MATH:POW?", 0);
+    execute_math("MATH:AUTO", 0);
+    execute_math("MATH:EXPR SUB,OFF,1", 0);
+    execute_math("MATH2:EXPR LP,OFF,2", 0);
+    execute_math("MATH:PAR 1,0,1,1000,0.707,1,0,0,5,0,1,0", 0);
+    equal_inputs = true;
+    frame();
+    query_math("MATH:STAT?", "TIME");
+    execute_math("MATH:ALIG?", 0);
+    may_read = false;
+    execute_math("MATH:RAW?", -230);
+    may_read = true;
+    out = execute_math("MATH:RAW?", 0);
+    CHECK(out.ext && out.more && out.ext_len && !memcmp(out.ext, "MTR1", 4), "stream begins");
+    static unsigned char raw[20 + 16 * 65536];
+    size_t n = 0;
+    while (out.ext_len && out.more && n < sizeof raw) {
+        size_t keep = out.ext_len > 64 && n % 2 == 0 ? 37 : 0;
+        size_t sent = out.ext_len - keep;
+        memcpy(raw + n, out.ext, sent);
+        n += sent;
+        out.ext_len = out.more(out.ext + sent, keep, &out.ext);
+        if (out.ext_len == keep) {
+            if (keep) memcpy(raw + n, out.ext + sent, keep);
+            n += keep;
+            break;
+        }
+    }
+    CHECK(n == 20 + 16 * scope_work.math.length, "replayed %zu bytes", n);
+    float header[4];
+    memcpy(header, raw + 4, sizeof header);
+    CHECK(header[0] > 0 && header[2] == (float)scope_work.math.length && header[3] == 2, "raw metadata");
+    float sum = 0;
+    for (unsigned i = 0; i < scope_work.math.length; ++i) {
+        float row[4];
+        memcpy(row, raw + 20 + 16 * i, sizeof row);
+        if (row[0] != row[1] || row[2] != 0 || !__builtin_isfinite(row[3])) {
+            CHECK(false, "raw pair or formula %u", i);
+            break;
+        }
+        sum += row[3];
+    }
+    CHECK(__builtin_fabsf(sum / header[2] - scope_work.math.dsp.lane[1].stats.mean) < 1e-4f, "filter continuity across chunks");
+    struct scope_channel saved;
+    scope_channel(1, &saved);
+    out = execute_math("MATH:RAW?", 0);
+    if (out.more) {
+        scope_set_probe(1, saved.probe == 1 ? 10 : 1);
+        CHECK(!math_raw_available(), "probe change invalidates stopped capture calibration");
+        size_t bytes = out.more(NULL, 0, &out.ext);
+        CHECK(bytes > 0 && out.ext[0] == 255 && scpi_error_pop() == -230, "never splice two calibrations");
+        out.more(NULL, 0, NULL);
+        scope_set_probe(1, saved.probe);
+    }
+    out = execute_math("MATH:RAW?", 0);
+    if (out.more) {
+        scope_ui_set_setting(UI_MATH_MODE, MX_ENV);
+        size_t bytes = out.more(NULL, 0, &out.ext);
+        CHECK(bytes > 0 && out.ext[0] == 255 && scpi_error_pop() == -230, "changed record poisons remaining frames");
+        CHECK(out.more(NULL, 0, NULL) == 0, "dropped stream");
+    }
+    equal_inputs = false;
+    execute_math("MATH:EXPR FFT,OFF,1", 0);
+    execute_math("MATH:FFT:SET 4096,3,3,2,1,1,15,1,1", 0);
+    frame();
+    query_math("MATH:STAT?", "FFT");
+    query_math("MATH:FFT:SET?", "4096,3,3,2,1,1,15,1,1");
+    execute_math("MATH:FFT:RANG 1000,3000", 0);
+    execute_math("MATH:FFT:RANG?", 0);
+    execute_math("MATH:FFT:REF 1", 0);
+    query_math("MATH:FFT:REF?", "1");
+    execute_math("MATH:FFT:PEAK?", 0);
+    execute_math("MATH:FFT:HARM?", 0);
+    execute_math("MATH:FFT:MEAS?", 0);
+    execute_math("MATH:MARK 0,2047", 0);
+    query_math("MATH:MARK?", "0,2047");
+    execute_math("MATH:MARK 0,2048", -222);
+    execute_math("MATH:RAW?", -230);
+    execute_math("MATH:RES", 0);
+    query_math("MATH:STAT?", "OFF");
+    scope_ui_set_setting(UI_DEC_PROTO, DECODE_UART);
+    execute_math("MATH:EXPR SUB,OFF,1", -221);
+    scope_ui_set_setting(UI_DEC_PROTO, DECODE_OFF);
+}
+
 int main(void) {
     scope_init();
     scope_ui_init("test");
@@ -1764,6 +1916,7 @@ int main(void) {
     test_i2c_trigger();
     test_analysis();
     test_math_channel();
+    test_math_link();
     CHECK(bands_differ == 0, "%u bands drew another view than their frame's first", bands_differ);
     printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

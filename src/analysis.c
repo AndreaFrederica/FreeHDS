@@ -139,6 +139,9 @@ int analysis_math_get(unsigned id) {
     }
 }
 
+bool analysis_math_visible(void) { return scope_work_in_analysis && plot.math; }
+const char *analysis_math_error(void) { return analysis_math_visible() && !plot.pending ? plot.error : NULL; }
+
 bool analysis_math_ready(void) {
     return scope_work_in_analysis && plot.math && !plot.pending && !plot.error && plot.captures;
 }
@@ -991,6 +994,11 @@ static bool update_plot(uint32_t now) {
 
 // Snapshot the chart before handing the buffer to a streaming USB/BLE reply.
 // Four ASCII bytes select the record layout. Values are little-endian floats.
+unsigned analysis_math_export(void) {
+    if (!analysis_math_ready() || !res_record_may_read()) return 0;
+    return plot.mode == ANALYSIS_FFT ? mf_export(true) : math_export();
+}
+
 unsigned analysis_export(void) {
     if (!scope_work_in_analysis || !plot.captures || plot.pending || plot.error || !res_record_may_read()) return 0;
     uint8_t *buf = (uint8_t *)deep_buffer();

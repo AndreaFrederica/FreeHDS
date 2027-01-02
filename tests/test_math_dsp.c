@@ -160,8 +160,29 @@ static void power(void) {
     CHECK(!mx_align(a, b, 1024, &r));
 }
 
+static void independent_skew(void) {
+    // Binary maths uses the aligned CH2. CH2 alone uses the original
+    // samples, original clip flag and has no artificial gap at either end.
+    p = mx_defaults();
+    p.skew = 1;
+    f[0] = (struct mx_formula){.op = MX_SUB};
+    f[1] = (struct mx_formula){.op = MX_PASS, .source = 1};
+    mx_begin(&e, f, &p, 100, 0, NULL);
+    mx_feed_pair(&e, 0, 5, 1, 3, 0, 2);
+    mx_feed_pair(&e, 1, 5, 3, NAN, 0, 0);
+    mx_end(&e);
+    CHECK(e.lane[0].stats.n == 1 && e.lane[0].stats.mean == 2);
+    CHECK(e.lane[0].stats.flags == MX_GAP);
+    CHECK(e.lane[1].stats.n == 2 && e.lane[1].stats.mean == 2);
+    CHECK(e.lane[1].stats.flags == MX_CLIP);
+    struct mx_replay state;
+    mx_replay_begin(&state, &e);
+    CHECK(mx_replay_value(&state, &e, 0, 5, 1, 3, 0) == 2);
+    CHECK(mx_replay_value(&state, &e, 1, 5, 1, 3, 0) == 1);
+}
+
 int main(void) {
-    arithmetic(); dsp(); power();
+    arithmetic(); dsp(); power(); independent_skew();
     for (int i = -36; i <= 54; ++i) CHECK(mx_ceil(mx_step(i)) == i);
     CHECK(mx_params_valid(&p));
     p.cutoff = NAN;

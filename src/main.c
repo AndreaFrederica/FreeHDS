@@ -38,6 +38,7 @@
 #include "meter_scpi.h"
 #include "meter_ui.h"
 #include "menu_scpi.h"
+#include "math_scpi.h"
 #include "model.h"
 #include "modes.h"
 #include "osc_scpi.h"
@@ -257,8 +258,9 @@ static int q_bode_data(const scpi_req_t *req, scpi_out_t *out) {
 }
 
 static int q_analysis(const scpi_req_t *req, scpi_out_t *out) {
-    (void)req;
-    unsigned bytes = analysis_export();
+    if (*req->params && !scpi_mnemonic_match("PACKed", 6, req->params, strlen(req->params)))
+        return SCPI_ERR_ILLEGAL_VALUE;
+    unsigned bytes = *req->params ? analysis_math_export() : analysis_export();
     if (!bytes) return -230;
     scpi_out_block(out, deep_buffer(), bytes);
     return SCPI_OK;
@@ -299,6 +301,7 @@ static const scpi_cmd_t app_cmds[] = {
     {":BODE:STATe", NULL, q_bode_state, NULL},
     {":BODE:DATA", NULL, q_bode_data, NULL},
     {":ANALysis:DATA", NULL, q_analysis, NULL},
+    MATH_COMMANDS
 #endif
 };
 

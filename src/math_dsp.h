@@ -78,7 +78,13 @@ int mx_ceil(float v);
 void mx_begin(struct mx_engine *e, const struct mx_formula f[MX_LANES], const struct mx_params *p,
               float rate, unsigned previous, const float dc[2]);
 void mx_feed(struct mx_engine *e, int col, float ch1, float ch2, float ref, unsigned clipped);
+void mx_feed_pair(struct mx_engine *e, int col, float ch1, float ch2, float aligned, float ref, unsigned clipped);
 void mx_end(struct mx_engine *e);
+// A lossless replay uses a fresh filter bank without changing the display or running statistics.
+struct mx_replay { struct mx_filter state[2][2]; };
+void mx_replay_begin(struct mx_replay *s, const struct mx_engine *e);
+float mx_replay_value(struct mx_replay *s, const struct mx_engine *e, int lane,
+                      float ch1, float ch2, float aligned, float ref);
 // Offset in samples of b relative to a. Positive means b arrives later.
 struct mx_alignment { float samples, correlation, gain, bias, edge; };
 bool mx_align(const int8_t *a, const int8_t *b, unsigned n, struct mx_alignment *r);

@@ -102,25 +102,21 @@ static inline void add(float *total, float *err, float x) {
     *total = t;
 }
 
-static void coefficients(struct mx_lane *l, unsigned stage, unsigned op, const struct mx_engine *e) {
-    if (op < MX_LP || op > MX_N60) return;
+static bool coefficients(struct mx_filter *f, unsigned op, const struct mx_engine *e) {
+    if (op < MX_LP || op > MX_N60) return true;
     float fc = op == MX_N50 ? 50 : op == MX_N60 ? 60 : e->p.cutoff;
-    if (!(fc < 0.5f * e->rate)) {
-        l->blocked = true;
-        l->stats.flags |= MX_NYQUIST;
-        return;
-    }
+    if (!(fc < 0.5f * e->rate)) return false;
     // Trapezoidal state-variable filter. Calculating the coefficients in
     // sine/cosine form avoids both tan(pi/2) and cancellation near DC.
     float u = 0.5f * fc / e->rate;
     float s = genwave_sin_turns(u), c = genwave_sin_turns(u + 0.25f);
     float inv_q = op == MX_N50 || op == MX_N60 ? 1.0f / 15 : 1 / e->p.q;
     float d = 1 / (1 + s * c * inv_q);
-    struct mx_filter *f = l->filter + stage;
     f->a = c * c * d;
     f->b = s * c * d;
     f->c = s * s * d;
     f->last = inv_q;
+    return true;
 }
 
 static void clear_span(struct mx_span *s) { s->lo = 1e30f; s->hi = -1e30f; }
@@ -143,8 +139,10 @@ void mx_begin(struct mx_engine *e, const struct mx_formula f[MX_LANES], const st
         if (!previous || (f[k].op != MX_AVG && f[k].op != MX_ENV))
             for (int i = 0; i < MX_COLS; ++i) clear_span(&l->span[i]);
         if (f[k].op == MX_POWER) e->use_power = true;
-        coefficients(l, 0, f[k].op, e);
-        coefficients(l, 1, f[k].post, e);
+        if (!coefficients(l->filter, f[k].op, e) || !coefficients(l->filter + 1, f[k].post, e)) {
+            l->blocked = true;
+            l->stats.flags |= MX_NYQUIST;
+        }
     }
 }
 
@@ -302,7 +300,37 @@ static inline void finish_column(struct mx_lane *l, unsigned op, unsigned histor
     *d = c;
 }
 
-CODE_PATH(HOT) void mx_feed(struct mx_engine *e, int col, float ch1, float ch2, float ref, unsigned clipped) {
+static inline float pipeline(struct mx_filter *state, const struct mx_engine *e,
+                             struct mx_formula f, float x, float y, float ref) {
+    float v = evaluate(state, f.op, x, y, ref, e, e->dc[f.source]);
+    if (f.post && OK(v)) v = evaluate(state + 1, f.post, v, 0, 0, e, 0);
+    return OK(v) && ABS(v) <= 1e16f ? v : BAD;
+}
+
+void mx_replay_begin(struct mx_replay *s, const struct mx_engine *e) {
+    memset(s, 0, sizeof *s);
+    for (int k = 0; k < MX_LANES; ++k) {
+        coefficients(s->state[k], e->formula[k].op, e);
+        coefficients(s->state[k] + 1, e->formula[k].post, e);
+    }
+}
+
+float mx_replay_value(struct mx_replay *s, const struct mx_engine *e, int k,
+                      float ch1, float ch2, float aligned, float ref) {
+    struct mx_formula f = e->formula[k];
+    if (!f.op || e->lane[k].blocked) return BAD;
+    if (mx_binary(f.op)) ch2 = aligned;
+    float x = f.source ? ch2 : ch1, y = f.source ? ch1 : ch2;
+    if ((f.op != MX_REF && !OK(x)) || (mx_binary(f.op) && !OK(y))) return BAD;
+    return pipeline(s->state[k], e, f, x, y, ref);
+}
+
+void mx_feed(struct mx_engine *e, int col, float ch1, float ch2, float ref, unsigned clipped) {
+    mx_feed_pair(e, col, ch1, ch2, ch2, ref, clipped | ((clipped & 2) << 1));
+}
+
+CODE_PATH(HOT) void mx_feed_pair(struct mx_engine *e, int col, float ch1, float ch2, float aligned, float ref,
+                                 unsigned clipped) {
     unsigned i = e->index++;
     if ((unsigned)col >= MX_COLS) return;
     for (unsigned k = 0; k < MX_LANES; ++k) {
@@ -311,14 +339,15 @@ CODE_PATH(HOT) void mx_feed(struct mx_engine *e, int col, float ch1, float ch2, 
         struct mx_lane *l = &e->lane[k];
         if (l->blocked) continue;
         struct mx_stats *s = &l->stats;
-        float x = f.source ? ch2 : ch1, y = f.source ? ch1 : ch2;
         bool binary = mx_binary(f.op);
+        float b = binary ? aligned : ch2;
+        float x = f.source ? b : ch1, y = f.source ? ch1 : b;
         if (l->col != col) {
             finish_column(l, f.op, e->history);
             clear_span(&l->column);
             l->col = col;
         }
-        if (f.op != MX_REF && (clipped & (binary ? 3U : 1U << f.source))) s->flags |= MX_CLIP;
+        if (f.op != MX_REF && (clipped & (binary ? 5U : 1U << f.source))) s->flags |= MX_CLIP;
         bool missing = (f.op != MX_REF && !OK(x)) || (binary && !OK(y));
         if (f.op == MX_POWER && !missing && (k == 0 || e->formula[0].op != MX_POWER)) {
             float a = y / e->p.ohms;
@@ -329,9 +358,8 @@ CODE_PATH(HOT) void mx_feed(struct mx_engine *e, int col, float ch1, float ch2, 
             edges(&e->volts, x, i);
             edges(&e->current, a, i);
         }
-        float v = missing ? BAD : evaluate(l->filter, f.op, x, y, ref, e, e->dc[f.source]);
-        if (f.post && OK(v)) v = evaluate(l->filter + 1, f.post, v, 0, 0, e, 0);
-        if (!OK(v) || ABS(v) > 1e16f) {
+        float v = missing ? BAD : pipeline(l->filter, e, f, x, y, ref);
+        if (!OK(v)) {
             // A derivative or polynomial fit has a short invalid prefix.
             bool warm = f.op == MX_DIFF || f.op == MX_SDIFF || f.op == MX_SG ||
                         f.post == MX_DIFF || f.post == MX_SDIFF || f.post == MX_SG;

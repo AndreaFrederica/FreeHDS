@@ -340,6 +340,23 @@ class HDS25S:
         except HDS25SError as e:
             raise HDS25SError(f"{cmd!r}: {e}") from None
 
+    def math_channel(self):
+        """Return the MATH1 client after checking support on the connected application."""
+        if __package__:
+            from .mathlink import MathClient
+        else:
+            from mathlink import MathClient
+        if "MATH1" not in self.query("SYST:CAP?").partition("DATA=")[2].split(",")[0].split(";"):
+            raise HDS25SError("This firmware does not advertise MATH1")
+
+        def checked(line):
+            self.write(line)
+            error = self.query("SYST:ERR?")
+            if not error.startswith("0,"):
+                raise HDS25SError(line.split()[0] + " rejected: " + error)
+
+        return MathClient(self.query, checked, lambda line: self.query_ieee(line, 30000))
+
     def backup_read(self, bank: int, offset: int, length: int) -> bytes:
         """Read one storage-relative block from a full VE APP advertising BACKUP4."""
         sizes = (0x80000, 0x200000, 0x800000)

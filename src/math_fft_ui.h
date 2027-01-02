@@ -5,6 +5,7 @@
 
 void mf_ui_reset(void);
 void mf_ui_setup(void);
+void mf_ui_auto(void);
 bool mf_ui_editing(void);
 int mf_ui_selection(void);
 void mf_ui_keys(ui_key_t k[4]);

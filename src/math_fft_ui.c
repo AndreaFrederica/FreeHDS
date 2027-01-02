@@ -120,6 +120,20 @@ static void change(int d, int step) {
     analysis_math_restart();
 }
 
+void mf_ui_auto(void) {
+    CFG.fft_track = 1;
+    CFG.fft_scale = 0;
+    CFG.position[0] = 0;
+    if (analysis_math_ready()) {
+        CFG.fft_center = R.peaks[0];
+        CFG.fft_zoom = 0;
+        while (CFG.fft_zoom < 7 && R.peaks[0] && (W.n >> (CFG.fft_zoom + 1)) > 6 * R.peaks[0] &&
+               (W.n >> (CFG.fft_zoom + 1)) > 64) ++CFG.fft_zoom;
+    }
+    mf_ui_page(MF_PEAK);
+    mf_ui_range_changed();
+}
+
 SLOW bool mf_ui_key(int key, unsigned repeat, bool full) {
     int d = key == KEY_LEFT || key == KEY_UP ? -1 : 1;
     int step = (int)sk_step(repeat);
@@ -154,19 +168,7 @@ SLOW bool mf_ui_key(int key, unsigned repeat, bool full) {
     case KEY_F2: mf_ui_setup(); return true;
     case KEY_F3: case KEY_MEASURE: mf_ui_page((controls.page + 1) % MF_PAGES); return true;
     case KEY_CH12: input(1); return true;
-    case KEY_AUTO:
-        CFG.fft_track = 1;
-        CFG.fft_scale = 0;
-        CFG.position[0] = 0;
-        if (analysis_math_ready()) {
-            CFG.fft_center = R.peaks[0];
-            CFG.fft_zoom = 0;
-            while (CFG.fft_zoom < 7 && R.peaks[0] && (W.n >> (CFG.fft_zoom + 1)) > 6 * R.peaks[0] &&
-                   (W.n >> (CFG.fft_zoom + 1)) > 64) ++CFG.fft_zoom;
-        }
-        mf_ui_page(MF_PEAK);
-        mf_ui_range_changed();
-        return true;
+    case KEY_AUTO: mf_ui_auto(); return true;
     }
     if (!side && !vert) return false;
     if (!analysis_math_ready()) return true;

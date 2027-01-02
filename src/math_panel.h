@@ -8,6 +8,8 @@ bool math_panel_editing(void);
 void math_panel_leave(void);
 void math_panel_focus(int lane);
 int math_panel_lane(void);
+void math_panel_markers(int *a, int *b);
+void math_panel_set_markers(int a, int b);
 bool math_panel_key(int key, unsigned repeat, bool full);
 void math_panel_cards(ui_scope_view_t *v);
 void math_panel_draw(const char *error, bool ready, bool full);

@@ -23,7 +23,14 @@ struct math_record {
     int8_t reference[2 * MX_COLS];
     struct mx_alignment align;
     float div[2], seconds, origin, rate;
-    unsigned first, length;
+    unsigned first, length, stride, stops;
+    int64_t start16;
+    float ref_scale, trigger;
+    int ref_pos;
+    int16_t rec_pos[2];
+    uint16_t probe[2];
+    uint8_t rec_range[2];
+    uint8_t segment;
     bool aligned, show[2];
     float draw_cost[2];
 };
@@ -39,4 +46,6 @@ float math_division(int lane);
 bool math_auto_align(bool match);
 float math_value(int lane, int column);
 unsigned math_export(void);
+bool math_raw_available(void);
+bool math_raw_chunk(struct mx_replay *state, int8_t *scratch, unsigned offset, unsigned count, uint8_t *out);
 #endif

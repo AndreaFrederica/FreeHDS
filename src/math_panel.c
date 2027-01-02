@@ -66,6 +66,12 @@ static const char *unit(int k) { return can_read() ? mx_unit_name(DSP.lane[k].st
 bool math_panel_active(void) { return math_cfg.enabled && ui.focus; }
 bool math_panel_editing(void) { return ui.edit != EDIT_NONE || (fft() && mf_ui_editing()); }
 int math_panel_lane(void) { return ui.lane; }
+void math_panel_markers(int *a, int *b) { *a = ui.x[0]; *b = ui.x[1]; }
+void math_panel_set_markers(int a, int b) {
+    ui.x[0] = (int16_t)limit(a, 0, MX_COLS - 1);
+    ui.x[1] = (int16_t)limit(b, 0, MX_COLS - 1);
+    ui.dirty = true;
+}
 bool math_panel_pending(void) { bool dirty = ui.dirty; ui.dirty = false; return dirty; }
 void math_panel_leave(void) {
     ui.focus = false;

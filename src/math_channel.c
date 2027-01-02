@@ -246,10 +246,22 @@ const char *math_capture(unsigned previous) {
             dc[f.source] = mean(1 + f.source, first, end, c + f.source);
             if (!OK(dc[f.source])) return "Record read failed";
         }
+        REC.probe[k] = c[k].on ? c[k].probe : 0;
+        REC.rec_pos[k] = c[k].rec_pos;
+        REC.rec_range[k] = c[k].rec_range;
         REC.show[k] = c[k].on && math_cfg.hide == M_ONLY1 + k;
         if (REC.show[k]) need |= 1U << k;
         for (int x = 0; x < MX_COLS; ++x) REC.channels[k][x] = (struct span){127, -128};
     }
+    struct scope_segs seg;
+    scope_segs(&seg);
+    REC.segment = seg.shown;
+    REC.trigger = (float)w.trig;
+    REC.stops = si.stops;
+    REC.stride = stride;
+    REC.start16 = start;
+    REC.ref_pos = ref_pos;
+    REC.ref_scale = ref_scale;
     REC.first = first;
     REC.length = end - first;
     REC.rate = rate;
@@ -288,7 +300,9 @@ const char *math_capture(unsigned previous) {
             float x, y;
             unsigned clip;
             raw_pair(a, b, i, (int)n, lag, frac, av, bv, c, &x, &y, &clip);
-            mx_feed(&DSP, col, x, y, ref_value(col, ref_scale, ref_pos), clip);
+            float raw = (float)(b[i] - c[1].rec_pos) * bv;
+            mx_feed_pair(&DSP, col, x, raw, y, ref_value(col, ref_scale, ref_pos),
+                         (clip & 1) | (clipped(b[i]) ? 2 : 0) | ((clip & 2) << 1));
         }
         chunk = stop;
     }
@@ -322,4 +336,68 @@ unsigned math_export(void) {
         }
     }
     return off;
+}
+
+// Raw CSV uses the stopped, *visible* part of the same record. The data
+// in other views may change during a transfer. Never splice a new record
+// into an in-flight export, including a different segment of the same stop.
+bool math_raw_available(void) {
+    struct scope_info si;
+    struct scope_segs seg;
+    struct scope_window w;
+    scope_info(&si);
+    scope_segs(&seg);
+    scope_window(&w);
+    for (int k = 0; k < 2; ++k) {
+        struct scope_channel c;
+        scope_channel(k + 1, &c);
+        if ((c.on ? c.probe : 0) != REC.probe[k] ||
+            (c.on && (c.rec_pos != REC.rec_pos[k] || c.rec_range != REC.rec_range[k]))) return false;
+    }
+    return !si.running && !si.stopping && si.stops == REC.stops && seg.shown == REC.segment &&
+        scope_has_record() && !w.roll && !w.peak && w.len >= REC.first + REC.length &&
+        REC.stride && (float)w.rate_hz == REC.rate && (float)w.trig == REC.trigger &&
+        (w.col16 ? w.start16 : (int64_t)w.start * 65536) == REC.start16 &&
+        (w.col16 ? w.col16 : w.step * 65536U) == REC.stride;
+}
+
+bool math_raw_chunk(struct mx_replay *state, int8_t *scratch, unsigned offset, unsigned count, uint8_t *out) {
+    struct scope_window w;
+    struct scope_channel c[2];
+    if (!math_raw_available() || offset > REC.length || count > REC.length - offset) return false;
+    scope_window(&w);
+    scope_channel(1, c);
+    scope_channel(2, c + 1);
+    float av = volts(c), bv = volts(c + 1);
+    unsigned first = REC.first + offset, stop = first + count;
+    unsigned lo = first > MX_SKEW ? first - MX_SKEW : 0;
+    unsigned hi = stop + MX_SKEW < w.len ? stop + MX_SKEW : w.len;
+    unsigned n = hi - lo;
+    int8_t *a = scratch, *b = a + n;
+    if (c[0].on && !read_range(1, a, lo, n)) return false;
+    if (c[1].on && !read_range(2, b, lo, n)) return false;
+    if (!c[0].on) memset(a, 0, n);
+    if (!c[1].on) memset(b, 0, n);
+    int lag = (int)DSP.p.skew;
+    if (DSP.p.skew < (float)lag) --lag;
+    float frac = DSP.p.skew - lag;
+    unsigned col = (unsigned)(((int64_t)first * 65536 - REC.start16) / REC.stride);
+    int64_t next = REC.start16 + (int64_t)(col + 1) * REC.stride;
+    for (unsigned j = first; j < stop; ++j) {
+        while ((int64_t)j * 65536 >= next && col < MX_COLS - 1) { ++col; next += REC.stride; }
+        if (col >= MX_COLS) return false;
+        int i = (int)(j - lo);
+        float x, aligned;
+        unsigned clip;
+        raw_pair(a, b, i, (int)n, lag, frac, av, bv, c, &x, &aligned, &clip);
+        if (!c[0].on) x = BAD;
+        float y = c[1].on ? (float)(b[i] - c[1].rec_pos) * bv : BAD;
+        if (!c[1].on) aligned = BAD;
+        float ref = ref_value((int)col, REC.ref_scale, REC.ref_pos);
+        float row[] = {x, y, mx_replay_value(state, &DSP, 0, x, y, aligned, ref),
+                            mx_replay_value(state, &DSP, 1, x, y, aligned, ref)};
+        memcpy(out, row, sizeof row);
+        out += sizeof row;
+    }
+    return true;
 }
