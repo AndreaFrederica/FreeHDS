@@ -172,7 +172,7 @@ static void analyze(struct mf_workspace *w, unsigned window, unsigned mode, bool
         moment += v * i;
     }
     float fraction = moment / signal;
-    if (window == MF_RECT || ABS(fraction) > 0.6f || mode >= M_FFT_HOLD) fraction = 0;
+    if (k <= width || k + width >= bins || window == MF_RECT || ABS(fraction) > 0.6f || mode >= M_FFT_HOLD) fraction = 0;
     r->peak_bin = (float)k + fraction;
     r->peak_db = k <= width || k + width >= bins || mode >= M_FFT_HOLD ?
                  p[k] / 128.0f : 4.34294482f * genwave_ln(signal / enbw[window]);

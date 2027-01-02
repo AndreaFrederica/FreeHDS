@@ -4,7 +4,7 @@
 #define FREEHDS_MATH_FFT_H
 #include "math_channel.h"
 
-enum { MF_MAX = 4096, MF_COLS = 300, MF_ROWS = 24, MF_WIDTH = 128, MF_HARMONICS = 10 };
+enum { MF_MAX = 4096, MF_COLS = 300, MF_ROWS = 16, MF_WIDTH = 80, MF_HARMONICS = 10 };
 enum { MF_OVERLAY, MF_SPLIT, MF_FULL };
 enum { MF_HANN, MF_RECT, MF_BLACKMAN, MF_FLATTOP, MF_HAMMING };
 enum { MF_PEAK, MF_CURSORS, MF_LIST, MF_HARMONIC, MF_DISTORTION, MF_WATERFALL, MF_PAGES };
@@ -22,7 +22,7 @@ struct mf_workspace {
     uint8_t history[MF_ROWS][MF_WIDTH / 2];
     int8_t tail[2 * MF_MAX - DEEP_BUF_LEN];
     struct mf_result result;
-    float rate, vdiv, origin;
+    float rate, vdiv, origin, ratio;
     uint32_t first, len;
     int16_t start_x, end_x;
     uint16_t n, average, marker[2], ref_first, ref_end;

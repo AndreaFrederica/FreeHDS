@@ -100,7 +100,7 @@ static void compare_modes(void) {
     mf_reference(&w, a, b);
     CHECK(w.compare && w.reference[150] == w.db[137]);
     for (int i = 0; i < 41; ++i) mf_waterfall(&w, a, b);
-    CHECK(w.rows == MF_ROWS && w.head == 41 % MF_ROWS && w.history[0][32]);
+    CHECK(w.rows == MF_ROWS && w.head == 41 % MF_ROWS && w.history[0][MF_WIDTH / 4]);
     for (int i = 0; i <= 7; ++i) {
         for (int center = 0; center <= 2048; center += 37) {
             mf_range(&w, i, center, &a, &b);

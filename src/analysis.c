@@ -6,6 +6,7 @@
 #include "gen.h"
 #include "refs.h"
 #include "math_panel.h"
+#include "math_fft_ui.h"
 #include "keys.h"
 #include "meterfmt.h"
 #include "res.h"
@@ -156,6 +157,10 @@ void analysis_math_set(unsigned id, int value) {
     switch (id) {
     case UI_MATH_MODE:
         if ((unsigned)value >= MX_COUNT) return;
+        if (math_cfg.expr[0].op != value) {
+            mf_ui_reset();
+            if (math_panel_active()) math_panel_focus(0);
+        }
         math_change_op(0, (unsigned)value);
         if (!value) math_panel_leave();
         break;
@@ -173,6 +178,7 @@ void analysis_math_set(unsigned id, int value) {
     case UI_MATH_SCALE:
         if ((unsigned)value <= 2) {
             math_cfg.legacy = (uint8_t)value;
+            if (math_cfg.expr[0].op == MX_FFT) math_cfg.fft_scale = (uint8_t)value;
             if (analysis_math_ready() && plot.mode != ANALYSIS_FFT) {
                 struct scope_channel c;
                 scope_channel(1 + math_cfg.expr[0].source, &c);
@@ -221,7 +227,10 @@ CODE_PATH(HOT) bool analysis_math_poll(uint32_t now, bool suspend) {
     struct scope_channel a, b;
     scope_channel(1, &a);
     scope_channel(2, &b);
-    uint32_t signature = math_uses_ref() ? refs_signature() : 0;
+    uint32_t signature = plot.mode != ANALYSIS_FFT && math_uses_ref() ? refs_signature() : 0;
+    bool freeze = plot.mode == ANALYSIS_FFT && !si.running && plot.running && plot.captures &&
+                  plot.timebase == si.timebase && plot.segment == segments.shown && plot.pan == pan &&
+                  plot.probe[0] == a.probe && plot.probe[1] == b.probe && plot.inputs == (unsigned)(a.on + 2 * b.on);
     if (si.setup_ms != plot.setup || si.stops != plot.stops || si.running != plot.running ||
         plot.pan != pan || plot.timebase != si.timebase || plot.segment != segments.shown ||
         plot.probe[0] != a.probe || plot.probe[1] != b.probe || plot.ref_sig != signature ||
@@ -236,8 +245,11 @@ CODE_PATH(HOT) bool analysis_math_poll(uint32_t now, bool suspend) {
         plot.setup = si.setup_ms;
         plot.stops = si.stops;
         plot.running = si.running;
-        plot.pending = plot.learn = true;
-        plot.captures = plot.averaged = 0;
+        plot.pending = true;
+        if (!freeze) {
+            plot.learn = true;
+            plot.captures = plot.averaged = 0;
+        }
     }
     plot.continuous = si.running;
     if (!update_plot(now)) return false;
@@ -288,7 +300,7 @@ static void zoom_sweep(void) {
 }
 
 void analysis_key(int key) {
-    if (plot.math && plot.mode != ANALYSIS_FFT) {
+    if (plot.math) {
         if (key == KEY_BACK && !math_panel_editing()) { plot.overlay = true; math_panel_leave(); return; }
         math_panel_key(key, 0, true);
         return;
@@ -718,9 +730,11 @@ static const char *capture(void) {
         return error;
     }
 #endif
-    if (plot.math && plot.mode != ANALYSIS_FFT) {
-        const char *error = math_capture(plot.learn ? 0 : plot.captures);
+    if (plot.math) {
+        bool fft = plot.mode == ANALYSIS_FFT;
+        const char *error = fft ? mf_read() : math_capture(plot.learn ? 0 : plot.captures);
         deep_resume(held);
+        if (!error && fft) mf_process(plot.learn || !plot.captures);
         if (!error) { ++plot.captures; plot.learn = false; }
         else plot.learn = true;
         return error;
@@ -990,7 +1004,7 @@ unsigned analysis_export(void) {
         }
         return 4 + 12 * plot.captures;
     }
-    if (plot.math && plot.mode != ANALYSIS_FFT) return math_export();
+    if (plot.math) return plot.mode == ANALYSIS_FFT ? mf_export(false) : math_export();
     if (plot.mode != ANALYSIS_FFT && plot.mode != ANALYSIS_GAIN) return 0;
     memcpy(buf, "FFT1", 4);
     float values[] = {plot.rate / N, plot.tone.bin * plot.rate / N, plot.tone.thd, plot.tone.thdn,
@@ -1092,83 +1106,8 @@ static void draw_record(void) {
 }
 #endif
 
-static void math_curve(bool fft, int baseline, int scale) {
-    int last = 0;
-    const int cols = SCOPE_SCREEN_POINTS / 2;
-    for (int i = 0; i < cols; i++) {
-        int high, low;
-        if (fft) {
-            const float *p = scope_work.fft.power;
-            int k = i * BINS / cols;
-            float power = p[k];
-            if ((i + 1) * BINS / cols > k + 1 && p[k + 1] > power) power = p[k + 1];
-            high = low = baseline - (int)(power * scale * 1.25f);
-        } else {
-            struct span span = scope_work.wave.trace[i];
-            high = baseline - scale * span.high;
-            low = baseline - scale * span.low;
-        }
-        int col = UI_TRACE_X0 + i;
-        if (fft && high > baseline + 100) high = low = baseline + 100;
-        if (i && (distance(high, last) < 8 || (fft && (high < baseline + 50 || last < baseline + 50)))) {
-            int peak = high < last ? high : last;
-            gfx_vline(high < last ? col : col - 1, peak, distance(high, last) + 1, UI_VIOLET);
-        }
-        if (low - high < 8) gfx_vline(col, high, low - high + 1, UI_VIOLET);
-        else {
-            gfx_pixel(col, high, UI_VIOLET);
-            gfx_pixel(col, low, UI_VIOLET);
-        }
-        last = low;
-    }
-}
-
-static int math_scale_label(int x, int y, int scale) {
-    char text[20];
-    if (plot.mode != ANALYSIS_FFT)
-        return label(x, y, ui_fmt_si_short(text, plot.volts_div / scale, "V/div"), UI_VIOLET);
-    x = number(x, y, 20 / scale, 0, "dB/div");
-    x = label(x, y, "0-", UI_MUTED);
-    return label(x, y, ui_fmt_si_short(text, plot.rate / 2, "Hz"), UI_VIOLET);
-}
-
 CODE_PATH(HOT) void analysis_math_draw(void) {
-    if (!plot.overlay) return;
-    if (plot.math && plot.mode != ANALYSIS_FFT) {
-        math_panel_draw(plot.error, plot.captures != 0, false);
-        return;
-    }
-    const int scale = 1 << analysis_math_get(UI_MATH_SCALE);
-    int center = UI_SCOPE_CY - 25 * analysis_math_get(UI_MATH_POS);
-    bool fft = plot.mode == ANALYSIS_FFT;
-    // Keep all seven positions distinct while leaving space for the scale strip.
-    int baseline = fft ? 77 - 14 * analysis_math_get(UI_MATH_POS) : center;
-    gfx_rect_t was = gfx_clip_get();
-    gfx_clip(0, UI_GRID_Y, GFX_W, UI_GRID_H);
-    ui_tag(0, (fft ? baseline + 50 : center) - 7, 14, "M", &font_small, UI_VIOLET, UI_BLACK);
-    if (!plot.error && plot.captures) math_curve(fft, baseline, scale);
-    gfx_clip_set(was);
-    const int y = UI_GRID_Y + 2;
-    gfx_fill(UI_TRACE_X0, UI_GRID_Y, 300, 15, UI_BG);
-    int x = label(16, y, ui_tr(titles[plot.mode]), UI_VIOLET);
-    if (!paired()) x = label(x, y, plot.channel == 1 ? "CH1" : "CH2", UI_VIOLET);
-    if (plot.error || !plot.captures) {
-        label(x, y, ui_tr(plot.error ? plot.error : "Waiting for record"), UI_ACCENT);
-        return;
-    }
-    x = math_scale_label(x, y, scale);
-    if (fft && plot.tone.peaks[0]) {
-        char text[20];
-        x = label(x + 3, y, "Pk", UI_MUTED);
-        label(x, y, ui_fmt_si_short(text, plot.tone.bin * plot.rate / N, "Hz"), UI_VIOLET);
-    }
-
-    // The normal waveform page also needs a legend for the overlaid M trace.
-    // Keep it above the soft-key row so the units remain visible with cards or measurements open.
-    const int footer = UI_KEYS_Y - 17;
-    gfx_fill(UI_GRID_X + 2, footer - 2, UI_GRID_W - 4, 14, UI_BG);
-    x = label(UI_GRID_X + 4, footer, "M", UI_VIOLET);
-    math_scale_label(x + 5, footer, scale);
+    if (plot.overlay && plot.math) math_panel_draw(plot.error, plot.captures != 0, false);
 }
 
 static void fft_wave(void) {
@@ -1371,7 +1310,7 @@ static void draw_wave(void) {
 
 void analysis_draw(void) {
     gfx_clear(UI_BG);
-    if (plot.math && plot.mode != ANALYSIS_FFT) {
+    if (plot.math) {
         math_panel_draw(plot.error, plot.captures != 0, true);
         return;
     }

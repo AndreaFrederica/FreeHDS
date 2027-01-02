@@ -121,12 +121,12 @@ static void level_marker(int ch, int counts, int bottom, bool second) {
 
 static uint8_t trig_colour(const ui_scope_view_t *v) { return v->trig_gen ? UI_ACCENT : ui_channel_colour(v->trig_ch); }
 
-static void markers(const ui_scope_view_t *v) {
+static void markers(const ui_scope_view_t *v, int hidden) {
     int bottom = v->cards ? UI_KEYS_Y : UI_FOOT_Y;  // above the keys
     for (int i = 1; i >= 0; i--) {  // CH1 drawn last, on top
-        if (v->ch[i].on) ground_marker(i + 1, v->ch[i].pos, bottom);
+        if ((!hidden || hidden == i + 2) && v->ch[i].on) ground_marker(i + 1, v->ch[i].pos, bottom);
     }
-    if (v->trig_gen) return;
+    if (v->trig_gen || hidden) return;
     if (v->trig_two) level_marker(v->trig_ch, v->trig_y2, bottom, true);
     level_marker(v->trig_ch, v->trig_y, bottom, false);  // over the second where they meet
 }
@@ -543,8 +543,8 @@ void ui_scope_draw(const ui_scope_view_t *v, const ui_menu_t *menu) {
 
     bool math = !menu_open && v->math_trace && !v->msg_title && !v->prog_title[0];
     if (math) v->math_trace();
-    markers(v);
-    if (!v->trig_hidden) position_marker(v->trig_x, UI_GRID_Y + (math ? 15 : 0), trig_colour(v));
+    markers(v, math ? v->math_hidden : 0);
+    if (!v->trig_hidden && (!math || !v->math_hidden)) position_marker(v->trig_x, UI_GRID_Y + (math ? 15 : 0), trig_colour(v));
     if (!menu_open && v->cursors) cursor_lines(v);
 
     // The strips stack up from the cards (over the grid's last rows), over the decode strip when it is shown

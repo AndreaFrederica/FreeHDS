@@ -1691,7 +1691,11 @@ static void fill(ui_scope_view_t *v) {
     memcpy(v->toast, toast_keep, sizeof toast_keep);
     if (meter_display) meter_ui_overlay(&v->meter, meter_display == SCOPE_DMM_TREND);
 #ifndef FREEHDS_NO_ANALYSIS
-    if (analysis_math_get(UI_MATH_MODE) && !decode_proto()) v->math_trace = analysis_math_draw;
+    if (analysis_math_get(UI_MATH_MODE) && !decode_proto()) {
+        v->math_trace = analysis_math_draw;
+        v->math_hidden = math_cfg.expr[0].op == MX_FFT ?
+            (math_cfg.fft_layout ? M_SOLO : M_OVERLAY) : math_cfg.hide;
+    }
 #endif
     v->cards = cards_on || quick;
     v->msg_title = msg;
@@ -2030,6 +2034,11 @@ SLOW static void direct_key(int key, unsigned rep, uint32_t now) {
     char buf[40];
 #ifndef FREEHDS_NO_ANALYSIS
     if (math_cfg.enabled && !decode_proto() && !ui_menu_is_open(&menu)) {
+        if (key == KEY_CH12 && math_panel_active() && math_cfg.expr[0].op == MX_FFT) {
+            math_panel_key(key, rep, false);
+            force = true;
+            return;
+        }
         if (key == KEY_CH12) {
             if (math_panel_active()) {
                 if (!math_panel_lane() && math_cfg.expr[1].op && math_cfg.expr[0].op != MX_FFT)
@@ -2196,7 +2205,10 @@ void scope_ui_repeat(int key, unsigned n, uint32_t now) {
     if (search.proto) return;
 #ifndef FREEHDS_NO_ANALYSIS
     if (analysis_active()) {
-        if (key == KEY_LEFT || key == KEY_RIGHT || math_panel_active()) scope_ui_key(key, now);
+        if (math_panel_active() && (key >= KEY_UP && key <= KEY_RIGHT)) {
+            math_panel_key(key, n, true);
+            force = true;
+        } else if (key == KEY_LEFT || key == KEY_RIGHT) scope_ui_key(key, now);
         return;
     }
 #endif

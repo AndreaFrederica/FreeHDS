@@ -1,4 +1,5 @@
 #include "math_panel.h"
+#include "math_fft_ui.h"
 #include "analysis.h"
 #include "scope_workspace.h"
 #include "scope_keys.h"
@@ -63,11 +64,12 @@ static bool can_read(void) { return analysis_math_ready() && !fft(); }
 static const char *unit(int k) { return can_read() ? mx_unit_name(DSP.lane[k].stats.unit) : ""; }
 
 bool math_panel_active(void) { return math_cfg.enabled && ui.focus; }
-bool math_panel_editing(void) { return ui.edit != EDIT_NONE; }
+bool math_panel_editing(void) { return ui.edit != EDIT_NONE || (fft() && mf_ui_editing()); }
 int math_panel_lane(void) { return ui.lane; }
 bool math_panel_pending(void) { bool dirty = ui.dirty; ui.dirty = false; return dirty; }
 void math_panel_leave(void) {
     ui.focus = false;
+    mf_ui_reset();
     ui.lane = ui.edit = ui.page = 0;
     ui.notice = NULL;
     ui.dirty = true;
@@ -111,6 +113,7 @@ static void next_param(int d) {
 }
 
 static void edit_params(void) {
+    if (fft()) { ui.edit = EDIT_NONE; mf_ui_setup(); return; }
     ui.edit = EDIT_PARAMETER;
     ui.fine = false;
     ui.param = offered(SENSE) ? SENSE : offered(FREQUENCY) ? FREQUENCY : offered(TAPS) ? TAPS :
@@ -289,6 +292,11 @@ SLOW bool math_panel_key(int key, unsigned repeat, bool full) {
     ui.notice = NULL;
     ui.dirty = true;
     if (editor_key(key, full, d)) return true;
+    if (fft()) {
+        if (key == KEY_F4 && !mf_ui_editing()) { ui.edit = EDIT_FUNCTION; return true; }
+        return mf_ui_key(key, repeat, full);
+    }
+    if (key == KEY_CH12 && full && dual()) { math_panel_focus(!ui.lane); return true; }
     if (key == KEY_BACK) {
         if (ui.page) ui.page = M_PAGE_TRACE;
         else math_panel_leave();
@@ -361,6 +369,7 @@ static void keys(ui_key_t k[4], bool full) {
         }
         return;
     }
+    if (fft()) { mf_ui_keys(k); return; }
     int ch = full ? 0 : missing_channel();
     k[0] = (ui_key_t){ui.lane ? "M2 Func" : dual() ? "M1 Func" : "M Func", op_name(selected()->op), c, true};
     k[1] = (ui_key_t){ch ? "Enable" : "Edit", ch ? (ch == 1 ? "CH1" : "CH2") : "Params", ch ? UI_ACCENT : c, true};
@@ -372,7 +381,7 @@ void math_panel_cards(ui_scope_view_t *v) {
     ui_key_t k[4];
     keys(k, false);
     v->cards = true;
-    v->key_sel = ui.edit == EDIT_TOOLS || ui.edit == EDIT_CONFIRM ? 4 : ui.edit == EDIT_PARAMETER ? 2 :
+    v->key_sel = fft() && !ui.edit ? mf_ui_selection() : ui.edit == EDIT_TOOLS || ui.edit == EDIT_CONFIRM ? 4 : ui.edit == EDIT_PARAMETER ? 2 :
                  ui.page && !ui.edit ? 3 : 1;
     for (int i = 0; i < 4; ++i) {
         v->key_title[i] = k[i].title;
@@ -571,8 +580,26 @@ static void legend(int k, int y, bool ready, const char *error) {
     else if (ui.focus && ui.lane == k && !ui.edit && !ui.page) tell(x, y + 2, "< Scale >", UI_MUTED);
 }
 
+static void draw_time(const char *error, bool ready, bool full, int count);
+
 void math_panel_draw(const char *error, bool ready, bool full) {
     int count = dual() ? 2 : 1;
+    if (fft()) {
+        mf_ui_draw(error, ready, full, ui.edit == EDIT_FUNCTION);
+        if (ui.edit == EDIT_FUNCTION) edit_strip();
+    } else {
+        draw_time(error, ready, full, count);
+    }
+    if (full) {
+        tell(10, 3, "MATH", UI_VIOLET);
+        tell(168, 3, "Back to scope", UI_MUTED);
+        ui_key_t k[4];
+        keys(k, true);
+        ui_softkeys(k, UI_KEYS_Y, UI_KEYS_H, -1);
+    }
+}
+
+static void draw_time(const char *error, bool ready, bool full, int count) {
     if (full || math_cfg.hide) {
         gfx_fill(UI_GRID_X, UI_GRID_Y, UI_GRID_W, UI_GRID_H, UI_BLACK);
         // Short graticule ticks keep the FPGA run budget available for traces.
@@ -594,12 +621,5 @@ void math_panel_draw(const char *error, bool ready, bool full) {
     if (ui.focus || full) {
         if (ready && !error) markers(ui.lane);
         edit_strip();
-    }
-    if (full) {
-        tell(10, 3, "MATH", UI_VIOLET);
-        tell(168, 3, "Back to scope", UI_MUTED);
-        ui_key_t k[4];
-        keys(k, true);
-        ui_softkeys(k, UI_KEYS_Y, UI_KEYS_H, -1);
     }
 }

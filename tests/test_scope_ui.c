@@ -8,6 +8,7 @@
 
 #include "scope_workspace.h"
 #include "math_panel.h"
+#include "math_fft_ui.h"
 union scope_workspace scope_work;
 bool scope_work_in_analysis;
 #include "genwave.h"
@@ -1680,6 +1681,58 @@ static void test_math_channel(void) {
     struct scope_info si;
     scope_info(&si);
     CHECK(!si.running, "editing and measurements keep STOP");
+    for (int layout = M_SOLO; layout <= M_ONLY2; ++layout) {
+        math_cfg.hide = (uint8_t)layout;
+        analysis_math_restart();
+        frame();
+        verify_math_frame(MX_POWER);
+        CHECK(drawn.math_hidden == layout, "physical marker visibility %d", layout);
+    }
+    math_defaults();
+    scope_ui_set_setting(UI_MATH_MODE, MX_FFT);
+    math_panel_focus(0);
+    frame();
+    CHECK(analysis_export() == 2076 && !memcmp(deep_buffer(), "FFT1", 4), "legacy FFT1 export");
+    key(KEY_F2); key(KEY_RIGHT); key(KEY_RIGHT); frame();
+    CHECK(math_cfg.fft_len == 3 && scope_work.spectrum.n == 4096, "FFT setup 4096");
+    CHECK(analysis_export() == 4148 && !memcmp(deep_buffer(), "FFT2", 4), "packed FFT2 export");
+    key(KEY_DOWN); key(KEY_RIGHT); frame();
+    CHECK(math_cfg.window == 1, "FFT window change");
+    key(KEY_F4); key(KEY_HOR); key(KEY_RIGHT); frame();
+    CHECK(math_cfg.fft_zoom == 1, "HOR then right zooms");
+    key(KEY_MEASURE); key(KEY_RIGHT); frame();
+    CHECK(!math_cfg.fft_track && !strcmp(drawn.key_value[2], "Markers"), "manual marker stops tracking");
+    key(KEY_AUTO); frame();
+    CHECK(math_cfg.fft_track, "Auto restores tracking");
+    key(KEY_CH12); key(KEY_CH12); frame();
+    CHECK(math_cfg.fft_source == 2 && analysis_math_ready(), "differential spectrum, 4096 points");
+    for (int layout = 0; layout <= MF_FULL; ++layout) {
+        math_cfg.fft_layout = (uint8_t)layout;
+        for (int u = 0; u < 4; ++u) {
+            math_cfg.fft_unit = (uint8_t)u;
+            for (int page = 0; page < MF_PAGES; ++page) {
+                mf_ui_page(page);
+                frame();
+                verify_math_frame(1000 + layout * 100 + u * 10 + page);
+            }
+        }
+    }
+    // All palette levels and arbitrary changing adjacent pixels in the most crowded view.
+    struct mf_workspace *w = &scope_work.spectrum;
+    w->rows = MF_ROWS;
+    for (int row = 0; row < MF_ROWS; ++row)
+        for (int col = 0; col < MF_WIDTH / 2; ++col)
+            w->history[row][col] = (uint8_t)(row * 91 + col * 71);
+    math_cfg.fft_layout = MF_SPLIT;
+    mf_reference(w, 0, w->n / 2);
+    mf_ui_page(MF_WATERFALL); frame(); verify_math_frame(2000);
+    mf_ui_page(MF_PEAK); key(KEY_F2); frame();
+    for (int item = 0; item < 11; ++item) {
+        verify_math_frame(2100 + item);
+        key(KEY_DOWN); frame();
+    }
+    key(KEY_F4); key(KEY_F4); key(KEY_DOWN); key(KEY_F4); frame();
+    CHECK(math_cfg.expr[0].op == MX_ADD && analysis_math_ready(), "return from spectrum to time domain");
     math_defaults(); math_panel_leave(); analysis_close();
 }
 

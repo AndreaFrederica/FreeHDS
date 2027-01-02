@@ -63,6 +63,7 @@ struct ui_scope_meter {
 // Plain data, no pointers into itself, so views compare by their bytes (gfx_view_hash; clear it before filling)
 typedef struct {
     bool running;
+    uint8_t math_hidden; // 0 overlay, 1 M only, 2/3 keep CH1/CH2
     void (*math_trace)(void);
     const char *state;  // "Auto", "Trig", "Wait", "Stop"
     char timebase[10];
