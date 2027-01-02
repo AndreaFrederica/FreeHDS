@@ -16,7 +16,12 @@ struct mf_result {
     bool clipped;
 };
 struct mf_workspace {
-    int16_t db[MF_MAX / 2];             // 1/128 dBFS, a 100-count peak sine is 0 dBFS
+    union {
+        int16_t db[MF_MAX / 2];         // 1/128 dBFS, a 100-count peak sine is 0 dBFS
+        // Only a live transform replaces all bins. In that mode an FPGA
+        // with RD_SPAN can return four-sample extrema alongside the raw input.
+        struct span groups[DEEP_LEN / 4];
+    };
     int16_t reference[MF_COLS];
     struct span waveform[MF_COLS];
     uint8_t history[MF_ROWS][MF_WIDTH / 2];

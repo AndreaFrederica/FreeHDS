@@ -151,6 +151,29 @@ static void read_all(int ch, uint32_t len) {
     }
 }
 
+// The FFT overview uses RD_SPAN while keeping all four input samples.
+// Compare the actual Verilated record port with a preceding ungrouped read.
+static void check_fft_spans(int ch, uint32_t first, bool grouped) {
+    enum { N = 1024 };
+    int8_t raw[N];
+    struct span spans[N / 4];
+    memset(spans, 0, sizeof spans);
+    CHECK(deep_read_columns(ch, raw, first, N, spans) == N);
+    CHECK(!memcmp(raw, rec[ch - 1] + first, N));
+    if (!grouped) {
+        CHECK(spans[0].low > spans[0].high);
+        return;
+    }
+    for (int i = 0; i < N; i += 4) {
+        int lo = 127, hi = -128;
+        for (int j = i; j < i + 4; ++j) {
+            if (raw[j] < lo) lo = raw[j];
+            if (raw[j] > hi) hi = raw[j];
+        }
+        CHECK(spans[i / 4].low == lo && spans[i / 4].high == hi);
+    }
+}
+
 // The record against the scaled stream, value i at clock o + i x per (o searched over a period); the values that
 // differ at the best o. vals: samples a value of high resolution: their sum, or through CIC2 a triangle of twice as many
 // about the first (docs/gateware-cic.md); a word, rounded half up, then a count, half away from zero as hres_count.
@@ -243,6 +266,7 @@ static void readings(void) {
     CHECK(w.len == 8000 && w.step == 25 && w.rate_hz == 125e6);
     for (int ch = 1; ch <= 2; ch++) {
         read_all(ch, w.len);
+        check_fft_spans(ch, 197, true);  // one sample per word, either byte
         int mx, mn, pos = ch == 2 ? 10 : 0;
         double mean, rms;
         expect(ch - 1, &w, &mx, &mn, &mean, &rms);
@@ -459,6 +483,8 @@ static void deep(void) {
     scope_window(&w);
     CHECK(w.len == 65536 && w.pre + w.post == 65536 && w.rate_hz == 62.5e6);
     read_all(1, w.len);
+    check_fft_spans(1, 40000, true);  // two consecutive samples per word
+    check_fft_spans(1, 40001, false); // odd start must use the software path
     unsigned bad = match(0, w.len, 2, 1);
     printf("64K record: %u of %lu values differ from the stream, trigger at %.1f\n", bad, (unsigned long)w.len, w.trig);
     CHECK(bad == 0 && fabs(w.trig - 32768) < 4);

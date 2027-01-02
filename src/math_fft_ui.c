@@ -238,7 +238,7 @@ static void draw_overview(void) {
     gfx_fill(12 + W.start_x, 35, W.end_x - W.start_x + 1, 42, UI_PANEL);
     gfx_hline(12, 56, 300, UI_FRAME);
     int end = 0, start = 0;
-    int ink = CFG.fft_source == 1 ? UI_CH2 : UI_CH1;
+    int ink = CFG.fft_source == 2 ? UI_VIOLET : CFG.fft_source == 1 ? UI_CH2 : UI_CH1;
     // In the busiest split views each overview pixel pair shares its
     // extrema. The selected FFT still reads the original samples.
     int pitch = controls.page == MF_WATERFALL || W.compare ? 2 : 1;
@@ -259,7 +259,6 @@ static void draw_overview(void) {
     }
     gfx_vline(12 + W.start_x, 35, 42, UI_VIOLET);
     gfx_vline(12 + W.end_x, 35, 42, UI_VIOLET);
-    if (CFG.fft_source == 2) ui_tag(13, 35, 14, "1", &font_small, UI_CH1, UI_BLACK);
 }
 
 static void waterfall(int y) {
@@ -442,7 +441,7 @@ void mf_ui_draw(const char *error, bool ready, bool full, bool chooser) {
     gfx_fill(0, UI_GRID_Y, GFX_W, 15, UI_BG);
     int y = UI_GRID_Y + 2;
     int x = ui_tag(12, y - 1, 14, "FFT", &font_small, UI_VIOLET, UI_BLACK) + 4;
-    x = text(x, y, inputs[CFG.fft_source], CFG.fft_source == 1 ? UI_CH2 : UI_CH1);
+    x = text(x, y, inputs[CFG.fft_source], CFG.fft_source == 2 ? UI_VIOLET : CFG.fft_source == 1 ? UI_CH2 : UI_CH1);
     x = text(x, y, lengths[CFG.fft_len], UI_TEXT);
     x = text(x, y, ui_math_windows[CFG.window], UI_MUTED);
     x = text(x, y, modes[CFG.fft_run], UI_TEXT);

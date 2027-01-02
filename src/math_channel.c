@@ -4,6 +4,7 @@
 #include "res.h"
 #include "analysis.h"
 #include "timebase.h"
+#include "uart_scpi.h"
 #include "hot.h"
 #include <string.h>
 
@@ -316,6 +317,9 @@ const char *math_capture(unsigned previous) {
         if (!(need & 2)) memset(b, 0, n);
         if (need == 3 && chunk == first && !si.running) estimate_alignment(a, b, n, c);
         for (unsigned j = chunk; j < stop; ++j) {
+            // Drain the bridge DMA ring into its line queue only. Do not
+            // dispatch commands or repaint while the acquisition is held.
+            if (!(j & 255U)) uart_link_poll();
             while ((int64_t)j * 65536 >= next && col < MX_COLS - 1) { ++col; next += stride; }
             int i = (int)(j - lo);
             if (REC.show[0]) source_column(0, col, trace_y(a[i], ga, c));

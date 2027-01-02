@@ -203,6 +203,9 @@ bool decode_ascii(void) { return false; }
 void decode_set_ascii(bool on) { (void)on; }
 static float deep[DEEP_BUF_LEN / sizeof(float)] __attribute__((aligned(8)));
 static unsigned analysis_reads;
+static bool emulate_groups;
+static unsigned math_uart_polls, group_reads;
+void uart_link_poll(void) { ++math_uart_polls; }
 static bool equal_inputs;
 static unsigned noise_width;
 static bool stepped_response;
@@ -262,7 +265,19 @@ int deep_read_at(int ch, int8_t *dst, uint32_t first, unsigned n) {
 }
 int deep_read_columns(int ch, int8_t *dst, uint32_t first, unsigned n, struct span *columns) {
     columns[0] = (struct span){127, -128};
-    return deep_read_at(ch, dst, first, n);
+    int got = deep_read_at(ch, dst, first, n);
+    if (emulate_groups && !(n % 4) && got == (int)n) {
+        ++group_reads;
+        for (unsigned i = 0; i < n; i += 4) {
+            struct span s = {127, -128};
+            for (unsigned j = i; j < i + 4; ++j) {
+                if (dst[j] < s.low) s.low = dst[j];
+                if (dst[j] > s.high) s.high = dst[j];
+            }
+            columns[i / 4] = s;
+        }
+    }
+    return got;
 }
 static bool may_read;  // the record buffer free
 static unsigned deep_reads;
@@ -1724,6 +1739,7 @@ static void test_math_channel(void) {
     CHECK(math_panel_active() && drawn.math_trace && analysis_math_ready(), "hold CH selects M");
     CHECK(scope_work.math.dsp.lane[0].stats.n > 300 && scope_work.math.dsp.lane[0].stats.rms < 0.00001f,
           "identical input voltages cancel after range, probe and position conversion");
+    CHECK(math_uart_polls > 1, "long calculations service the bridge input queue");
     verify_math_frame(MX_SUB);
     key(KEY_BACK); key(KEY_F4); key(KEY_UP); frame();
     CHECK(drawn_menu && drawn_menu->depth == 1 && ui_menu_item(drawn_menu)->kind == UI_ITEM_MENU, "Analyze > MATH");
@@ -1809,6 +1825,21 @@ static void test_math_channel(void) {
         CHECK(db == scope_work.spectrum.db[i] / 128.0f, "FFT1 bin %d in dBFS", i);
     }
     CHECK(analysis_math_export() == 1076 && !memcmp(deep_buffer(), "FFT2", 4), "explicit FFT2 at 1024");
+    struct span overview[MF_COLS];
+    memcpy(overview, scope_work.spectrum.waveform, sizeof overview);
+    int16_t expected_fft[512];
+    memcpy(expected_fft, scope_work.spectrum.db, sizeof expected_fft);
+    emulate_groups = true;
+    analysis_math_restart(); frame();
+    CHECK(group_reads == 1, "single-source FFT can use gateware extrema");
+    CHECK(!memcmp(overview, scope_work.spectrum.waveform, sizeof overview), "same overview with RD_SPAN");
+    CHECK(!memcmp(expected_fft, scope_work.spectrum.db, sizeof expected_fft), "FFT still reads the original samples");
+    math_cfg.fft_run = M_FFT_HOLD;
+    analysis_math_restart(); frame();
+    CHECK(group_reads == 1, "a held spectrum keeps the old bins");
+    math_cfg.fft_run = M_FFT_LIVE;
+    emulate_groups = false;
+    analysis_math_restart(); frame();
     key(KEY_F2); key(KEY_RIGHT); key(KEY_RIGHT); frame();
     CHECK(math_cfg.fft_len == 3 && scope_work.spectrum.n == 4096, "FFT setup 4096");
     CHECK(analysis_export() == 4148 && !memcmp(deep_buffer(), "FFT2", 4), "packed FFT2 export");
@@ -1826,6 +1857,23 @@ static void test_math_channel(void) {
     CHECK(math_cfg.fft_track, "Auto restores tracking");
     key(KEY_CH12); key(KEY_CH12); frame();
     CHECK(math_cfg.fft_source == 2 && analysis_math_ready(), "differential spectrum, 4096 points");
+    equal_inputs = true;
+    for (int size = 0; size < 4; ++size) {
+        for (int shift = -1; shift <= 1; ++shift) {
+            math_cfg.fft_len = (uint8_t)size;
+            math_cfg.fft_shift = (int16_t)(shift * 15000);
+            analysis_math_restart(); frame();
+            struct mf_workspace *s = &scope_work.spectrum;
+            CHECK(analysis_math_ready() && s->n == (512 << size), "difference window N=%d shift=%d", s->n, shift);
+            CHECK(s->start_x >= 0 && s->end_x < MF_COLS && s->start_x <= s->end_x, "selected window inside overview");
+            for (int x = 0; x < MF_COLS; ++x)
+                CHECK(!s->waveform[x].low && !s->waveform[x].high, "equal physical volts cancel at column %d", x);
+            CHECK(!s->result.peaks[0], "equal physical volts cancel in the spectrum");
+        }
+    }
+    equal_inputs = false;
+    math_cfg.fft_shift = 0;
+    analysis_math_restart(); frame();
     for (int layout = 0; layout <= MF_FULL; ++layout) {
         math_cfg.fft_layout = (uint8_t)layout;
         for (int u = 0; u < 4; ++u) {
