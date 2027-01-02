@@ -53,6 +53,7 @@ struct scope_core {
     unsigned tb, tb_applied;  // the timebase set; the one the acquisition runs
     bool running, paused;     // paused: stopped for a host's record reads, the run state kept (scope_pause)
     bool paused_on;           // paused without stopping the backend, whose record is read as it runs (reads_on)
+    bool pixel_frame;         // a validated display with storage for every 4-bit UI pixel
     uint16_t layers;          // display layers as last written (03): 1 the MCU's frame, 3 with the traces
     int32_t h_win;            // the horizontal position of the window on screen
     struct {  // the capture's setup, at Stop

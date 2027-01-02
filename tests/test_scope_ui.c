@@ -9,6 +9,7 @@
 #include "scope_workspace.h"
 #include "math_panel.h"
 #include "math_fft_ui.h"
+#include "math_pins.h"
 #include "math_scpi.h"
 union scope_workspace scope_work;
 bool scope_work_in_analysis;
@@ -1451,7 +1452,7 @@ static void test_analysis(void) {
     for (int y = UI_GRID_Y; y < UI_GRID_Y + UI_GRID_H; y++) {
         for (int x = UI_TRACE_X0; x < UI_TRACE_X0 + 300; x++) ink += gfx_get(x, y) == UI_VIOLET;
     }
-    CHECK(ink >= 250 && lcd_runs(pixels, &runs_end) <= LCD_RUNS_MAX, "visible M trace, %d pixels", ink);
+    CHECK(drawn.pixel_frame && ink >= 250, "FreeHDS frame with visible M trace, %d pixels", ink);
     scope_ui_run_row(UI_MATH_OPEN);
     CHECK(analysis_active(), "M opens the selected standalone plot");
     scope_ui_key(KEY_BACK, clock_ms);
@@ -1479,7 +1480,9 @@ static void test_analysis(void) {
             ui_language = (enum ui_language)lang;
             analysis_draw();
             int end, runs = lcd_runs(pixels, &end);
-            CHECK(runs <= LCD_RUNS_MAX, "mode %d uses %d runs", mode, runs);
+            CHECK(scope_has_pixel_frame(), "full frame backend for analysis %d", mode);
+            if (mode == ANALYSIS_ADD || mode == ANALYSIS_FFT)
+                CHECK(runs > LCD_RUNS_MAX, "unthinned FreeHDS plot %d uses %d runs", mode, runs);
             if (mode == ANALYSIS_FFT || mode == ANALYSIS_GAIN) check_spectrum_footer();
         }
         if (mode == ANALYSIS_FFT) {
@@ -1554,6 +1557,22 @@ static void test_analysis(void) {
     scope_init();
     scope_set_display(2, true);
     scope_set_sweep(SCOPE_SWEEP_AUTO);
+    CHECK(!scope_has_pixel_frame(), "stock run budget restored");
+    scope_run(false);
+    for (int mode = 0; mode < ANALYSIS_BODE; mode++) {
+        analysis_open((enum analysis_mode)mode, 1);
+        metric_fixture = mode == ANALYSIS_GAIN;
+        CHECK(analysis_update(clock_ms), "stock analysis capture %d", mode);
+        metric_fixture = false;
+        for (int lang = UI_EN; lang <= UI_ZH_CN; lang++) {
+            ui_language = (enum ui_language)lang;
+            analysis_draw();
+            int runs = lcd_runs(pixels, &runs_end);
+            CHECK(runs <= LCD_RUNS_MAX, "stock mode %d uses %d runs", mode, runs);
+        }
+        analysis_close();
+    }
+    scope_run(true);
     scope_info(&original);
     analysis_open(ANALYSIS_BODE, 1);
     analysis_key(KEY_F2);
@@ -1634,10 +1653,17 @@ static void test_analysis(void) {
     analysis_close();
 }
 
+static void draw_math_frame(void) {
+    ui_scope_draw(&drawn, drawn_menu);
+    // scope_ui.c paints the current jack warning above all other overlays.
+    if (drawn.meter.mode && !strcmp(drawn.meter.mode, "DC mA"))
+        ui_tag(125, 1, 17, "mA jack", &font_small, UI_RED, UI_WHITE);
+}
+
 static int verify_math_frame(int op) {
     static uint8_t pixels[GFX_FRAME_BYTES], part[48 * GFX_W / 2];
     gfx_init(pixels);
-    ui_scope_draw(&drawn, drawn_menu);
+    draw_math_frame();
     if (drawn_menu && ui_menu_is_open(drawn_menu)) {
         int ink = 0;
         for (int y = UI_GRID_Y + 30; y < UI_KEYS_Y; ++y)
@@ -1645,18 +1671,287 @@ static int verify_math_frame(int op) {
         CHECK(ink > 20, "live M preview in the menu, %d pixels", ink);
     }
     int end, runs = lcd_runs(pixels, &end);
-    CHECK(runs <= LCD_RUNS_MAX, "math mode %d: %d LCD runs", op, runs);
+    CHECK(drawn.pixel_frame || runs <= LCD_RUNS_MAX, "math mode %d: %d LCD runs", op, runs);
     for (int y = 0; y < GFX_H; y += 48) {
         gfx_band(part, y, 48);
-        ui_scope_draw(&drawn, drawn_menu);
+        draw_math_frame();
         CHECK(!memcmp(part, pixels + y * GFX_W / 2, sizeof part), "math %d band %d", op, y);
     }
     gfx_init(pixels);
     return runs;
 }
 
+static int ink_in(int x0, int y0, int width, int height, int colour) {
+    int n = 0;
+    for (int y = y0; y < y0 + height; y++)
+        for (int x = x0; x < x0 + width; x++) n += gfx_get(x, y) == colour;
+    return n;
+}
+
+static void check_pin_rows(int bottom, int lower_colour) {
+    int top = bottom - 2 * UI_STRIP_H;
+    CHECK(ink_in(14, top, 140, UI_STRIP_H, UI_ACCENT) > 5 &&
+          ink_in(14, top + UI_STRIP_H, 140, UI_STRIP_H, lower_colour) > 5, "coloured pin values");
+    CHECK(ink_in(14, top, 140, UI_STRIP_H, UI_TEXT) > 10, "normal scope label colour");
+    CHECK(ink_in(12, top, 296, 2 * UI_STRIP_H, UI_BG) == 0, "no solid strip behind pins");
+    CHECK(ink_in(142, top, 16, 2 * UI_STRIP_H, UI_BLACK) == 0, "no black bar between columns");
+}
+
+// Focused detail pages used to blank a full-width rectangle, independently
+// of the fixed readouts on the scope. Test the gaps on the FPGA overlay too.
+static void check_detail_rows(int rows) {
+    int top = UI_KEYS_Y - 32 - 15 * (rows - 2), height = 15 * rows - 1;
+    CHECK(ink_in(12, top, 296, height, UI_BG) == 0, "no panel behind %d detail rows", rows);
+    CHECK(ink_in(142, top, 16, height, UI_BLACK) == 0, "trace visible between detail columns");
+    CHECK(ink_in(13, top, 120, height, UI_TEXT) > 10, "visible measurement names");
+    CHECK(ink_in(13, top, 120, height, UI_VIOLET) > 5, "visible M1 values");
+}
+
+static void test_time_pins(void) {
+    unsigned reads = analysis_reads;
+    struct math_setup cfg = math_cfg;
+    CHECK(!strcmp(drawn.key_value[3], "Pin readings"), "discoverable power pins");
+    key(KEY_F4); key(KEY_F1); key(KEY_RIGHT); key(KEY_RIGHT); key(KEY_F2);
+    key(KEY_RIGHT); key(KEY_F3); key(KEY_RIGHT); key(KEY_F4); frame();
+    CHECK(math_panel_editing() && math_pins.item[0][0] == MT_POWER && math_pins.item[0][1] == MT_POWER + 2 &&
+          !strcmp(drawn.key_value[2], "Phase") && drawn.key_sel == 4, "power pin editor and selected slot");
+    verify_math_frame(4001);
+    key(KEY_F4); frame();
+    CHECK(!math_pins.item[0][3] && !drawn.key_sel, "same slot unpins");
+    key(KEY_F4); key(KEY_F1); frame();
+    CHECK(math_pins.item[0][0] == MT_POWER + 4 && math_pins.item[0][3] == MT_POWER, "pin exchange");
+    key(KEY_BACK); frame();
+    CHECK(!math_panel_editing() && math_panel_active() && math_pin_height(false) == 2 * UI_STRIP_H, "return directly to time trace");
+    verify_math_frame(4002);
+    check_pin_rows(UI_KEYS_Y - 1, UI_ACCENT);
+    key(KEY_BACK); frame();
+    CHECK(!math_panel_active() && drawn.math_trace && analysis_reads == reads && !memcmp(&cfg, &math_cfg, sizeof cfg),
+          "pinning and returning to the scope do not re-read the ADC or alter the formula");
+    drawn.readouts = false;
+    drawn.cursors = false;
+    drawn.toast[0] = 0;
+    verify_math_frame(4003);
+    check_pin_rows(UI_KEYS_Y - 1, UI_ACCENT);
+    drawn.cursors = true;
+    drawn.readouts = true;
+    drawn.nmeas = 1;
+    drawn.meas_both = false;
+    drawn.meas_name[0] = "RMS";
+    strcpy(drawn.meas_value[0], "1.223V");
+    verify_math_frame(4004);
+    check_pin_rows(UI_KEYS_Y - 1 - 3 * UI_STRIP_H, UI_ACCENT);
+    math_panel_focus(0);
+    math_panel_page(M_PAGE_POWER);
+    frame();
+}
+
+static void test_fft_pins(void) {
+    struct mf_workspace *w = &scope_work.spectrum;
+    struct math_setup cfg = math_cfg;
+    struct math_pins before = math_pins;
+    CHECK(w->n == 1024, "FFT pin fixture length");
+    unsigned reads = analysis_reads;
+    for (int j = 0; j < 512; j++) w->db[j] = MF_FLOOR;
+    w->result = (struct mf_result){.peaks = {1, 108, 210, 360, 511}, .peak_bin = 1.125f, .peak_db = -3.25f};
+    for (int j = 0; j < 5; j++) w->db[w->result.peaks[j]] = (int16_t)(-128 * (4 + j * 12));
+    float hz, amp;
+    CHECK(mf_tone(0, &hz, &amp) && hz == 1.125f * (w->rate / w->n) && amp == -3.25f, "estimated fundamental on label");
+    CHECK(mf_tone(1, &hz, &amp) && hz == 108 * (w->rate / w->n) && amp == -16, "secondary bin and calibrated level");
+    CHECK(!mf_tone(5, &hz, &amp), "no invented sixth peak");
+    key(KEY_F2); key(KEY_UP); key(KEY_UP); key(KEY_RIGHT); key(KEY_F4); frame();
+    CHECK(math_pins.labels == M_LABEL_ALL && !math_panel_editing(), "show all peak labels in FFT setup");
+    verify_math_frame(4010);
+    CHECK(ink_in(10, 36, 302, 120, UI_ACCENT) >= 50, "main frequency label inside plot");
+    key(KEY_F3); key(KEY_F3); key(KEY_RIGHT); frame();
+    CHECK(mf_ui_pin_id() == 3 && !strcmp(drawn.key_value[3], "Pin readings"), "P2 selected");
+    verify_math_frame(4011);
+    CHECK(ink_in(10, 36, 302, 120, UI_PINK) >= 50, "P2 highlighted beside peak");
+    key(KEY_F4); key(KEY_F1); key(KEY_RIGHT); key(KEY_F2); key(KEY_DOWN); key(KEY_F3); frame();
+    CHECK(math_pins.item[1][0] == 3 && math_pins.item[1][1] == 4 && math_pins.item[1][2] == MF_THD &&
+          !memcmp(before.item[0], math_pins.item[0], M_PIN_SLOTS), "P2 selected amplitude and THD do not change time pins");
+    verify_math_frame(4012);
+    key(KEY_BACK); frame(); verify_math_frame(4013);
+    key(KEY_BACK); frame();
+    CHECK(!math_panel_active() && analysis_reads == reads && math_cfg.fft_layout == MF_OVERLAY, "back to scope with pins, no reads");
+    drawn.readouts = drawn.cursors = false;
+    drawn.toast[0] = 0;
+    verify_math_frame(4014);
+    check_pin_rows(UI_KEYS_Y - 1, UI_VIOLET);
+    CHECK(ink_in(10, 36, 302, 119, UI_ACCENT) >= 50, "labels and FFT pins stay after Back");
+    math_pins.labels = M_LABEL_OFF;
+    verify_math_frame(4015);
+    check_pin_rows(UI_KEYS_Y - 1, UI_VIOLET);
+    CHECK(ink_in(10, 36, 302, 119, UI_ACCENT) < 50, "labels can be hidden independently");
+    math_pins.labels = M_LABEL_AUTO;
+    math_cfg.fft_zoom = 4; math_cfg.fft_center = 360;
+    math_panel_focus(0); mf_ui_page(MF_LIST);
+    CHECK(math_cfg.fft_center == 1, "entering the peak list reveals P1 even when zoomed elsewhere");
+    key(KEY_RIGHT); frame();
+    CHECK(math_cfg.fft_center == 108, "selected peak returns to view");
+    w->result.peaks[1] = 0;
+    CHECK(!mf_tone(1, &hz, &amp), "vanished tone cannot replay its old value");
+    for (int i = 0; i < 5; ++i) {
+        w->result.peaks[i] = (uint16_t)(507 + i);
+        w->db[507 + i] = -2 * 128;
+    }
+    math_cfg.fft_zoom = 0;
+    math_cfg.fft_layout = MF_SPLIT;
+    for (int i = 0; i < 5; i++) {
+        key(KEY_RIGHT); frame(); verify_math_frame(4020 + i);
+        CHECK(ink_in(10, 81, 302, 76, UI_PINK) >= 50, "cluster at right edge still marks selected rank %d", i);
+    }
+    math_cfg = cfg;
+    math_pins = before;
+    math_panel_focus(0);
+    analysis_math_restart(); frame();
+}
+
+// Replay exactly the same data with both display capabilities. No acquisition,
+// measurement selection or math settings may change between the two paints.
+static int pixel_max[2];
+static void compare_pixel_frame(int id, int stock) {
+    CHECK(!drawn.pixel_frame && stock <= LCD_RUNS_MAX, "stock display %d: %d", id, stock);
+    int base = UI_KEYS_Y - 1;
+    int before = ink_in(14, base - 2 * UI_STRIP_H, 292, UI_STRIP_H, UI_CH1);
+    unsigned reads = analysis_reads;
+    struct math_pins pins = math_pins;
+    drawn.pixel_frame = true;
+    int runs = verify_math_frame(id);
+    int bank = drawn.math_fft;
+    if (runs > pixel_max[bank]) pixel_max[bank] = runs;
+    if (!drawn.math_hidden && !drawn.cursors && !drawn.meas_both) {
+        CHECK(!before, "stock keeps one channel row %d", id);
+        CHECK(ink_in(14, base - 2 * UI_STRIP_H, 292, UI_STRIP_H, UI_CH1) > 20,
+              "FreeHDS keeps both channel rows %d", id);
+    }
+    if (drawn.cursors) {
+        CHECK(ink_in(14, base - 6 * UI_STRIP_H, 292, 2 * UI_STRIP_H, UI_PINK) == 0,
+              "FreeHDS cursors stop above both pin rows %d", id);
+    }
+    CHECK(analysis_reads == reads && drawn.nmeas == 4 && !memcmp(&pins, &math_pins, sizeof pins),
+          "render policy leaves measurement state intact %d", id);
+    drawn.pixel_frame = false;
+}
+
+// Real key hand-off restores the channel strips and physical cursors. Exercise
+// the combination on top of the same capture as the focused MATH tests.
+static int scope_pin_density(int id) {
+    math_panel_leave();
+    frame();
+    drawn.readouts = true;
+    drawn.nmeas = 4;
+    drawn.meas_both = false;
+    drawn.meas_ch = 1;
+    static const char *const titles[] = {"Freq", "Pk-Pk", "Max", "Min"};
+    static const char *const values[] = {"46.875kHz", "20.013V", "10.051V", "-9.962V"};
+    for (int i = 0; i < 4; ++i) {
+        drawn.meas_name[i] = titles[i];
+        strcpy(drawn.meas_value[i], values[i]);
+        strcpy(drawn.meas_value2[i], values[i]);
+    }
+    drawn.cursors = false;
+    drawn.toast[0] = 0;
+    int maximum = verify_math_frame(id);
+    compare_pixel_frame(id, maximum);
+    drawn.nmeas = 2;
+    int narrow = verify_math_frame(id + 3);
+    if (narrow > maximum) maximum = narrow;
+    drawn.nmeas = 4;
+    drawn.cursors = true;
+    drawn.cur_s_per_col = 0.00002f;
+    drawn.cur_v_per_count = 0.2f;
+    drawn.cur_x[0] = 120;
+    drawn.cur_x[1] = 220;
+    drawn.cur_y[0] = -26;
+    drawn.cur_y[1] = -39;
+    int both = verify_math_frame(id + 1);
+    CHECK(ink_in(12, UI_KEYS_Y - 1 - 4 * UI_STRIP_H, 298, 2 * UI_STRIP_H, UI_PINK) == 0,
+          "no cursor lines over math readouts %d", id);
+    compare_pixel_frame(id + 1, both);
+    if (both > maximum) maximum = both;
+    drawn.nmeas = 1;
+    both = verify_math_frame(id + 4);
+    if (both > maximum) maximum = both;
+    drawn.nmeas = 4;
+    drawn.cursors = false;
+    drawn.meas_both = true;
+    both = verify_math_frame(id + 2);
+    compare_pixel_frame(id + 2, both);
+    if (both > maximum) maximum = both;
+    int normal = both;
+    // Four channel rows, the cursor pair and a message exceed LOAD_MOST.
+    // Keep the rows that fit on FreeHDS, and give way on stock. Both must
+    // bring the same channel choices back after the temporary message.
+    drawn.cursors = true;
+    strcpy(drawn.toast, "Position at Run");
+    both = verify_math_frame(id + 7);
+    if (both > maximum) maximum = both;
+    CHECK(ink_in(14, 194, 12, 11, UI_CH2) < 70, "stock gives the last row to cursors %d", id);
+    CHECK(ink_in(0, UI_KEYS_Y, GFX_W, UI_KEYS_H, UI_ACCENT) > 80, "stock toast replaces the footer %d", id);
+    strcpy(drawn.toast, "Waiting for capture: Stop again to end");
+    both = verify_math_frame(id + 10);
+    if (both > maximum) maximum = both;
+    drawn.pixel_frame = true;
+    verify_math_frame(id + 8);
+    CHECK(ink_in(14, 194, 12, 11, UI_CH2) > 70 && drawn.nmeas == 4,
+          "FreeHDS keeps a CH2 row with cursors and a toast %d", id);
+    drawn.pixel_frame = false;
+    drawn.cursors = false;
+    both = verify_math_frame(id + 11);
+    if (both > maximum) maximum = both;
+    drawn.toast[0] = 0;
+    both = verify_math_frame(id + 9);
+    CHECK(drawn.nmeas == 4 && both == normal, "restore the channel rows %d", id);
+    static float samples[METER_TREND_N];
+    for (int j = 0; j < METER_TREND_N; j++) samples[j] = (float)((j * 113) % 47 - 23) / 10;
+    drawn.meter = (struct ui_scope_meter){.mode = "DC V", .range = "20V", .state = "Auto", .reading = "-1.234V",
+        .min = "-2.30V", .max = "2.30V", .trend = {samples, samples, METER_TREND_N, 0, METER_TREND_N,
+        METER_TREND_N, 0.01f, "V", "60 s", UI_GREEN}};
+    for (int cursors = 0; cursors < 2; ++cursors) {
+        drawn.cursors = cursors;
+        both = verify_math_frame(id + 12 + cursors);
+        if (both > maximum) maximum = both;
+        int y = UI_KEYS_Y - 1 - (1 + cursors * 2) * UI_STRIP_H;
+        CHECK(ink_in(14, y, 120, UI_STRIP_H, UI_GREEN) > 15, "live DMM value on stock %d", id);
+        drawn.pixel_frame = true;
+        verify_math_frame(id + 14 + cursors);
+        drawn.pixel_frame = false;
+    }
+    drawn.meter.state = "HOLD";
+    drawn.meter.warning = true;
+    drawn.meter.mode = "DC mA";
+    strcpy(drawn.meter.reading, "-19.998mA");
+    both = verify_math_frame(id + 16);
+    if (both > maximum) maximum = both;
+    int y = UI_KEYS_Y - 1 - 3 * UI_STRIP_H;
+    CHECK(ink_in(14, y, 120, UI_STRIP_H, UI_RED) > 15 && ink_in(115, y, 30, UI_STRIP_H, UI_TEXT) > 10,
+          "held meter reading retains its state and warning colour %d", id);
+    drawn.readouts = drawn.cursors = false;
+    drawn.pixel_frame = true;
+    verify_math_frame(id + 17);
+    CHECK(ink_in(14, UI_KEYS_Y - 47, 230, 46, UI_GREEN) > 500,
+          "FreeHDS uses space below pins for the continuous meter trend %d", id);
+    drawn.pixel_frame = false;
+    drawn.meter = (struct ui_scope_meter){0};
+    struct math_pins pin = math_pins;
+    math_pins = (struct math_pins){.labels = M_LABEL_ALL};
+    drawn.math_pin_height = 0;
+    if (drawn.math_fft) {
+        both = verify_math_frame(id + 5);
+        if (both > maximum) maximum = both;
+        drawn.readouts = true;
+        both = verify_math_frame(id + 6);
+        if (both > maximum) maximum = both;
+    }
+    math_pins = pin;
+    math_panel_focus(0);
+    return maximum;
+}
+
 static void test_math_density(void) {
     int max_time = 0, max_fft = 0;
+    const struct math_pins dense = {.item = {{MT_FIRST + 1, MT_SECOND + 1, MT_POWER, MT_DELAY + 1},
+                                             {MF_FIRST, MF_FIRST + 1, MF_FIRST + 2, MF_FIRST + 3}}, .labels = M_LABEL_ALL};
     const int widths[] = {3, 11, 62, 121};
     const float speeds[] = {0.000001f, 0.0001f, 0.0005f};
     for (int lang = UI_EN; lang <= UI_ZH_CN; ++lang) {
@@ -1683,6 +1978,14 @@ static void test_math_density(void) {
                         int runs = verify_math_frame(40000 + lang * 10000 + i * 1000 + n * 100 + layout * 10 + p);
                         if (runs > max_time) max_time = runs;
                     }
+                    math_panel_page(M_PAGE_TRACE);
+                    math_pins = dense;
+                    frame();
+                    int runs = verify_math_frame(80000 + lang * 10000 + i * 1000 + n * 100 + layout);
+                    if (runs > max_time) max_time = runs;
+                    runs = scope_pin_density(200000 + lang * 10000 + i * 1000 + n * 100 + layout * 10);
+                    if (runs > max_time) max_time = runs;
+                    math_pins = (struct math_pins){0};
                 }
                 scope_ui_set_setting(UI_MATH_MODE, MX_FFT);
                 math_cfg.window = MF_BLACKMAN;
@@ -1706,10 +2009,28 @@ static void test_math_density(void) {
                     int runs = verify_math_frame(60000 + lang * 10000 + i * 1000 + n * 100 + p);
                     if (runs > max_fft) max_fft = runs;
                 }
+                math_pins = dense;
+                for (int compare = 0; compare < 2; ++compare) {
+                    w->compare = compare;
+                    for (int layout = MF_OVERLAY; layout <= MF_FULL; ++layout) {
+                        math_cfg.fft_layout = (uint8_t)layout;
+                        for (int p = MF_PEAK; p <= MF_LIST; p += MF_LIST) {
+                            mf_ui_page(p);
+                            frame();
+                            int runs = verify_math_frame(100000 + lang * 10000 + i * 1000 + n * 100 +
+                                                         compare * 50 + layout * 10 + p);
+                            if (runs > max_fft) max_fft = runs;
+                        }
+                        int runs = scope_pin_density(300000 + lang * 10000 + i * 1000 + n * 100 + compare * 50 + layout * 10);
+                        if (runs > max_fft) max_fft = runs;
+                    }
+                }
             }
         }
     }
-    printf("Dense dual MATH / FFT: up to %d / %d of %d LCD runs\n", max_time, max_fft, LCD_RUNS_MAX);
+    printf("Stock dual MATH / FFT: up to %d / %d of %d LCD runs\n", max_time, max_fft, LCD_RUNS_MAX);
+    printf("FreeHDS dual MATH / FFT: up to %d / %d LCD runs in the full pixel store\n", pixel_max[0], pixel_max[1]);
+    CHECK(pixel_max[0] > LCD_RUNS_MAX && pixel_max[1] > LCD_RUNS_MAX, "neither plot is budgeted on Map 1");
     ui_language = UI_EN;
     noise_width = 0;
     scope_run(true);
@@ -1837,6 +2158,8 @@ static void test_math_channel(void) {
     ui_language = UI_ZH_CN;
     frame();
     CHECK(!strcmp(drawn.key_value[2], "测量") && !strcmp(drawn.key_value[1], "参数"), "localized measurement cards");
+    verify_math_frame(4005);
+    check_detail_rows(2);
     CHECK(!strcmp(ui_math_tr("Square"), "平方") && !strcmp(ui_tr("Square"), "方波"), "square in math vs generator");
     CHECK(!strcmp(ui_math_tr("Integral"), "积分") && ui_hanzi(0x79ef, (uint8_t[22]){0}), "additional glyph in app");
     key(KEY_MEASURE); key(KEY_RIGHT); frame();
@@ -1844,6 +2167,7 @@ static void test_math_channel(void) {
     ui_language = UI_EN; frame();
     CHECK(!strcmp(drawn.key_value[2], "Cursors"), "M time cursors");
     verify_math_frame(MX_SUB);
+    check_detail_rows(2);
     key(KEY_BACK); key(KEY_F1); key(KEY_DOWN); frame();
     CHECK(math_cfg.expr[0].op == MX_AVG && analysis_reads > before, "stopped M expression recomputes");
     key(KEY_BACK); key(KEY_BACK); frame();
@@ -1870,6 +2194,8 @@ static void test_math_channel(void) {
     scope_ui_set_setting(UI_MATH_MODE, MX_POWER);
     frame(); math_panel_page(M_PAGE_POWER); frame();
     verify_math_frame(MX_POWER);
+    check_detail_rows(5);
+    test_time_pins();
     struct scope_info si;
     scope_info(&si);
     CHECK(!si.running, "editing and measurements keep STOP");
@@ -1891,6 +2217,7 @@ static void test_math_channel(void) {
         CHECK(db == scope_work.spectrum.db[i] / 128.0f, "FFT1 bin %d in dBFS", i);
     }
     CHECK(analysis_math_export() == 1076 && !memcmp(deep_buffer(), "FFT2", 4), "explicit FFT2 at 1024");
+    test_fft_pins();
     struct span overview[MF_COLS];
     memcpy(overview, scope_work.spectrum.waveform, sizeof overview);
     int16_t expected_fft[512];
@@ -1948,6 +2275,7 @@ static void test_math_channel(void) {
                 mf_ui_page(page);
                 frame();
                 verify_math_frame(1000 + layout * 100 + u * 10 + page);
+                if (layout == MF_OVERLAY) check_detail_rows(page == MF_DISTORTION ? 3 : 2);
             }
         }
     }
@@ -1961,7 +2289,7 @@ static void test_math_channel(void) {
     mf_reference(w, 0, w->n / 2);
     mf_ui_page(MF_WATERFALL); frame(); verify_math_frame(2000);
     mf_ui_page(MF_PEAK); key(KEY_F2); frame();
-    for (int item = 0; item < 11; ++item) {
+    for (int item = 0; item < 13; ++item) {
         verify_math_frame(2100 + item);
         key(KEY_DOWN); frame();
     }
@@ -1995,7 +2323,17 @@ static void test_math_link(void) {
     CHECK(SCPI_REGISTER(commands), "MATH commands");
     may_read = true;
     scope_ui_set_setting(UI_DEC_PROTO, DECODE_OFF);
-    query_math("MATH:CAP?", "MATH1,2,300,4096,MTH1,FFT1,FFT2,MTR1,REF4,ALIGN2");
+    query_math("MATH:CAP?", "MATH1,2,300,4096,MTH1,FFT1,FFT2,MTR1,REF4,ALIGN2,PIN4");
+    query_math("MATH:PIN?", "0,0,0,0,0,0,0,0,0");
+    execute_math("MATH:PINS 15,17,18,4,3,4,11,26,1", 0);
+    query_math("MATH:PIN?", "15,17,18,4,3,4,11,26,1");
+    execute_math("MATH:PIN 1,1,0,0,0,0,0,0,0", -222);
+    execute_math("MATH:PIN 1,0,0,0,0,7,0,7,0", -222);
+    execute_math("MATH:PIN 0,0,0,0,0,0,0,27,0", -222);
+    execute_math("MATH:PIN 0,0,0,0,0,0,0,0,3", -222);
+    execute_math("MATH:PIN 1,2,3,4,5,6,7,8", -222);
+    execute_math("MATH:PIN 0,0,0,0,0,0,0,0,1,1", -222);
+    query_math("MATH:PIN?", "15,17,18,4,3,4,11,26,1");
     for (unsigned n = 0; n < REF_SLOTS; ++n) refs_app_clear(n);
     query_math("MATH:REF?", "EMPTY,EMPTY,EMPTY,EMPTY");
     execute_math("MATH:SAVE 1", -230);
@@ -2190,6 +2528,7 @@ static void test_math_link(void) {
     execute_math("MATH:RAW?", -230);
     execute_math("MATH:RES", 0);
     query_math("MATH:STAT?", "OFF");
+    query_math("MATH:PIN?", "0,0,0,0,0,0,0,0,0");
     scope_ui_set_setting(UI_DEC_PROTO, DECODE_UART);
     execute_math("MATH:EXPR SUB,OFF,1", -221);
     scope_ui_set_setting(UI_DEC_PROTO, DECODE_OFF);

@@ -305,6 +305,7 @@ static void collect(struct settings *s) {
     settings_ext_seal(&s->ext);
 #ifndef FREEHDS_NO_ANALYSIS
     s->math.setup = math_cfg;
+    settings_math_store_pins(&s->math, &math_pins);
     settings_math_seal(&s->math);
 #endif
     s->probe[0] = (uint8_t)(1 + probe_idx(c1.probe));
@@ -699,7 +700,10 @@ CODE_PATH(COLD) static void apply(const struct settings *s) {
 
     decode_set_proto((enum decode_proto)settings_dec_proto(s));
 #ifndef FREEHDS_NO_ANALYSIS
-    if (s->math.version == 1 && math_valid(&s->math.setup)) math_cfg = s->math.setup;
+    if (s->math.version == 1 && math_valid(&s->math.setup)) {
+        math_cfg = s->math.setup;
+        settings_math_load_pins(&s->math, &math_pins);
+    }
     else math_defaults();
     if (settings_dec_proto(s)) math_cfg.enabled = 0;
 #endif

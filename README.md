@@ -165,7 +165,7 @@ A separate OWON trace showed about **3 seconds reading and checking 1600 KiB of 
 
 Screenshots show FreeHDS 0.26.0 on an HDS242S.
 
-- **Scope** offers triggering, cursors, measurements and protocol decoding. From the grid, **hold CH1/2** for M1 and **hold Measure** for eight shortcuts. Use F4 → Second trace to add M2. Both traces run on the original GD32. Save a stopped voltage result to R1–R4, export its samples or switch M1 to a 512–4096 point FFT. Math and decode share working memory. See [Handheld controls](docs/math.md) and [MATH1 commands](docs/math-scpi.md).
+- **Scope** offers triggering, cursors, measurements and protocol decoding. From the grid, **hold CH1/2** for M1 and **hold Measure** for eight shortcuts. Use F4 → Second trace to add M2. Both traces run on the original GD32. Save a stopped voltage result to R1–R4, export its samples or switch M1 to a 512–4096 point FFT. Select P1–P5 on the spectrum and pin up to four readings each for time and FFT on the main grid. Math and decode share working memory. See [Handheld controls](docs/math.md) and [MATH1 commands](docs/math-scpi.md).
 - **Meter** supports voltage, current, resistance, continuity, diode, capacitance, frequency, hold, trends and limits.
 - **Generator** supports sine, square, pulse, ramp, triangle and up to 8192 AWG2 points. AWG3 timed runs require matching FPGA gateware. Outputs start off.
 - **Connectivity** includes USB SCPI, screenshots, waveform files and an optional [BLE bridge](docs/bridge-ota.md). See [host tools](tools/host/) and [panel](docs/panel.md). The UI and commands follow [OpenOSC](https://github.com/bve/OpenOSC).

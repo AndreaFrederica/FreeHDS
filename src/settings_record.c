@@ -174,6 +174,35 @@ static uint8_t block_check(const void *block, size_t n, uint8_t key) {
     return any ? (uint8_t)(x ^ key) : 0U;
 }
 
+// The V1 math block had six zero spare bytes. Each bank uses four 5-bit
+// IDs, least significant slot first. Bits 20..21 of the FFT bank hold
+// the label policy. Zero still means no pins and automatic labels.
+_Static_assert(M_PIN_TIME_MAX <= 31 && M_PIN_FFT_MAX <= 31 && M_PIN_SLOTS == 4, "pin bank ABI");
+void settings_math_store_pins(struct settings_math *m, const struct math_pins *p) {
+    for (unsigned bank = 0; bank < 2; bank++) {
+        uint32_t bits = bank ? (uint32_t)p->labels << 20 : 0;
+        for (unsigned i = 0; i < M_PIN_SLOTS; i++)
+            bits |= (uint32_t)p->item[bank][i] << (5 * i);
+        for (unsigned i = 0; i < 3; i++) m->pins[bank][i] = (uint8_t)(bits >> (8 * i));
+    }
+}
+
+void settings_math_load_pins(const struct settings_math *m, struct math_pins *p) {
+    *p = (struct math_pins){0};
+    for (unsigned bank = 0; bank < 2; bank++) {
+        const uint8_t *b = m->pins[bank];
+        uint32_t bits = b[0] | ((uint32_t)b[1] << 8) | ((uint32_t)b[2] << 16), seen = 0;
+        for (unsigned i = 0; i < M_PIN_SLOTS; i++) {
+            unsigned id = (bits >> (5 * i)) & 31;
+            if (id <= (bank ? M_PIN_FFT_MAX : M_PIN_TIME_MAX) && !(seen & (1U << id))) {
+                p->item[bank][i] = (uint8_t)id;
+                seen |= 1U << id;
+            }
+        }
+        if (bank && (bits >> 20) <= M_LABEL_OFF) p->labels = (uint8_t)(bits >> 20);
+    }
+}
+
 void settings_math_seal(struct settings_math *m) {
     m->version = 1;
     m->check = block_check(m, offsetof(struct settings_math, check), 0x95);

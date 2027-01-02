@@ -1258,7 +1258,9 @@ static void test_menu(void) {
 #undef LABEL
     CHECK(!strcmp(ui_tr("Vpp"), "Vpp"));
     CHECK(!strcmp(ui_readout_label("Vpp"), "峰峰值"));
+    CHECK(!strcmp(ui_math_readout_label("P2 Freq"), "P2 频率"));
     ui_set_readout_language(READOUT_EN);
+    CHECK(!strcmp(ui_math_readout_label("P2 Freq"), "P2 Freq") && !strcmp(ui_math_tr("Pin readings"), "固定读数"));
     CHECK(!strcmp(ui_readout_label("Vpp"), "Vpp") && !strcmp(ui_tr("Peak-peak"), "峰峰值"));
     CHECK(gfx_text_width("简体中文", &font_medium) == 48);
     CHECK(!strcmp(ui_tr("MIN"), "MIN") && !strcmp(ui_tr("MAX"), "MAX"));
@@ -1269,6 +1271,7 @@ static void test_menu(void) {
     CHECK(ui_menu_key(&m, KEY_LEFT) == UI_MENU_CHANGED && ui_language == UI_EN);
     CHECK(!strcmp(ui_tr("Settings"), "Settings"));
     ui_set_readout_language(READOUT_ZH_CN);
+    CHECK(!strcmp(ui_math_readout_label("Phase"), "相位") && !strcmp(ui_math_tr("Phase"), "Phase"));
     CHECK(!strcmp(ui_readout_label("Freq"), "频率") && !strcmp(ui_tr("Frequency"), "Frequency"));
     ui_set_readout_language(255);
     CHECK(ui_readout_language == READOUT_SYSTEM && !strcmp(ui_readout_label("Freq"), "Freq"));

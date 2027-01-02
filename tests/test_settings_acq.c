@@ -214,8 +214,9 @@ void scope_ui_set_prefs(uint16_t m, uint8_t ch, bool r) { (void)m, (void)ch, (vo
 void scope_ui_set_single_save(bool on) { (void)on; }
 void scope_ui_set_span_record(bool on) { (void)on; }
 struct math_setup math_cfg;
+struct math_pins math_pins;
 bool math_valid(const struct math_setup *s) { (void)s; return true; }
-void math_defaults(void) { math_cfg = (struct math_setup){0}; }
+void math_defaults(void) { math_cfg = (struct math_setup){0}; math_pins = (struct math_pins){0}; }
 uint32_t analysis_saved_uv(int ch, uint32_t uv) { (void)ch; return uv; }
 void analysis_saved_window(uint16_t *tb, int32_t *offset) { (void)tb; (void)offset; }
 unsigned scope_ui_saved_sweep(unsigned current) { return current; }
@@ -331,6 +332,8 @@ static void trims_kept_apart(const struct settings *was) {
 static void later_blocks(struct settings s) {
     struct settings zero = {.thin = 1};  // Thin trace plus the versioned MATH defaults
     settings_math_seal(&zero.math);
+    const struct math_pins pins = {.item = {{2, 9, 15, 17}, {3, 4, 11, 0}}, .labels = M_LABEL_ALL};
+    math_pins = pins;
     const size_t at = offsetof(struct settings, loop_low), n = sizeof s - at;
     trend_visible = true;
     segments = true;
@@ -351,7 +354,9 @@ static void later_blocks(struct settings s) {
     CHECK(strcmp(text_value("generator_shape="), "triangle") == 0 && strcmp(text_value("decode_format="), "ascii") == 0);
     shape_now = GEN_SINE, decode_set_ascii(false);
     loop_cfg = (struct meterloop)METERLOOP_DEFAULT;  // a power-on: the module's boot state, then the record
+    math_pins = (struct math_pins){0};
     settings_init(MODE_SCOPE);
+    CHECK(!memcmp(&math_pins, &pins, sizeof pins));
     CHECK(segments && !warning_led && trend_visible);
     CHECK(loop_cfg.low == -400 && loop_cfg.high == 1250 && loop_cfg.unit == 3 && loop_cfg.flags == METERLOOP_F_NAMUR);
     CHECK(shape_now == GEN_TRI && decode_ascii());

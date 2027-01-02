@@ -428,8 +428,27 @@ int main(void) {
     mx.math.setup.expr[0].post = MX_ABS;
     mx.math.setup.position[0] = -37;
     mx.math.setup.params.cutoff = 123.5f;
+    struct math_pins restored, empty = {0};
+    settings_math_load_pins(&mx.math, &restored);
+    CHECK(!memcmp(&restored, &empty, sizeof restored));
+    struct math_pins pins = {.item = {{1, 8, 15, 26}, {0, 26, 19, 1}}, .labels = M_LABEL_OFF};
+    settings_math_store_pins(&mx.math, &pins);
     settings_math_seal(&mx.math);
     CHECK(store(&fl, &mx, sizeof mx) && load(&fl, &r, &defaults) == ALL && !memcmp(&mx, &r, sizeof r));
+    settings_math_load_pins(&r.math, &restored);
+    CHECK(!memcmp(&restored, &pins, sizeof pins));
+    // Earlier V1 builds ignored these bytes but covered them with the same check.
+    CHECK(r.math.version == 1 && offsetof(struct settings_math, pins) == 65 && r.math.setup.position[0] == -37);
+    memset(&r.math.pins, 255, sizeof r.math.pins);
+    settings_math_load_pins(&r.math, &restored);
+    CHECK(!memcmp(&restored, &empty, sizeof restored));
+    for (int id = 0; id <= M_PIN_FFT_MAX; id++) {
+        struct math_pins row = {.item = {{id, id, 0, 0}, {0, 0, id, id}}, .labels = id % 3};
+        settings_math_store_pins(&r.math, &row);
+        settings_math_load_pins(&r.math, &restored);
+        row.item[0][1] = row.item[1][3] = 0;
+        CHECK(!memcmp(&restored, &row, sizeof row));
+    }
     CHECK(store(&fl, &mx, SETTINGS_V1N_LEN) && load(&fl, &r, &defaults) == ALL - 1 &&
           !memcmp(&r, &mx, SETTINGS_V1N_LEN) && !memcmp(&r.math, &defaults.math, sizeof r.math));
     for (unsigned bit = 0; bit < 8 * sizeof mx.math; ++bit) {

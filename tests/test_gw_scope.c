@@ -287,6 +287,7 @@ static void boot(int range) {
     // A set length: the timebases' own rates, which this test computes with. It plans a format: other_version has none
     if (!other_map) scope_set_depth(8000);
     CHECK(scope_hw == &scope_hw_fh);
+    CHECK(scope_has_pixel_frame() == !other_map);
     CHECK(n_att == 0);  // the defaults move nothing
     scope_set_range_ch(1, range);
     scope_set_range_ch(2, 4);

@@ -171,6 +171,7 @@ static bool gen_rests(void) {
 static void boot(void) {
     sc.ch1.range = 5, sc.ch1.uv = 500000, sc.ch2.range = 4, sc.ch2.uv = 200000;  // CH1's attenuator on
     scope_init();
+    CHECK(scope_has_pixel_frame());
     gen_set_group(scope_gen_group());
     gen_init();
     scope_settled();
@@ -192,6 +193,7 @@ static void faults(void) {
     bad_reads = 1;  // one wrong answer: nothing happens
     run_ms(22);
     CHECK(info().phase == GWFAULT_OK && info().recovered == 0 && n_lcd == 0 && gen_is_on());
+    CHECK(scope_has_pixel_frame());
 
     puts("the PLL's lock dropped for 1 ms");
     gw_drop_lock(125000);
@@ -205,6 +207,7 @@ static void faults(void) {
     while (info().recovered == 0 && gw_time_ns() - t0 < 100ULL * gw_ms_ns()) pass();
     printf("recovered %lu ms after it, toast '%s'\n", (unsigned long)((gw_time_ns() - t0) / gw_ms_ns() + 8), toast);
     CHECK(info().phase == GWFAULT_OK && info().recovered == 1 && n_lcd == 1 && n_cancel == 3 && n_layer == 1);
+    CHECK(scope_has_pixel_frame());
     CHECK(strstr(toast, "output turned off") && gen_rests());
     same_regs(was);
     CHECK(fpga_read(0xCD) == 0x1234 || n_lcd == 1);
@@ -228,6 +231,7 @@ static void faults(void) {
     unsigned lcd = n_lcd;
     for (int i = 0; i < 20000 && n_lcd == lcd; i++) pass();
     CHECK(n_lcd == lcd + 1 && bus == BUS_DEAD && toast[0] == 0);  // nothing is set up, so nothing is said
+    CHECK(!scope_has_pixel_frame());
     CHECK(scope_fpga() != SCOPE_FPGA_OK && !gen_is_on());
     run_ms(32);
     CHECK(info().phase == GWFAULT_DOWN);
@@ -236,6 +240,7 @@ static void faults(void) {
     gw_drop_lock(1000);
     run_ms(40);
     CHECK(info().phase == GWFAULT_OK && strstr(toast, "output turned off") && scope_fpga() == SCOPE_FPGA_OK);
+    CHECK(scope_has_pixel_frame());
     same_regs(was);
     info0 = info().recovered;
 
@@ -300,6 +305,7 @@ static void bounds(void) {
     run(":DEBug:GATEware:FAULt RESet", &e);
     run_ms(32);
     CHECK(info().phase == GWFAULT_FAILED && strstr(message, "Switch off and on"));
+    CHECK(!scope_has_pixel_frame());
     CHECK(!gen_is_on());  // given up: no recovery turns it off, yet auto power-off and the screen go by it
     CHECK(fpga_read(0x0C) == 0 && fpga_read(0x0D) == 0);  // left locked
     CHECK(strncmp(run(":DEBug:GATEware:FAULt?", &e), "failed,", 7) == 0);
@@ -323,6 +329,7 @@ static void bounds(void) {
     bus = BUS_OTHER;
     run_ms(32);
     CHECK(info().phase == GWFAULT_FAILED && strstr(message, "another\ngateware"));
+    CHECK(!scope_has_pixel_frame());
     bus = BUS_OK;
 }
 

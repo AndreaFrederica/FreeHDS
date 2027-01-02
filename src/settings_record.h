@@ -91,8 +91,10 @@ struct settings_i2c {
 // Appended after I2C. A zero block belongs to a build without MATH.
 struct settings_math {
     struct math_setup setup;
-    uint8_t version, reserved[6], check;
+    uint8_t version, pins[2][3], check;
 };
+void settings_math_store_pins(struct settings_math *m, const struct math_pins *p);
+void settings_math_load_pins(const struct settings_math *m, struct math_pins *p);
 void settings_math_seal(struct settings_math *m);
 
 struct settings {

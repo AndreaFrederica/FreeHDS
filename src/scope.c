@@ -330,6 +330,7 @@ static void compute_unit_tag(void) {
 }
 
 SLOW void scope_init(void) {
+    sc.pixel_frame = false;
     scope_hw_choose();
     if (!scope_can_hide_ch1()) sc.ch1.on = true;
     compute_unit_tag();
@@ -354,14 +355,17 @@ SLOW void scope_init(void) {
 }
 
 enum scope_fpga_state scope_fpga(void) { return scope_hw->fpga ? scope_hw->fpga() : SCOPE_FPGA_OK; }
+bool scope_has_pixel_frame(void) { return sc.pixel_frame; }
 
 SLOW void scope_down(void) {
+    sc.pixel_frame = false;
     if (scope_hw->down) scope_hw->down();
 }
 
 // The boot's setup with the settings as they are; a Single goes on waiting, a stopped scope has no record to show
 SLOW void scope_restore(void) {
     bool runs = sc.running && !sc.info.stopping;
+    sc.pixel_frame = false;
     sc.paused = false;
     sc.info.stopping = false;
     scope_hw->init();

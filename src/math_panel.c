@@ -1,5 +1,6 @@
 #include "math_panel.h"
 #include "math_fft_ui.h"
+#include "math_pins.h"
 #include "analysis.h"
 #include "scope_workspace.h"
 #include "scope_keys.h"
@@ -16,13 +17,13 @@
 #define DSP DATA.dsp
 #define OK(x) __builtin_isfinite(x)
 #define COUNT(x) (int)(sizeof(x) / sizeof((x)[0]))
-enum edit_mode { EDIT_NONE, EDIT_FUNCTION, EDIT_PARAMETER, EDIT_TOOLS, EDIT_CONFIRM, EDIT_PRESET };
+enum edit_mode { EDIT_NONE, EDIT_FUNCTION, EDIT_PARAMETER, EDIT_TOOLS, EDIT_CONFIRM, EDIT_PRESET, EDIT_PINS };
 enum parameter {
     SOURCE, POST, FREQUENCY, QUALITY, TAPS, GAIN, BIAS, DB_REF, SENSE, OHMS, DESKEW, SLOT, EVENT, THRESHOLD,
     PARAM_COUNT
 };
 enum action {
-    LAYOUT, SECOND, REFERENCE, COMPARE, SAVE, SAVE_MATH, ALIGN, MATCH, FIND, FULL, RESET, ACTION_COUNT
+    LAYOUT, SECOND, REFERENCE, COMPARE, SAVE, SAVE_MATH, ALIGN, MATCH, FIND, FULL, RESET, PINS, ACTION_COUNT
 };
 
 static struct {
@@ -41,7 +42,7 @@ static const char *const parameters[] = {
 };
 static const char *const actions[] = {
     "Layout", "Second trace", "Reference", "Compare A", "Save source", "Save math", "Align time", "Match gain + time",
-    "Find events", "Full screen", "Reset math"
+    "Find events", "Full screen", "Reset math", "Pin readings"
 };
 static const char *const slots[] = {"R1", "R2", "R3", "R4"};
 static const uint8_t groups[] = {MX_FFT, MX_ADD, MX_RSUB, MX_INV, MX_DIFF, MX_RMS, MX_LP, MX_POWER, MX_REF, MX_IMPEDANCE, MX_COUNT};
@@ -108,6 +109,20 @@ void math_panel_tools(void) {
     ui.edit = EDIT_TOOLS;
     ui.notice = NULL;
     ui.dirty = true;
+}
+
+void math_panel_pins(int id) {
+    ui.edit = EDIT_PINS;
+    ui.target = (uint8_t)id;
+    ui.dirty = true;
+}
+
+static int pin_start(void) {
+    if (fft()) return mf_ui_pin_id();
+    if (ui.page == M_PAGE_POWER) return MT_POWER;
+    if (ui.page == M_PAGE_ALIGN) return MT_DELAY;
+    if (ui.page == M_PAGE_STATS) return ui.lane ? MT_SECOND : MT_FIRST;
+    return 0;
 }
 
 void math_panel_presets(void) {
@@ -292,6 +307,7 @@ static void execute(bool full) {
         analysis_math_restart();
         break;
     case FIND: ui.page = M_PAGE_SEARCH; ui.event_x = -1; break;
+    case PINS: math_panel_pins(ui.lane ? MT_SECOND : MT_FIRST); break;
     case FULL:
         if (full) analysis_key(KEY_BACK);
         else analysis_math_open();
@@ -307,6 +323,18 @@ static void execute(bool full) {
 
 static bool editor_key(int key, bool full, int d) {
     if (!ui.edit) return false;
+    if (ui.edit == EDIT_PINS) {
+        if (key == KEY_BACK) {
+            ui.edit = EDIT_NONE;
+            ui.page = M_PAGE_TRACE;
+            if (fft()) mf_ui_page(MF_PEAK);
+        } else if (key >= KEY_UP && key <= KEY_RIGHT) {
+            ui.target = (uint8_t)math_pin_step(fft(), ui.target, d, key == KEY_UP || key == KEY_DOWN);
+        } else if (key >= KEY_F1 && key <= KEY_F4) {
+            math_pin_assign(fft(), ui.target, key - KEY_F1);
+        } else return key != KEY_PLAY;
+        return true;
+    }
     if (key == KEY_BACK) { ui.edit = EDIT_NONE; return true; }
     bool arrow = key >= KEY_UP && key <= KEY_RIGHT;
     bool horiz = key == KEY_LEFT || key == KEY_RIGHT;
@@ -351,6 +379,10 @@ SLOW bool math_panel_key(int key, unsigned repeat, bool full) {
     ui.notice = NULL;
     ui.dirty = true;
     if (editor_key(key, full, d)) return true;
+    if (key == KEY_F4) {
+        int id = pin_start();
+        if (id) { math_panel_pins(id); return true; }
+    }
     if (fft()) {
         if (key == KEY_F4 && !mf_ui_editing()) { ui.edit = EDIT_FUNCTION; return true; }
         return mf_ui_key(key, repeat, full);
@@ -444,20 +476,30 @@ static void card_labels(ui_key_t k[4], bool full) {
     k[3] = (ui_key_t){"Tools", "More", UI_TEXT, true};
 }
 
-static void keys(ui_key_t k[4], bool full) {
-    card_labels(k, full);
+static int keys(ui_key_t k[4], bool full) {
+    int selection = 0;
+    if (ui.edit == EDIT_PINS) selection = math_pin_cards(fft(), ui.target, k);
+    else {
+        card_labels(k, full);
+        if (!ui.edit && pin_start()) k[3] = (ui_key_t){"Scope", "Pin readings", UI_GREEN, true};
+        if (!full && ui.edit != EDIT_PRESET) {
+            if (fft() && !ui.edit) selection = mf_ui_selection();
+            else if (ui.edit == EDIT_TOOLS || ui.edit == EDIT_CONFIRM) selection = 4;
+            else if (ui.edit == EDIT_PARAMETER) selection = 2;
+            else selection = ui.page && !ui.edit ? 3 : 1;
+        }
+    }
     for (int i = 0; i < 4; ++i) {
         k[i].title = ui_math_tr(k[i].title);
         k[i].value = ui_math_tr(k[i].value);
     }
+    return selection;
 }
 
 void math_panel_cards(ui_scope_view_t *v) {
     ui_key_t k[4];
-    keys(k, false);
+    v->key_sel = (uint8_t)keys(k, false);
     v->cards = true;
-    v->key_sel = ui.edit == EDIT_PRESET ? 0 : fft() && !ui.edit ? mf_ui_selection() : ui.edit == EDIT_TOOLS || ui.edit == EDIT_CONFIRM ? 4 : ui.edit == EDIT_PARAMETER ? 2 :
-                 ui.page && !ui.edit ? 3 : 1;
     for (int i = 0; i < 4; ++i) {
         v->key_title[i] = k[i].title;
         size_t n = strlen(k[i].value);
@@ -515,7 +557,14 @@ static const char *parameter_value(char *s) {
     }
 }
 
-static int tell(int x, int y, const char *s, int c) { return gfx_text(x, y, ui_math_tr(s), &font_small, c) + 4; }
+int math_overlay_text(int x, int y, const char *s, uint8_t colour) {
+    const char *label = ui_math_tr(s);
+    if (gfx_rows_visible(y - 1, UI_STRIP_H))
+        gfx_fill(x - 1, y - 1, gfx_text_width(label, &font_small) + 3, UI_STRIP_H, UI_BLACK);
+    return gfx_text(x, y, label, &font_small, colour);
+}
+
+static int tell(int x, int y, const char *s, int c) { return math_overlay_text(x, y, s, c) + 4; }
 
 static void edit_strip(void) {
     char text[28];
@@ -572,18 +621,23 @@ static int pixel(float v, int y0, float gain) {
     return y0 - (offset > 500 ? 500 : offset < -500 ? -500 : (int)(offset + (offset < 0 ? -0.5f : 0.5f)));
 }
 
-static void curve(int k, bool physical, int center, int scale) {
+enum curve_style { CURVE_NORMAL, CURVE_SINGLE, CURVE_CROWDED, CURVE_FULL };
+
+static void curve(int k, bool physical, int center, int scale, enum curve_style style) {
     bool have = false;
     int last_top = 0, last_bottom = 0, pos = physical ? 0 : math_cfg.position[k];
     float gain = physical ? (float)scale / 25 : scale / math_division(k);
     int y0 = center - pos, ink = physical ? k ? UI_CH2 : UI_CH1 : colour(k);
-    // The FPGA stores colour runs across rows. Decide on detail for the
-    // whole trace before painting any band. On noisy inputs keep both
-    // extrema at their actual x positions, including one-sample spikes.
+    // Only stock needs a colour-run budget. Make the same decision for
+    // all five bands and keep extrema at their original x positions.
     int traces = 1 + dual() + (math_cfg.hide >= M_ONLY1);
-    int budget = (ui.page == M_PAGE_POWER ? 1250 : ui.page ? 1650 : 2250) / traces;
+    bool pinned = !ui.focus && math_pin_height(false);
+    int budget = (style == CURVE_CROWDED ? 600 : style == CURVE_SINGLE ? 1300 : ui.page == M_PAGE_POWER ? 1250 :
+                  pinned ? 1050 : ui.page ? 1650 : 2250) / traces;
     float cost = (physical ? (float)DATA.physical_cost : DATA.draw_cost[k]) * gain;
-    int group = cost <= budget ? 1 : traces == 3 && ui.page ? 3 : traces > 1 || ui.page ? 2 : 1;
+    bool dense = style != CURVE_FULL && cost > budget;
+    int group = style == CURVE_CROWDED ? 4 * traces : pinned ? 2 * traces :
+                traces == 3 && ui.page ? 3 : traces > 1 || ui.page ? 2 : 1;
     int min_x = 0, max_x = 0;
     float minimum = 0, maximum = 0;
     for (int i = 0; i < MX_COLS; ++i) {
@@ -596,13 +650,13 @@ static void curve(int k, bool physical, int center, int scale) {
             hi = DSP.lane[k].span[i].hi;
         }
         int x = UI_TRACE_X0 + i;
-        if (cost > budget) {
+        if (dense && style != CURVE_SINGLE) {
             if (hi >= lo) {
                 if (!have || lo < minimum) { minimum = lo; min_x = x; }
                 if (!have || hi > maximum) { maximum = hi; max_x = x; }
                 have = true;
             }
-            if (have && (i + 1) % group == 0) {
+            if (have && ((i + 1) % group == 0 || i + 1 == MX_COLS)) {
                 gfx_pixel(min_x, pixel(minimum, y0, gain), ink);
                 gfx_pixel(max_x, pixel(maximum, y0, gain), ink);
                 have = false;
@@ -616,7 +670,17 @@ static void curve(int k, bool physical, int center, int scale) {
             if (last_bottom < top) from = last_bottom + 1;
             else if (last_top > bottom) to = last_top - 1;
         }
-        gfx_vline(x, from, to - from + 1, ink);
+        // On a lone math overlay keep every column at the original x.
+        // Spend up to four pixels per column on steep traces, preserving
+        // both extrema, instead of reducing a smooth period to sparse dots.
+        if (dense && to - from >= 4) {
+            gfx_pixel(x, top, ink);
+            gfx_pixel(x, bottom, ink);
+            if (to - from <= 24) {
+                gfx_pixel(x, from + (to - from) / 3, ink);
+                gfx_pixel(x, to - (to - from) / 3, ink);
+            }
+        } else gfx_vline(x, from, to - from + 1, ink);
         last_top = top;
         last_bottom = bottom;
         have = true;
@@ -625,9 +689,7 @@ static void curve(int k, bool physical, int center, int scale) {
 
 static void cell(int x, int y, const char *label, float value, const char *u) {
     char text[28];
-    int left = tell(x, y, label, UI_MUTED);
-    const char *s = math_readout(text, value, u);
-    gfx_text_box(left, y - 1, x + 148 - left, 14, s, &font_small, UI_TEXT, GFX_LEFT);
+    ui_scope_readout(x, y - 1, ui_math_readout_label(label), math_readout(text, value, u), colour(ui.lane));
 }
 
 static void markers(int k) {
@@ -654,7 +716,6 @@ static void markers(int k) {
             ui_tag(x, guide + 3, 13, i ? "B" : "A", &font_small, i == ui.cursor || search ? UI_PINK : UI_TEXT, UI_BLACK);
         }
     }
-    gfx_fill(9, y - 2, 302, 33, UI_BG);
     if (ui.page == M_PAGE_CURSORS) {
         float t = (float)(right - left) * DATA.seconds;
         cell(13, y, "dT", t, "s");
@@ -675,7 +736,6 @@ static void markers(int k) {
         struct mx_power *p = &DSP.power;
         cell(13, y, "P", p->watts, "W"); cell(164, y, "S", p->va, "VA");
         cell(13, y + 15, "PF", p->pf, ""); cell(164, y + 15, "Energy", p->energy, "J");
-        gfx_fill(9, y - 47, 302, 45, UI_BG);
         cell(13, y - 45, "E/cyc", p->cycle_energy, "J");
         cell(13, y - 30, "Vrms", p->vrms, "V"); cell(164, y - 30, "Irms", p->irms, "A");
         cell(13, y - 15, "Phase", p->phase, "deg"); cell(164, y - 15, "Delay", p->delay, "s");
@@ -686,7 +746,6 @@ static void markers(int k) {
     } else {
         struct mx_stats *s = &l->stats;
         if (selected()->op == MX_AVG || selected()->op == MX_ENV) {
-            gfx_fill(9, y - 17, 302, 15, UI_BG);
             tell(13, y - 15, "Latest acquisition", UI_MUTED);
         }
         cell(13, y, "Pk-Pk", s->n ? s->max - s->min : __builtin_nanf(""), u); cell(164, y, "RMS", s->rms, u);
@@ -694,11 +753,10 @@ static void markers(int k) {
     }
 }
 
-static void legend(int k, int y, bool ready, const char *error) {
+static void legend(int k, int y, bool ready, const char *error, bool compact) {
     const struct mx_formula f = math_cfg.expr[k];
     const struct mx_stats *s = &DSP.lane[k].stats;
     uint8_t c = colour(k);
-    gfx_fill(UI_TRACE_X0, y, 300, 15, UI_BG);
     if (dual() && ui.focus && ui.lane == k) {
         gfx_fill(3, y + 4, 3, 7, c);
         gfx_fill(6, y + 5, 2, 5, c);
@@ -722,50 +780,61 @@ static void legend(int k, int y, bool ready, const char *error) {
     if (s->flags & MX_EMPTY) { tell(x, y + 2, "No valid samples", UI_ACCENT); return; }
     char text[28];
     x = tell(x + 2, y + 2, math_readout(text, math_division(k), unit(k)), UI_TEXT);
-    x = tell(x - 4, y + 2, "/div", UI_MUTED);
+    x = tell(x - 3, y + 2, "/div", UI_MUTED);
     if (s->flags & MX_CLIP) tell(x, y + 2, "CLIP", UI_RED);
     else if (s->flags & (MX_DOMAIN | MX_GAP)) tell(x, y + 2, "GAP", UI_ACCENT);
     else if (f.op == MX_COMPARE || f.op == MX_REFDIV || f.op == MX_REF) tell(x, y + 2, "~ column", UI_MUTED);
-    else if (f.op == MX_POWER || f.op == MX_IMPEDANCE) tell(x, y + 2, "CH1 V  CH2 I  Common GND", UI_ACCENT);
+    else if (f.op == MX_POWER || f.op == MX_IMPEDANCE)
+        tell(x, y + 2, compact ? "Common GND" : "CH1 V  CH2 I  Common GND", UI_ACCENT);
     else if ((f.op >= MX_LP && f.op <= MX_NOTCH) || (f.post >= MX_LP && f.post <= MX_NOTCH))
         tell(x, y + 2, ui_fmt_si_short(text, math_cfg.params.cutoff, "Hz"), c);
     else if (ui.focus && ui.lane == k && !ui.edit && !ui.page) tell(x, y + 2, "< Scale >", UI_MUTED);
 }
 
-static void draw_time(const char *error, bool ready, bool full, int count);
+static void draw_time(const char *error, bool ready, bool full, int count, int bottom, bool cursors, bool pixel_frame);
 
-void math_panel_draw(const char *error, bool ready, bool full) {
+void math_panel_draw(const char *error, bool ready, bool full, int bottom, bool cursors, bool pixel_frame) {
     int count = dual() ? 2 : 1;
+    bool pins = ui.edit == EDIT_PINS;
     if (fft()) {
-        mf_ui_draw(error, ready, full, ui.edit != EDIT_NONE);
-        if (ui.edit) edit_strip();
+        mf_ui_draw(error, ready, full, ui.edit != EDIT_NONE, pins ? UI_KEYS_Y - 34 : bottom, cursors, pixel_frame);
+        if (ui.edit && !pins) edit_strip();
     } else {
-        draw_time(error, ready, full, count);
+        draw_time(error, ready, full, count, bottom, cursors, pixel_frame);
     }
+    if (pins) math_pin_preview(fft(), ui.target, ready && !error);
     if (full) {
-        tell(10, 3, "MATH", UI_VIOLET);
-        tell(168, 3, "Back to scope", UI_MUTED);
+        gfx_text(10, 3, "MATH", &font_small, UI_VIOLET);
+        gfx_text(168, 3, ui_math_tr("Back to scope"), &font_small, UI_MUTED);
         ui_key_t k[4];
-        keys(k, true);
-        ui_softkeys(k, UI_KEYS_Y, UI_KEYS_H, -1);
+        int selection = keys(k, true);
+        ui_softkeys(k, UI_KEYS_Y, UI_KEYS_H, selection - 1);
     }
 }
 
-static void draw_time(const char *error, bool ready, bool full, int count) {
+static void draw_time(const char *error, bool ready, bool full, int count, int bottom, bool cursors, bool pixel_frame) {
     // Fit the entire eight-division trace above the readout. In an
     // overlay the grid and the two physical traces belong to the FPGA.
     int center = UI_SCOPE_CY, scale = 25;
     bool separate = full || math_cfg.hide;
-    if (separate && (ui.focus || full)) {
+    bool show_pins = !ui.page && !ui.edit && !ui.notice && ready && !error && math_pin_height(false);
+    if (separate && (ui.focus || full || show_pins)) {
         int top = UI_GRID_Y + 15 * count;
-        int bottom = UI_KEYS_Y - (ui.edit || ui.notice ? 18 : ui.page == M_PAGE_POWER ? 78 : ui.page ? 33 : 0);
-        if (!ui.edit && ui.page == M_PAGE_STATS && (selected()->op == MX_AVG || selected()->op == MX_ENV)) bottom -= 15;
-        scale = (bottom - top - 2) / 8;
-        center = (top + bottom) / 2;
+        int end = bottom - (show_pins ? math_pin_height(false) : ui.edit == EDIT_PINS ? 34 :
+                            ui.edit || ui.notice ? 18 : ui.page == M_PAGE_POWER ? 78 : ui.page ? 33 : 0);
+        if (!ui.edit && ui.page == M_PAGE_STATS && (selected()->op == MX_AVG || selected()->op == MX_ENV)) end -= 15;
+        scale = (end - top - 2) / 8;
+        center = (top + end) / 2;
     }
     if (separate) {
         gfx_fill(0, UI_GRID_Y, GFX_W, UI_GRID_H, UI_BLACK);
-        // Short graticule ticks keep the FPGA run budget available for traces.
+        // On stock keep just the ticks and bounds. A complete pixel store
+        // can also show the divisions throughout the rescaled math pane.
+        if (pixel_frame) {
+            for (int i = -3; i <= 3; ++i) gfx_hdots(10, center + i * scale, 301, 5, UI_FRAME);
+            for (int x = 10; x <= 310; x += 25)
+                for (int j = -8; j <= 8; ++j) gfx_pixel(x, center + j * scale / 2, UI_FRAME);
+        }
         for (int x = 10; x <= 310; x += 25) gfx_vline(x, center - 3, 7, UI_FRAME);
         for (int i = -4; i <= 4; ++i) gfx_hline(157, center + i * scale, 7, UI_FRAME);
         for (int side = -1; side <= 1; side += 2) {
@@ -778,12 +847,19 @@ static void draw_time(const char *error, bool ready, bool full, int count) {
     if (!error && ready) {
         gfx_rect_t was = gfx_clip_get();
         gfx_clip(0, UI_GRID_Y, GFX_W, UI_GRID_H);
+        // A meter or channel row below a pair of cursors leaves stock less
+        // room for line segments. Never thin a validated full pixel frame.
+        enum curve_style style = CURVE_NORMAL;
+        if (pixel_frame) style = CURVE_FULL;
+        else if (show_pins && cursors && bottom < UI_KEYS_Y - 1 - 2 * UI_STRIP_H) style = CURVE_CROWDED;
+        else if (show_pins && !separate && count == 1 && !cursors && bottom >= UI_KEYS_Y - 1 - UI_STRIP_H)
+            style = CURVE_SINGLE;
         for (int k = 0; k < 2; ++k) if (DATA.show[k]) {
-            curve(k, true, center, scale);
+            curve(k, true, center, scale, style);
             int zero = pixel(DATA.ground, center, (float)scale / 25);
             ui_tag(0, zero - 6, 13, k ? "2" : "1", &font_small, k ? UI_CH2 : UI_CH1, UI_BLACK);
         }
-        for (int k = 0; k < count; ++k) curve(k, false, center, scale);
+        for (int k = 0; k < count; ++k) curve(k, false, center, scale, style);
         // One tab at a shared ground. Keep the selected lane identifiable
         // without shifting a marker away from its actual zero.
         int x = math_cfg.hide >= M_ONLY1 ? 14 : full || math_cfg.hide == M_SOLO ? 0 : 10;
@@ -795,7 +871,8 @@ static void draw_time(const char *error, bool ready, bool full, int count) {
         }
         gfx_clip_set(was);
     }
-    for (int k = 0; k < count; ++k) legend(k, UI_GRID_Y + k * 15, ready, error);
+    for (int k = 0; k < count; ++k) legend(k, UI_GRID_Y + k * 15, ready, error, cursors && !pixel_frame);
+    if (show_pins) math_pin_draw(false, bottom);
     if (ui.focus || full) {
         if (ready && !error) markers(ui.lane);
         edit_strip();

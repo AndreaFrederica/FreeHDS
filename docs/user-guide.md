@@ -233,8 +233,16 @@ Generator, or hold Play/Pause on the scope.
 On the normal grid close any channel controls with **Back**, then **hold CH1/2**. The initial M1
 formula is CH1 − CH2. Use Up/Down to move it, Left/Right to scale it and Auto to fit. Hold Measure
 for presets. F1 picks the operation, F2 edits its parameters and optional second stage, F3 cycles
-readings and F4 opens tools, including M2 and reference storage. Back leaves the trace visible.
+readings and F4 on the trace opens tools, including M2 and reference storage. Back leaves the trace visible.
 The channel menus and **F4 > Analyze > MATH** also work. Enabling protocol decode replaces math.
+
+In the FFT peak list, select P1–P5 with Left/Right. The zoomed spectrum follows the selected peak.
+On the readings, power, delay, peaks, harmonics or distortion page, press **F4** to pin a reading.
+Use Left/Right to change the item and F1–F4 to assign it. Press Back twice to see the readings on
+the normal grid. Time and FFT each retain four selections. Each label and value uses the same text
+background as a channel measurement, leaving the trace visible between readings. FreeHDS Map 1
+keeps the full curves and channel readings that fit. With OWON gateware, crowded math views use
+fewer channel readings and may show extrema as dots. The APP detects the FPGA automatically.
 
 Time-domain math runs on matched samples before reduction to 300 columns. The math FFT uses
 512, 1024, 2048 or 4096 samples. Its settings and keys differ from the separate Signal analysis page below.

@@ -188,6 +188,23 @@ int math_set(const scpi_req_t *req) {
         else math_panel_page(b);
         scope_ui_redraw();
         return SCPI_OK;
+    case MQ_PINS: {
+        struct math_pins pins;
+        for (unsigned bank = 0; bank < 2; ++bank) {
+            unsigned seen = 0;
+            for (unsigned slot = 0; slot < M_PIN_SLOTS; ++slot) {
+                if (!integer(&p, 0, bank ? M_PIN_FFT_MAX : M_PIN_TIME_MAX, &a) ||
+                    (a && (seen & (1U << a)))) return RANGE;
+                seen |= 1U << a;
+                pins.item[bank][slot] = (uint8_t)a;
+            }
+        }
+        if (!integer(&p, 0, M_LABEL_OFF, &a) || *p) return RANGE;
+        pins.labels = (uint8_t)a;
+        math_pins = pins;
+        scope_ui_redraw();
+        return SCPI_OK;
+    }
     case MQ_MARK: return set_markers(p);
     case MQ_RANGE: return set_range(p);
     case MQ_REF:
@@ -344,7 +361,15 @@ int math_query(const scpi_req_t *req, scpi_out_t *out) {
     struct mx_formula f = c->expr[k];
     switch (cmd) {
     case MQ_CAP:
-        scpi_out_str(out, "MATH1,2,300,4096,MTH1,FFT1,FFT2,MTR1,REF4,ALIGN2");
+        scpi_out_str(out, "MATH1,2,300,4096,MTH1,FFT1,FFT2,MTR1,REF4,ALIGN2,PIN4");
+        return SCPI_OK;
+    case MQ_PINS:
+        for (unsigned bank = 0; bank < 2; ++bank)
+            for (unsigned slot = 0; slot < M_PIN_SLOTS; ++slot) {
+                scpi_out_int(out, math_pins.item[bank][slot]);
+                comma(out);
+            }
+        scpi_out_int(out, math_pins.labels);
         return SCPI_OK;
     case MQ_STATE:
         scpi_out_str(out, !c->enabled ? "OFF" : modes_current() != MODE_SCOPE ? "INACTIVE" :

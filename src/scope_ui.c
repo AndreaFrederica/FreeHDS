@@ -5,6 +5,7 @@
 #include "autoset.h"
 #include "analysis.h"
 #include "math_panel.h"
+#include "math_pins.h"
 #include "battery.h"
 #include "beep.h"
 #include "board.h"
@@ -1692,11 +1693,14 @@ static void fill(ui_scope_view_t *v) {
     memcpy(toast_keep, v->toast, sizeof toast_keep);
     memset(v, 0, sizeof *v);
     memcpy(v->toast, toast_keep, sizeof toast_keep);
+    v->pixel_frame = scope_has_pixel_frame();
     if (meter_display) meter_ui_overlay(&v->meter, meter_display == SCOPE_DMM_TREND);
 #ifndef FREEHDS_NO_ANALYSIS
     if (analysis_math_get(UI_MATH_MODE) && !decode_proto()) {
         v->math_trace = analysis_math_draw;
-        v->math_hidden = math_cfg.expr[0].op == MX_FFT ?
+        v->math_fft = math_cfg.expr[0].op == MX_FFT;
+        if (!math_panel_active() && analysis_math_ready()) v->math_pin_height = (uint8_t)math_pin_height(v->math_fft);
+        v->math_hidden = v->math_fft ?
             (math_cfg.fft_layout ? M_SOLO : M_OVERLAY) : math_cfg.hide;
     }
 #endif

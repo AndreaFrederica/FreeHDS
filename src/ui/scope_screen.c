@@ -280,18 +280,19 @@ static bool cur_selected(const ui_scope_view_t *v, int volt, int i) {
 
 // Time cursors as vertical lines, voltage cursors as horizontal ones: solid when selected, else dotted
 static void cursor_lines(const ui_scope_view_t *v) {
+    int pitch = v->math_trace && !v->pixel_frame ? 8 : 3;
     for (int i = 0; i < 2; i++) {
         if (cur_selected(v, 0, i)) gfx_vline(cur_px(v, i), CUR_Y0, CUR_H, UI_PINK);
-        else vdots(cur_px(v, i), CUR_Y0, CUR_H, 3, UI_PINK);
+        else vdots(cur_px(v, i), CUR_Y0, CUR_H, pitch, UI_PINK);
         if (cur_selected(v, 1, i)) gfx_hline(CUR_X0, cur_py(v, i), CUR_W, UI_PINK);
-        else gfx_hdots(CUR_X0, cur_py(v, i), CUR_W, 3, UI_PINK);
+        else gfx_hdots(CUR_X0, cur_py(v, i), CUR_W, pitch, UI_PINK);
     }
 }
 
 // Names drawn last: time cursors' at the top (a row lower under CAL), voltage cursors' at the left edge. Two that would
 // overlap are stacked: T2 a row lower, V2 beside V1.
 static void cursor_tags(const ui_scope_view_t *v) {
-    int tx[2], vy[2], ty = CUR_Y0 + 6 + (v->cal_fb || v->seg[0] ? 13 : 0);
+    int tx[2], vy[2], ty = CUR_Y0 + 6 + (v->cal_fb || v->seg[0] ? 13 : 0) + (v->math_trace ? 15 : 0);
     for (int i = 0; i < 2; i++) {
         int x = cur_px(v, i), y = cur_py(v, i);
         tx[i] = x + CUR_TAG_W + 1 > CUR_X0 + CUR_W ? x - CUR_TAG_W : x + 1;
@@ -336,30 +337,36 @@ static int strip_rows(const char *tag, const ui_meas_t *m, int n) {
     return n > 0 ? n : 1;
 }
 
-// The trace shows all round the texts, each on a black patch: over the empty grid nothing but the text is seen. Text
-// straight on the trace, or over a pattern of rows, was hard to read where the trace is dense.
+// Clear only the pixels behind the label and value. The gaps keep the
+// actual FPGA trace, grid and any math pixels that were already drawn.
+void ui_scope_readout(int x, int y, const char *name, const char *value, uint8_t colour) {
+    if (!gfx_rows_visible(y, UI_STRIP_H)) return;
+    int vx = x + gfx_text_width(name, &font_small) + 5;
+    gfx_fill(x - 3, y, vx + gfx_text_width(value, &font_small) + 6 - x, UI_STRIP_H, UI_BLACK);
+    gfx_text(x, y + 1, name, &font_small, UI_TEXT);
+    gfx_text(vx, y + 1, value, &font_small, colour ? colour : UI_TEXT);
+}
+
 // COLW: the columns' width, 0 even ones over the strip
 static void strip_draw(int top, int rows, const char *tag, uint8_t tag_bg, const ui_meas_t *m, int n, int colw) {
     int x0 = strip_x0(tag), per = (n + rows - 1) / rows;
     if (!colw) colw = (STRIP_X1 - 2 - x0) / (per ? per : 1);
     for (int i = 0; i < n; i++) {
-        int x = x0 + i % per * colw, y = top + i / per * UI_STRIP_H, px = i ? x - 3 : STRIP_X0;  // the first with the tag
+        int x = x0 + i % per * colw, y = top + i / per * UI_STRIP_H;
         if (!m[i].name[0] || !gfx_rows_visible(y, UI_STRIP_H)) continue;
         char t[20];
         unspaced(t, m[i].value);
-        int vx = x + gfx_text_width(m[i].name, &font_small) + 5;
-        gfx_fill(px, y, vx + gfx_text_width(t, &font_small) + 3 - px, UI_STRIP_H, UI_BLACK);
-        gfx_text(x, y + 1, m[i].name, &font_small, UI_TEXT);
-        gfx_text(vx, y + 1, t, &font_small, m[i].colour ? m[i].colour : UI_TEXT);
+        if (!i) gfx_fill(STRIP_X0, y, x - 3 - STRIP_X0, UI_STRIP_H, UI_BLACK);
+        ui_scope_readout(x, y, m[i].name, t, m[i].colour);
     }
     ui_tag(STRIP_X0 + 3, top + 1, 11, tag, &font_small, tag_bg, UI_BLACK);
 }
 
 // A strip stacked up from *BOTTOM (moved up by its rows)
-static void strip(int *bottom, const char *tag, uint8_t tag_bg, const ui_meas_t *m, int n) {
+static void strip(int *bottom, const char *tag, uint8_t tag_bg, const ui_meas_t *m, int n, bool paint) {
     int rows = strip_rows(tag, m, n);
     *bottom -= rows * UI_STRIP_H;
-    if (gfx_rows_visible(*bottom - 1, rows * UI_STRIP_H + 2)) strip_draw(*bottom, rows, tag, tag_bg, m, n, 0);
+    if (paint && gfx_rows_visible(*bottom - 1, rows * UI_STRIP_H + 2)) strip_draw(*bottom, rows, tag, tag_bg, m, n, 0);
 }
 
 // The cursors' readout, always two rows: the time from the trigger of the time line the arrows move (T1 but for T2: all
@@ -386,24 +393,24 @@ static void cursor_strip(const ui_scope_view_t *v, int *bottom) {
 }
 
 // The measurement strip(s): one channel's items, or CH1's row and CH2's with Source Both
-static void meas_strips(const ui_scope_view_t *v, int *bottom) {
+static void meas_strips(const ui_scope_view_t *v, int *bottom, int count, bool paint) {
     if (v->meas_both) {
         ui_meas_t m1[UI_SCOPE_MEAS_BOTH], m2[UI_SCOPE_MEAS_BOTH];
-        int n = v->nmeas > UI_SCOPE_MEAS_BOTH ? UI_SCOPE_MEAS_BOTH : v->nmeas;
+        int n = count > UI_SCOPE_MEAS_BOTH ? UI_SCOPE_MEAS_BOTH : count;
         for (int i = 0; i < n; i++) {
             const char *name = ui_readout_label(v->meas_name[i]);
             m1[i] = (ui_meas_t){name, v->meas_value[i], ui_channel_colour(1)};
             m2[i] = (ui_meas_t){name, v->meas_value2[i], ui_channel_colour(2)};
         }
-        strip(bottom, "2", ui_channel_colour(2), m2, n);
-        strip(bottom, "1", ui_channel_colour(1), m1, n);
+        strip(bottom, "2", ui_channel_colour(2), m2, n, paint);
+        strip(bottom, "1", ui_channel_colour(1), m1, n, paint);
         return;
     }
     ui_meas_t m[UI_SCOPE_MEAS];
-    int n = v->nmeas > UI_SCOPE_MEAS ? UI_SCOPE_MEAS : v->nmeas;
+    int n = count > UI_SCOPE_MEAS ? UI_SCOPE_MEAS : count;
     for (int i = 0; i < n; i++) m[i] = (ui_meas_t){ui_readout_label(v->meas_name[i]), v->meas_value[i], ui_channel_colour(v->meas_ch)};
     const char *tag = v->meas_record ? (v->meas_ch == 2 ? "2 Rec" : "1 Rec") : v->meas_ch == 2 ? "2" : "1";
-    strip(bottom, tag, ui_channel_colour(v->meas_ch), m, n);
+    strip(bottom, tag, ui_channel_colour(v->meas_ch), m, n, paint);
 }
 
 // What the strips, decode strip and toast cost of the FPGA's 8,192 runs, in strip rows at the widest texts (up to 700
@@ -488,14 +495,35 @@ void ui_scope_scale_value(char *out, size_t n, const char *vdiv, const char *tim
     }
 }
 
+// A math pane has its own legend and peak tags. Put the live meter reading
+// with the strips and only expand it into the space left above those rows.
+static int math_meter_height(const ui_scope_view_t *v, int bottom) {
+    int rows = UI_STRIP_H;
+    int room = bottom - v->math_pin_height - (v->math_fft ? 80 : 70);
+    if (v->pixel_frame && v->meter.min[0] && room >= rows + 15) rows += 15;
+    if (v->pixel_frame && v->meter.trend.n && room >= rows + 48) rows += 48;
+    return rows;
+}
+
 // Independent slow time axis. Only the strokes and labels cover the FPGA layer.
-static void meter_overlay(const struct ui_scope_meter *m, int y) {
+static void meter_overlay(const struct ui_scope_meter *m, int y, int height, bool pixel_frame) {
+    if (!pixel_frame && height == UI_STRIP_H) {
+        // As for a pinned math value, keep the mode, actual value and any
+        // HOLD or REL indication. The warning colour still takes priority.
+        ui_scope_readout(14, y, m->mode, m->reading, m->warning ? UI_RED : UI_GREEN);
+        if (m->state && strcmp(m->state, "Auto")) {
+            int x = 26 + gfx_text_width(m->mode, &font_small) + gfx_text_width(m->reading, &font_small);
+            gfx_fill(x - 3, y, gfx_text_width(m->state, &font_small) + 6, UI_STRIP_H, UI_BLACK);
+            gfx_text(x, y + 1, m->state, &font_small, UI_TEXT);
+        }
+        return;
+    }
     int x = ui_tag(UI_GRID_X + 4, y, 14, "DMM", &font_small, m->warning ? UI_RED : UI_GREEN, UI_BLACK) + 5;
     x = gfx_text(x, y, m->mode, &font_small, UI_TEXT) + 5;
     x = gfx_text(x, y, m->reading, &font_small, m->warning ? UI_RED : UI_GREEN) + 7;
     if (m->state) x = gfx_text(x, y, m->state, &font_small, UI_TEXT) + 4;
     if (m->range) gfx_text(x, y, m->range, &font_small, UI_TEXT);
-    if (m->min[0]) {
+    if (m->min[0] && height >= UI_STRIP_H + 15) {
         x = gfx_text(UI_GRID_X + 4, y + 15, "MIN", &font_small, UI_MUTED);
         x = gfx_text(x + 4, y + 15, m->min, &font_small, UI_TEXT);
         x = gfx_text(x + 12, y + 15, "MAX", &font_small, UI_MUTED);
@@ -506,7 +534,8 @@ static void meter_overlay(const struct ui_scope_meter *m, int y) {
         }
         y += 15;
     }
-    if (m->trend.n) ui_trend_overlay(UI_GRID_X + 3, y + 16, UI_GRID_W - 6, 46, &m->trend);
+    if (m->trend.n && height >= UI_STRIP_H + 48)
+        ui_trend_overlay(UI_GRID_X + 3, y + 16, UI_GRID_W - 6, 46, &m->trend, pixel_frame);
 }
 
 void ui_scope_draw(const ui_scope_view_t *v, const ui_menu_t *menu) {
@@ -551,25 +580,69 @@ void ui_scope_draw(const ui_scope_view_t *v, const ui_menu_t *menu) {
     }
 #endif
     bool math = preview && v->math_trace && !v->msg_title && !v->prog_title[0];
-    if (math) v->math_trace();
+    bool strips = !menu_open && !v->msg_title && !(v->decode[0] && v->dec_table);
+    bool meter = strips && v->meter.mode && !v->prog_title[0] && !v->toast[0];
+    // On stock the message and the softkeys together can exceed the run
+    // budget when the scope has both pinned readings and physical cursors.
+    // Reuse the menu's toast position until the message expires.
+    bool footer_toast = v->toast[0] && (menu_open || (!v->pixel_frame && math && v->math_pin_height));
+    int load = strip_load(v) + (meter ? (v->meter.trend.n ? 2 : 1) : 0);
+    int measurements = v->readouts && strips && (v->pixel_frame || load <= LOAD_MOST) ? v->nmeas : 0;
+    int cursor_bottom = GFX_H, meter_y = UI_GRID_Y + (v->seg[0] || v->cursors ? 19 : 7), meter_h = GFX_H;
+    if (math) {
+        // Preserve a row of channel measurements when there is room. A
+        // cursor pair already has its own two rows. Keep the saved selection
+        // intact so all channel readings return as soon as math is hidden.
+        if (!v->pixel_frame && v->math_pin_height && measurements) {
+            if (v->cursors || v->toast[0] || meter) {
+                if (measurements > 1 || v->meas_both || meter || footer_toast) measurements = 0;
+            } else if (v->meas_both) measurements = 1;
+            else if (measurements > 2) measurements = 2;
+        }
+        // Reserve exactly the same rows the channel strips will paint. A
+        // returned MATH panel can share the grid with scope measurements.
+        int end = UI_KEYS_Y - 1;
+        if (strips && v->cursors) end -= 2 * UI_STRIP_H;
+        if (v->toast[0] && strips && !footer_toast) end -= 24;
+        int floor = end;
+        while (measurements) {
+            meas_strips(v, &floor, measurements, false);
+            if (floor >= UI_KEYS_Y - 83) break;
+            // A pixel frame can keep all readings that physically fit.
+            measurements = v->pixel_frame ? measurements - 1 : 0;
+            floor = end;
+        }
+        if (meter) {
+            meter_h = math_meter_height(v, floor);
+            floor -= meter_h;
+            meter_y = floor;
+        }
+        v->math_trace(floor, strips && v->cursors, v->pixel_frame);
+        if (v->math_pin_height || v->math_fft || meter)
+            cursor_bottom = floor - v->math_pin_height - (v->math_fft ? 19 : 0);
+    }
     // A separate math pane draws its own ground at the rescaled Y position.
     if (!math || !v->math_hidden) markers(v, 0);
     if (!v->trig_hidden && (!math || !v->math_hidden)) position_marker(v->trig_x, UI_GRID_Y + (math ? 15 : 0), trig_colour(v));
-    if (!menu_open && v->cursors) cursor_lines(v);
+    if (!menu_open && v->cursors) {
+        int top = math ? UI_GRID_Y + 15 : 0;
+        gfx_clip(0, top, GFX_W, cursor_bottom - top);
+        cursor_lines(v);
+        gfx_clip_reset();
+    }
 
     // The strips stack up from the cards (over the grid's last rows), over the decode strip when it is shown
     int bottom = UI_KEYS_Y - 1, dec_y = bottom - 14;
     if (v->decode[0] && !v->dec_table) bottom = dec_y;
     // No strips under a menu (they would show between it and its card keys), a message box (too many runs with the trim
     // results) or the decode table (the toast then sits low)
-    bool strips = !menu_open && !v->msg_title && !(v->decode[0] && v->dec_table);
-    bool meter = strips && v->meter.mode && !v->prog_title[0] && !v->toast[0];
-    int load = strip_load(v) + (meter ? (v->meter.trend.n ? 2 : 1) : 0);
-    if (meter) meter_overlay(&v->meter, UI_GRID_Y + (v->math_trace || v->seg[0] || v->cursors ? 19 : 7));
-    if (v->readouts && v->nmeas && strips && load <= LOAD_MOST) meas_strips(v, &bottom);
+    if (meter) meter_overlay(&v->meter, meter_y, meter_h, v->pixel_frame);
+    if (measurements) meas_strips(v, &bottom, measurements, true);
     if (!menu_open && v->cursors) {
         if (strips) cursor_strip(v, &bottom);
+        gfx_clip(0, 0, GFX_W, cursor_bottom);
         cursor_tags(v);
+        gfx_clip_reset();
     }
     if (v->cal_fb) {  // the record looked wrong: the grid's top right, clear of the V tags (the T tags move down)
         ui_tag(UI_GRID_X + UI_GRID_W - 3 - (gfx_text_width("CAL", &font_small) + 6), UI_GRID_Y + 3, 11, "CAL", &font_small,
@@ -584,20 +657,24 @@ void ui_scope_draw(const ui_scope_view_t *v, const ui_menu_t *menu) {
     if (menu_open) {
         if (math) ui_menu_draw_preview(menu);
         else ui_menu_draw(menu);
-    } else {
+    } else if (!footer_toast) {
         ui_key_t k[4];
+        // Only stock needs a smaller footer to save colour runs. Both
+        // layouts reserve the space for full cards below the readings.
+        bool compact = !v->pixel_frame && math && (v->math_pin_height || v->math_fft) && (v->cursors || measurements || meter);
+        bool cards = v->cards && !compact;
         for (int i = 0; i < 4; i++) {  // between key presses the values alone, under the grid (owner, 2026-12-05)
             const char *val = v->key_value[i];
-            if (!v->cards && i != 2 && val[0] == 'C' && val[1] == 'H' && val[2] && val[3] == ' ') val += 4;  // the colour says CHn
-            k[i] = (ui_key_t){v->cards ? v->key_title[i] : NULL, val[0] ? val : 0, v->key_colour[i],
+            if (!cards && i != 2 && val[0] == 'C' && val[1] == 'H' && val[2] && val[3] == ' ') val += 4;  // the colour says CHn
+            k[i] = (ui_key_t){cards ? v->key_title[i] : NULL, val[0] ? val : 0, v->key_colour[i],
                               v->key_title[i] != 0 || v->key_value[i][0]};
         }
-        if (v->cards) ui_softkeys(k, UI_KEYS_Y, UI_KEYS_H, v->key_sel - 1);  // OpenOSC's cards, over the grid's foot
+        if (cards) ui_softkeys(k, UI_KEYS_Y, UI_KEYS_H, v->key_sel - 1);  // OpenOSC's cards, over the grid's foot
         else ui_softkeys(k, UI_FOOT_Y, UI_FOOT_H, v->key_sel - 1);
     }
     if (v->toast[0]) {
         int y = bottom - 18 - 6;  // above the strips
-        if (menu_open) {  // in the menu's cards' place: its rows stay readable, and menu, cards and toast are too many runs
+        if (footer_toast) {
             gfx_fill(0, UI_KEYS_Y, GFX_W, UI_KEYS_H, UI_BG);
             y = UI_KEYS_Y + (UI_KEYS_H - 18) / 2;
         }

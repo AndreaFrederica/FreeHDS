@@ -17,8 +17,12 @@
     .params = {.gain = 1, .reference = 1, .cutoff = 1000, .q = 0.70710678f, .ohms = 1, .taps = 9} }
 
 struct math_setup math_cfg = DEFAULT_MATH;
+struct math_pins math_pins;
 
-void math_defaults(void) { math_cfg = (struct math_setup)DEFAULT_MATH; }
+void math_defaults(void) {
+    math_cfg = (struct math_setup)DEFAULT_MATH;
+    math_pins = (struct math_pins){0};
+}
 
 bool math_valid(const struct math_setup *s) {
     if (!mx_params_valid(&s->params) || !s->expr[0].op || s->expr[1].op == MX_FFT ||

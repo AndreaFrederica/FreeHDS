@@ -25,7 +25,7 @@ Holding CH1/2 while the physical channel controls are open still switches that i
 | F2 | Change a parameter. Up/Down or F1/F2 choose the row, Left/Right change it and F3 switches between fine and coarse adjustments where available. |
 | F3 or Measure | Cycle Trace, Measure, Cursors and Events. Binary operations add Delay. Power adds its own page. |
 | Hold Measure | Open presets. Arrows select the bank. F1–F4 apply one formula. Back cancels. |
-| F4 | Browse tools. Select with arrows, apply with F4, cancel with Back. **Second trace** adds or removes the green M2 trace. |
+| F4 | On Trace, browse tools. Select with arrows, apply with F4, cancel with Back. On Measure, Power or Delay, open **Pin readings**. |
 | Back | Close the current editor or return from a measurement page. Another Back returns control to the scope. |
 
 **Edits are live.** Back from a formula or parameter returns to the graph with the changes kept. Merely opening a preset bank or a reference confirmation leaves the trace or slot intact.
@@ -53,12 +53,45 @@ M1 and M2 have independent expressions, input selections, vertical positions and
 
 A moving window uses 3–31 samples in odd steps. The two five-point fits need four earlier samples and report the value centred two samples back. Filter state starts at the first visible sample. Panning a stopped record can change a filter transient or integral origin. A missing operand starts a new continuous interval. Undefined ratios and negative square roots create gaps. **CLIP** means an input reached the ADC limit.
 
+## Keep live readings on the grid
+
+To keep the second strongest peak in view, start on the FFT **Peak** page.
+
+1. Press **F3** twice for **Peaks**, then **Right** for P2. The chosen peak turns pink. If it is outside a zoomed band, the display pans to it.
+2. Press **F4**, then **F1** to pin its frequency. Press **Right** once and **F2** to pin its amplitude.
+3. Press **Back** to see the spectrum, then **Back** to return the keys to the scope. The readings keep updating while math is visible. Press **Play** to freeze the acquisition.
+
+![Selecting P2](images/math-peak-select.png) ![Pinning four readings](images/math-pin-editor.png)
+
+**Left/Right** browse items and **Up/Down** jump between groups. **F1–F4** choose slots. Press the same slot again to remove a reading, or choose **Clear** and press its slot key. Moving a pinned reading to an occupied slot swaps the two. Empty slots take no space.
+
+Use **F4** on Measure, Power, Delay, Peaks, Harmonic or THD+N. You can also reach **Pin readings** from the time trace's **F4** tools or **F2** in the spectrum. The time trace and spectrum each remember four items. A missing result shows `--` until fresh data is available.
+
+![P2 and distortion on the scope](images/math-fft-pins.png) ![Power and phase on the scope](images/math-power-pins.png)
+
+Labels follow the scope's readout language. Each reading uses the same small black patch as a channel measurement, with the waveform visible between readings. Pinned values replace the default rows on the Peak page. Hiding math restores the full channel selection.
+
+### What changes with the FPGA
+
+The same APP selects its drawing mode automatically at startup and after FPGA recovery. No menu setting or FPGA update is needed. On the scope, open **Settings → System → FPGA image** and check **Running**. **Stored image** shows the copy available for installation, which can differ from the one in use.
+
+| Active FPGA | With math readings pinned on the scope |
+|---|---|
+| OWON | The display has an estimated limit of 8,192 runs of one colour per frame. The scope keeps up to two channel readings alongside the pins, one per channel when showing both. Cursors, messages and the meter can reduce that number. Dense traces may show extrema as dots. |
+| FreeHDS Map 1 | The FPGA stores all 320 × 240 pixels. The scope keeps as many channel readings as fit, draws connected traces and FFT references, and can label all five peaks when there is room. Overlapping labels still give way to the selected peak. |
+
+With the meter enabled, its reading gets a separate row, including HOLD or REL and the warning colour when applicable. FreeHDS adds statistics and the trend when they fit. With pins on OWON, temporary messages replace the footer. The keys and channel readings return when the message disappears. These layout changes leave your saved selections intact.
+
+These examples show the FreeHDS display. Both include four pinned values and four CH1 measurements. The pictures come from the simulated RGB565 panel driven by the FreeHDS RTL.
+
+![Math trace on FreeHDS gateware](images/math-freehds-time.png) ![Five peak labels on FreeHDS gateware](images/math-freehds-fft.png)
+
 ## Read, find and compare
 
 - **Measure** reports peak-to-peak, RMS, mean and frequency. The firmware omits frequency when there are insufficient consistent crossings. With both traces enabled, choose a lane using CH1/2.
 - **Cursors** uses Up/Down to select A or B and Left/Right to move it. Read Δt, 1/|Δt| and ΔY. The voltage estimate is the midpoint of each displayed column's bounds. Coincident cursors have no reciprocal time.
 - **Events** searches the current view. Set Rising, Falling, Above or Below under F2 → Find. Above/Below count entries into a region. Up/Down changes the threshold and Left/Right steps through hit columns with wraparound. Several hits may occupy one column. Stop first for repeatable navigation. This search does not arm the FPGA trigger.
-- **Delay** uses two similar signals on a stopped record. **F4 → Align time** applies the estimated shift. **Match gain + time** also estimates gain and DC offset and switches the selected trace to CH1 − (k × CH2 + b). The fit checks up to 2048 samples, searches ±32 samples and requires correlation ≥ 0.65 to apply. Positive delay means CH2 arrived later. Fine adjustment is 0.05 sample. Periodic signals can give several plausible lags.
+- **Delay** uses two similar signals on a stopped record. Return to Trace with **Back**, then use **F4 → Align time** to apply the shift. **Match gain + time** also estimates gain and DC offset and switches the selected trace to CH1 − (k × CH2 + b). The fit checks up to 2048 samples, searches ±32 samples and requires correlation ≥ 0.65 to apply. Positive delay means CH2 arrived later. Fine adjustment is 0.05 sample. Periodic signals can give several plausible lags.
 - **Power** uses CH1 as voltage and CH2 as the shunt or current probe voltage. Set Ω or V/A under F2. Current equals CH2 volts divided by that value. Read instantaneous power, mean real power, apparent power, power factor, RMS voltage/current, phase, delay, energy over the visible interval and estimated energy per cycle. **V / I** is an instantaneous ratio. The power statistics precede any second stage. Deskew affects all binary operations, so match probes on the same signal before measuring a real phase difference. Clear the shift when it is no longer appropriate.
 
 The inputs share a ground. Subtraction and gain matching add no electrical isolation. Respect the instrument and probe ratings.
@@ -71,7 +104,7 @@ Use **Reference**, **Compare A** or **A / REF** and choose the saved slot. Match
 
 ## Spectrum
 
-Choose **FFT** with F1 on M1. **F4** returns to the operation selector. The standalone [Signal analysis](user-guide.md#signal-analysis) page has its own controls.
+Choose **FFT** with F1 on M1. **F4** on the Peak page returns to the operation selector. The standalone [Signal analysis](user-guide.md#signal-analysis) page has its own controls.
 
 ![FFT time window and spectrum](images/math-fft.png) ![Harmonic distortion from the GD32 simulator](images/math-distortion.png)
 
@@ -84,6 +117,10 @@ Choose **FFT** with F1 on M1. **F4** returns to the operation selector. The stan
 | Auto | Find the strongest peak, restore tracking and fit its frequency range. |
 | Play / Back | Stop or resume. Back leaves the detail page first, then returns to the scope overlay. |
 
+**F2 → Peak labels** offers Auto, All and Off. From the first setting, press Up twice. Auto favours pinned and stronger peaks. All also marks weaker peaks. On a busy display, the selected peak keeps its frequency and amplitude while others may show just a number or disappear. Scope cursors hide the floating labels. Pinned readings remain visible.
+
+P1–P5 are ranked by amplitude on each acquisition. P2 follows whichever peak is currently second strongest. P1 uses the main tone estimate. P2–P5 use their measured bins. Use H1–H10 to follow multiples of the fundamental.
+
 **Split** shades the actual FFT interval above the spectrum. Move it with Time offset. The displayed time is the first sample relative to the trigger. The fine step is one sample. Overlay keeps the physical traces and Full uses the grid for the spectrum. Zoom changes the visible band. Only sample rate and transform length determine bin spacing.
 
 Choose dBFS, dBV, Vrms or Vpk. Full scale is four divisions peak. For the difference, CH1 defines that voltage. Averages combine linear power, with weights of 1/4 or 1/16 after warm-up. Max/min hold retain extrema. History clears accumulated state. In **Reference**, Right stores this band and Left clears it. A different band shows REF? until the saved band is visible again.
@@ -92,7 +129,7 @@ In **Markers**, Up/Down selects A or B and Left/Right moves it. Moving A turns p
 
 ## Keep and export
 
-The settings journal keeps formulas, views, shared parameters and FFT setup after a quiet interval or normal shutdown. Cursors, event selection, waterfall and accumulated spectra are temporary. A previous settings record without math loads with math off. **F4 → Reset math** resets both lanes and shared parameters. Decode and math use the same workspace. Choosing one on the panel turns off the other. Roll and peak acquisitions require a switch back to normal sampling.
+The settings journal keeps formulas, views, shared parameters, FFT setup, peak labels and both sets of pins after a quiet interval or normal shutdown. Cursors, event selection, waterfall and accumulated spectra are temporary. A previous settings record without math loads with math off. **F4 → Reset math** resets both lanes, shared parameters and pins. Decode and math use the same workspace. Choosing one on the panel turns off the other. Roll and peak acquisitions require a switch back to normal sampling.
 
 With the scope connected in USB control mode, use a new file name for each command.
 
@@ -103,4 +140,4 @@ python tools/host/oscm.py analysis stopped-samples.csv --raw
 
 The first exports the current chart. For time traces it includes all 300 min/max pairs per lane. For spectra it includes every positive-side bin from DC through the last bin below Nyquist. The second requires a stopped time trace and exports the **visible samples** of CH1, CH2, M1 and M2 if enabled. Disabled inputs and invalid results become empty fields. In compatible OpenHDS Desktop builds, open **Spectrum → Device math** for the same controls and CSV options.
 
-On a dense trace the display may switch to extrema dots to fit the LCD encoding budget. The underlying sample calculations are unchanged. Use a narrower time range to see the individual transitions.
+The display policy leaves the sample calculations unchanged. Use a narrower time range to see individual transitions.

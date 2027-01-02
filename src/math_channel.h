@@ -7,6 +7,14 @@ enum { M_AUTO = 100, M_FOLLOW = 101, M_OVERLAY = 0, M_SOLO, M_ONLY1, M_ONLY2 };
 enum { M_PAGE_TRACE, M_PAGE_STATS, M_PAGE_CURSORS, M_PAGE_SEARCH, M_PAGE_POWER, M_PAGE_ALIGN };
 enum { M_FFT_DBFS, M_FFT_DBV, M_FFT_RMS, M_FFT_PEAK };
 enum { M_FFT_LIVE, M_FFT_AVG4, M_FFT_AVG16, M_FFT_HOLD, M_FFT_MIN };
+// Separate from math_setup so its V1 on-flash layout never changes.
+enum { M_LABEL_AUTO, M_LABEL_ALL, M_LABEL_OFF };
+enum { M_PIN_SLOTS = 4, M_PIN_TIME_MAX = 26, M_PIN_FFT_MAX = 26 };
+struct math_pins {
+    uint8_t item[2][M_PIN_SLOTS];  // time, spectrum. Zero means an empty slot.
+    uint8_t labels;
+};
+extern struct math_pins math_pins;
 struct math_setup {
     struct mx_params params;
     struct mx_formula expr[2];

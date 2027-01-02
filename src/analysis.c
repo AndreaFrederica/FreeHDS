@@ -524,7 +524,7 @@ static void waveform(const int8_t *a, const int8_t *b, int pos_b, float ratio) {
             cost += distance(row(s.high), row(prev.high)) + distance(row(s.low), row(prev.low));
         }
     }
-    plot.dots = cost > 2200;
+    plot.dots = !scope_has_pixel_frame() && cost > 2200;
 }
 
 // At low frequencies fit a longer record without enlarging the FFT buffer.
@@ -759,7 +759,7 @@ static const char *capture(void) {
             int cost = 0;
             for (int i = 1; i < COLS; i++)
                 cost += distance(trace[i].low, trace[i - 1].low) + distance(trace[i].high, trace[i - 1].high);
-            plot.dots = cost > 6500;
+            plot.dots = !scope_has_pixel_frame() && cost > 6500;
         }
         bool clipped = analysis_power_pair(left, other, ratio, plot.option, scratch, scope_work.fft.power, 0);
         // Full-record averaging runs only on a stopped acquisition. Drop the
@@ -1114,8 +1114,8 @@ static void draw_record(void) {
 }
 #endif
 
-CODE_PATH(HOT) void analysis_math_draw(void) {
-    if (plot.overlay && plot.math) math_panel_draw(plot.error, plot.captures != 0, false);
+CODE_PATH(HOT) void analysis_math_draw(int bottom, bool cursors, bool pixel_frame) {
+    if (plot.overlay && plot.math) math_panel_draw(plot.error, analysis_math_ready(), false, bottom, cursors, pixel_frame);
 }
 
 static void fft_wave(void) {
@@ -1173,7 +1173,7 @@ static void spectrum(void) {
         cost += distance(top, previous);
         previous = top;
     }
-    bool dense = cost > (split ? 1500 : 3000);
+    bool dense = !scope_has_pixel_frame() && cost > (split ? 1500 : 3000);
     for (int x = 0; x < COLS; x++) {
         int top = tops[x];
         // On a busy spectrum keep the five strongest lines visible above the noise floor.
@@ -1221,7 +1221,7 @@ static int sweep_x(int i) {
 static void draw_sweep(void) {
     int last_gain = 0, last_phase = 0, last_x = 0;
     // Bound the number of FPGA colour runs on very steep or noisy traces.
-    int budget = 2100;
+    int budget = scope_has_pixel_frame() ? INT32_MAX : 2100;
     for (unsigned i = 0; i < plot.captures; i++) {
         int x = sweep_x((int)i);
         int gain = row((int)(2 * scope_work.bode.sweep[i].gain_db));
@@ -1319,7 +1319,7 @@ static void draw_wave(void) {
 void analysis_draw(void) {
     gfx_clear(UI_BG);
     if (plot.math) {
-        math_panel_draw(plot.error, plot.captures != 0, true);
+        math_panel_draw(plot.error, analysis_math_ready(), true, UI_KEYS_Y, false, scope_has_pixel_frame());
         return;
     }
     int x = label(8, 3, ui_tr(titles[plot.mode]), UI_ACCENT);

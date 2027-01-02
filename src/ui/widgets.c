@@ -293,7 +293,7 @@ static void draw_trend(int x, int y, int w, int h, const ui_trend_t *t, int most
             int c = (t->first + i) % t->cap;
             if (is_finite(t->lo[c]) && is_finite(t->hi[c])) height += (int)((t->hi[c] - t->lo[c]) * k);
         }
-        envelope = height > t->n * oh / 4 || trend_bars(t, 1, ox, ow, base, lo, k, false, false) > most;
+        envelope = height > t->n * oh / 4 || (most && trend_bars(t, 1, ox, ow, base, lo, k, false, false) > most);
         if (envelope) g = 2;
     } else {
         while (g < 32 && trend_bars(t, g, ox, ow, base, lo, k, false, false) > most) g *= 2;
@@ -321,8 +321,8 @@ void ui_trend(int x, int y, int w, int h, const ui_trend_t *t, int most) {
     draw_trend(x, y, w, h, t, most, false);
 }
 
-void ui_trend_overlay(int x, int y, int w, int h, const ui_trend_t *t) {
-    draw_trend(x, y, w, h, t, 320, true);
+void ui_trend_overlay(int x, int y, int w, int h, const ui_trend_t *t, bool pixel_frame) {
+    draw_trend(x, y, w, h, t, pixel_frame ? 0 : 320, true);
 }
 
 #ifndef FLASH_FOR_LOADER  // the loaders' box stays as it was (their bytes unchanged)

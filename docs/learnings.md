@@ -264,7 +264,13 @@ reason no longer holds.
   strips shipped that way to v0.19.0 although a checkerboard had already come back garbled on 2026-12-02: the previews
   looked right, and nobody counted. `ui_preview` counts now; add a new screen or overlay there with its widest texts and
   everything else on. What follows a signal (references, user waves) isn't bounded: `docs/internals.md` "Run limit".
-  Our own gateware keeps every pixel; the rule stays while stock's is supported.
+  FreeHDS Map 1 stores all 19,200 words. Use the cached `scope_has_pixel_frame()` capability to skip
+  run limits on math and analysis plots. Pass it in the scope view so band painting never reads the bus.
+  A missing READY, unknown map or lost setup must not inherit a previous frame's capability.
+- **Check the grid after Back as well as the math editor** (scope UI, math plots and readouts).
+  Returning control restores the channel readings and physical cursors. Count their colour runs together with
+  the pinned values, peaks and any reference. The gaps between readouts must preserve the underlying pixels.
+  A black rectangle appears transparent on an empty grid, so `test_scope_ui` checks the actual palette indices.
 
 - **SCPI over USART0 cost 1,792 B of static RAM** (scope: `uart_scpi.c`, 2026-11-30): the line ring 1,028 B (as the
   loader's), a 512-byte reply buffer (USB's size, so the same replies fit in place) and a 256-byte TX ring; headroom

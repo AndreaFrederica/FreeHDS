@@ -8,7 +8,7 @@ Read `SYST:CAP?` and look for the exact token `MATH1` in the semicolon-separated
 
 ```text
 MATH:CAP?
-MATH1,2,300,4096,MTH1,FFT1,FFT2,MTR1,REF4,ALIGN2
+MATH1,2,300,4096,MTH1,FFT1,FFT2,MTR1,REF4,ALIGN2,PIN4
 ```
 
 The first four fields are the protocol, number of lanes, visible columns and maximum FFT length. Test for each optional capability by name. `REF4` enables saved voltage references and `ALIGN2` enables fitting and selecting a matched difference in one command. `MATH:OPER?` returns the list of operation tokens in index order.
@@ -48,8 +48,9 @@ In the table, replace `n` with 1 or 2. Omitting it selects M1. The suffix is att
 | `MATH:DISP on,layout` | R/W | 0 or 1. Layout 0 overlay, 1 math only, 2 CH1 with math, 3 CH2 with math. Visibility does not switch off an ADC. |
 | `MATH:PAGE lane,page` | Write | Lane 1 or 2. Time pages 0 trace, 1 readings, 2 cursors, 3 events, 4 power, 5 delay. Page 4 requires POWER. FFT uses lane 1 with pages 0 peak, 1 markers, 2 peaks, 3 harmonics, 4 distortion, 5 waterfall. |
 | `MATH:MARK a,b` | R/W | Two time columns 0…299 or two FFT bin indices 0…N/2−1. Writing FFT markers disables peak tracking. |
+| `MATH:PIN t1,t2,t3,t4,f1,f2,f3,f4,labels` | R/W | Requires `PIN4`. Set the four time and four FFT readouts and the peak label mode together. See [Pinned readings](#pinned-readings). |
 | `MATHn:AUTO` | Action | Fit the selected lane to the current record, or centre and track the strongest FFT peak. |
-| `MATH:RES` | Action | Reset both formulas, views, shared parameters and FFT setup. Leaves math off. Stored R1–R4 remain intact. |
+| `MATH:RES` | Action | Reset both formulas, views, shared parameters and FFT setup. Clear both sets of pins and restore automatic labels. Leaves math off. Stored R1–R4 remain intact. |
 
 The operation indices retain the six original `ACQ:CONT MATH` values. The number before each row indicates its first index.
 
@@ -67,6 +68,30 @@ The operation indices retain the six original `ACQ:CONT MATH` values. The number
 - `DIFF` differentiates adjacent samples. `SDIFF` and `SG` use a five-point quadratic fit with two samples of delay. `INT` is a trapezoidal integral from the visible start. `ACINT` first removes the visible mean. `BOX PP RMS MEDIAN EMA` use the shared sample count. `N50 N60` use fixed centres with Q = 15.
 - `REF COMPARE REFDIV` return the selected reference, A − reference and A / reference. Reference values are the midpoints of saved high/low columns. Set the same timebase and horizontal position as when saving.
 - The second stage may be OFF or any operation from INV through N60 except ACINT. OFF, FFT, AVG and ENV require an OFF second stage. For stage two, GAIN, SQUARE and LOG require a voltage input. ROOT accepts V and V². DIFF, SDIFF and INT accept V, V², ratios and W. The other permitted second stages retain the input unit. Apply FFT only to M1. M2 stays configured while FFT is active.
+
+### Pinned readings
+
+`MATH:PIN?` and `MATH:PINS?` return nine integers in write order. Fields 1–4 select the time-domain readings, fields 5–8 the FFT readings. ID 0 leaves a position empty. Within each group of four, every nonzero ID must be unique. An invalid field rejects the entire write. Field 9 controls the labels beside FFT peaks (0 auto, 1 all, 2 off). These settings persist with the formulas. Hiding peak labels leaves the pinned values visible.
+
+| View | IDs | Readings in order |
+|---|---|---|
+| Time | 1–7 | M1 peak-to-peak, RMS, mean, frequency, minimum, maximum, event count |
+| Time | 8–14 | The same seven readings for M2 |
+| Time | 15–23 | Active power, apparent power, power factor, phase, delay, energy, energy per cycle, RMS voltage, RMS current |
+| Time | 24–26 | Alignment lag, correlation, edge delay |
+| FFT | 1–10 | P1 through P5 in pairs, odd for frequency and even for amplitude in the selected unit |
+| FFT | 11–15 | THD, THD+N, SNR, SINAD, ENOB |
+| FFT | 16–24 | H2 through H10 in dBc |
+| FFT | 25–26 | Bin spacing, visible span |
+
+To keep active power, power factor, phase and delay on the time trace, and P2 frequency, P2 amplitude, THD and THD+N on the spectrum, send
+
+```text
+MATH:PIN 15,17,18,19,3,4,11,12,0
+MATH:PIN?
+```
+
+The command selects readouts without changing the formula. Unavailable readings show `--`. P1 uses the fitted peak from `MATH:FFT:MEAS?`. P2–P5 follow the current amplitude ranking at bin centres from `MATH:FFT:PEAK?`. A change in relative amplitude can change the frequency shown for a rank.
 
 ### Shared parameters
 

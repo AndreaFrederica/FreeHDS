@@ -9,6 +9,12 @@ History was squashed on 2026-11-30 and again on 2026-12-01 (the old commits: tag
 - Full on GD32 adds two independent math traces, eight front-panel presets, two-stage sample arithmetic,
   filtering, event search, power readings, deskew, voltage reference storage and a 512–4096 point FFT.
   Hold CH1/2 on the grid to resume math. Hold Measure on M1 or M2 to choose a preset.
+- FFT labels show ranked peaks on the trace. Selecting a peak brings it into view when zoomed.
+  Use F4 on a readings page or `MATH:PIN` with `PIN4` to keep four values each for time and FFT
+  on the grid. Math uses the same text backgrounds and label language as channel measurements.
+- The same APP detects the active FPGA. On FreeHDS Map 1, math and signal analysis draw dense
+  curves without the OWON colour-run limit. The scope keeps more channel readings beside the
+  pinned values and can show frequency and amplitude for all five FFT peaks when space allows.
 - The MATH1 interface exposes both formulas and settings, column snapshots, stopped sample replay and
   calibrated spectra. Legacy 1024-point FFT1 readers retain float dBFS. See [math](docs/math.md)
   and [the SCPI reference](docs/math-scpi.md).

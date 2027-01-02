@@ -18,6 +18,8 @@
 #define UI_SCOPE_MAP_W 24         // the outline; the record is the 22 px inside
 int ui_scope_map_x(void);
 #define UI_STRIP_H 14            // a row of the measurement and cursor strips: over the grid, above the decode strip and keys
+// One channel, cursor or math reading. Leave the trace intact between readings.
+void ui_scope_readout(int x, int y, const char *name, const char *value, uint8_t colour);
 // The FPGA's grid lines are 25 px apart from (UI_GRID_X, UI_GRID_Y): centre row 119, column 160 (read back)
 #define UI_SCOPE_CY (UI_GRID_Y + 4 * 25)  // screen row of 0 V at position 0: 1 px per count
 #define UI_SCOPE_CX (UI_GRID_X + 6 * 25)  // trigger point with no horizontal offset
@@ -64,10 +66,13 @@ struct ui_scope_meter {
 typedef struct {
     bool running;
     uint8_t math_hidden; // 0 overlay, 1 M only, 2/3 keep CH1/CH2
-    void (*math_trace)(void);
+    bool math_fft;
+    uint8_t math_pin_height; // live rows on the grid after returning the keys to the scope
+    void (*math_trace)(int bottom, bool cursors, bool pixel_frame); // first row reserved for other readouts
     const char *state;  // "Auto", "Trig", "Wait", "Stop"
     char timebase[10];
     uint8_t trig_ch;  // 1 or 2
+    bool pixel_frame;  // the active FPGA stores the whole frame without a colour-run limit
     int16_t trig_y;  // trigger level, counts above the centre (source's level plus its position)
     int16_t trig_x;  // trigger point, pixels right of the grid's centre; past the grid's edge: an arrow there
     bool trig_hidden;  // rolling: no trigger point

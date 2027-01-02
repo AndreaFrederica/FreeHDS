@@ -383,6 +383,7 @@ uint32_t scope_fresh_ms(void);
 // lost it (the PLL's lock, a reset); WAIT: it doesn't answer; OTHER: another gateware answers
 enum scope_fpga_state { SCOPE_FPGA_OK, SCOPE_FPGA_RESET, SCOPE_FPGA_WAIT, SCOPE_FPGA_OTHER };
 enum scope_fpga_state scope_fpga(void);
+bool scope_has_pixel_frame(void);  // cached after FPGA identification, false on unknown maps and during recovery
 void scope_down(void);     // nothing more to the FPGA until scope_restore; the settings and the run state are kept
 void scope_restore(void);  // SCOPE_FPGA_RESET: everything written again, running as before; the record is gone
 bool scope_own_trims(void);  // our gateware: its trims (scope_ilv) are its own, apart from those found under stock's

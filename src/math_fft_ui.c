@@ -1,5 +1,6 @@
 #include "math_fft_ui.h"
 #include "math_panel.h"
+#include "math_pins.h"
 #include "analysis.h"
 #include "scope_workspace.h"
 #include "scope_keys.h"
@@ -16,11 +17,12 @@
 #define CFG math_cfg
 #define OK(v) __builtin_isfinite(v)
 #define NUM(a) ((int)(sizeof(a) / sizeof((a)[0])))
-enum option { LENGTH, WINDOW, SOURCE, UNIT, MODE, LAYOUT, SHIFT, SCALE, TRACK, REFERENCE, CLEAR, OPTIONS };
+enum option { LENGTH, WINDOW, SOURCE, UNIT, MODE, LAYOUT, SHIFT, SCALE, TRACK, REFERENCE, CLEAR, LABELS, PINS, OPTIONS };
 static const char *const options[] = {
     "FFT points", "Window", "Source", "Unit", "Average / hold", "Layout", "Time offset",
-    "Y range", "Track peak", "Reference", "History"
+    "Y range", "Track peak", "Reference", "History", "Peak labels", "Pin readings"
 };
+static const char *const labels[] = {"Auto", "All", "Off"};
 static const char *const inputs[] = {"CH1", "CH2", "CH1-CH2"};
 static const char *const units[] = {"dBFS", "dBV", "Vrms", "Vpk"};
 static const char *const modes[] = {"Live", "Avg 4", "Avg 16", "Max hold", "Min hold"};
@@ -40,11 +42,43 @@ static float level(int bin) { return W.db[bin] / 128.0f; }
 static int center_bin(int a, int b) { return (a + b) / 2; }
 static void range(int *a, int *b) { mf_range(&W, CFG.fft_zoom, CFG.fft_center, a, b); }
 
+// Use the same fitted fundamental as the main readout. P2..P5 are local
+// maxima measured at a bin, not harmonics of the strongest tone.
+bool mf_tone(int index, float *freq, float *amp) {
+    if ((unsigned)index >= NUM(R.peaks)) return false;
+    int bin = R.peaks[index];
+    if (!bin || bin >= W.n / 2 || W.db[bin] <= MF_FLOOR) return false;
+    *freq = hz(index ? (float)bin : R.peak_bin);
+    *amp = mf_amplitude(&W, index ? level(bin) : R.peak_db, CFG.fft_unit);
+    return true;
+}
+
+int mf_ui_pin_id(void) {
+    if (controls.setup) return 0;
+    if (controls.page == MF_LIST) return MF_FIRST + 2 * controls.select;
+    if (controls.page == MF_DISTORTION) return MF_THD;
+    if (controls.page == MF_HARMONIC) return controls.select ? MF_H2 + controls.select - 1 : MF_FIRST;
+    return 0;
+}
+
+static void reveal_selection(void) {
+    if (controls.page != MF_LIST && controls.page != MF_HARMONIC) return;
+    if (CFG.expr[0].op != MX_FFT || !analysis_math_ready()) return;
+    int bin = controls.page == MF_LIST ? R.peaks[controls.select] : (int)(R.peak_bin * (controls.select + 1) + 0.5f);
+    int a, b;
+    range(&a, &b);
+    if (bin > 0 && bin < W.n / 2 && (bin < a || bin >= b)) {
+        CFG.fft_center = (uint16_t)bin;
+        mf_ui_range_changed();
+    }
+}
+
 void mf_ui_page(unsigned page) {
     if (page >= MF_PAGES) return;
     controls.page = (uint8_t)page;
     controls.select = controls.marker = 0;
     controls.setup = false;
+    reveal_selection();
 }
 
 void mf_ui_reset(void) {
@@ -62,7 +96,7 @@ void mf_ui_keys(ui_key_t k[4]) {
         k[0] = (ui_key_t){"Item", "Previous", UI_VIOLET, true};
         k[1] = (ui_key_t){"Item", "Next", UI_VIOLET, true};
         k[2] = (ui_key_t){"Step", controls.fine ? "Fine" : "Coarse", UI_TEXT, true};
-        k[3] = (ui_key_t){"FFT", "Done", UI_GREEN, true};
+        k[3] = (ui_key_t){"FFT", controls.option == PINS ? "Pin readings" : "Done", UI_GREEN, true};
         return;
     }
     k[0] = (ui_key_t){"Axis", controls.span ? "Span" : "Center", UI_VIOLET, true};
@@ -109,6 +143,11 @@ static void change(int d, int step) {
     }
     case SCALE: CFG.fft_scale = (uint8_t)cycle(CFG.fft_scale, d, NUM(range_db)); return;
     case TRACK: CFG.fft_track ^= 1; mf_ui_range_changed(); return;
+    case LABELS: math_pins.labels = (uint8_t)cycle(math_pins.labels, d, NUM(labels)); return;
+    case PINS:
+        controls.setup = false;
+        math_panel_pins(MF_FIRST);
+        return;
     case REFERENCE:
         if (analysis_math_ready()) {
             int a, b;
@@ -145,7 +184,8 @@ SLOW bool mf_ui_key(int key, unsigned repeat, bool full) {
         if (side) change(d, step);
         else if (vert || key == KEY_F1 || key == KEY_F2) {
             controls.option = (uint8_t)cycle(controls.option, vert ? d : key == KEY_F1 ? -1 : 1, OPTIONS);
-        } else if (key == KEY_F3) controls.fine = !controls.fine;
+        } else if (key == KEY_F4 && controls.option == PINS) change(1, 1);
+        else if (key == KEY_F3) controls.fine = !controls.fine;
         else if (key == KEY_BACK || key == KEY_F4) controls.setup = false;
         else if (key != KEY_PLAY) return false;
         if (key != KEY_PLAY) return true;
@@ -185,7 +225,9 @@ SLOW bool mf_ui_key(int key, unsigned repeat, bool full) {
         }
     } else if (controls.page == MF_LIST || controls.page == MF_HARMONIC) {
         int count = controls.page == MF_LIST ? 5 : MF_HARMONICS;
+        if (controls.page == MF_LIST) while (count > 1 && !R.peaks[count - 1]) --count;
         controls.select = (uint8_t)cycle(controls.select, d, count);
+        reveal_selection();
     } else if ((side && controls.span) || (vert && !controls.span)) {
         if (repeat % 3) return true;
         CFG.fft_zoom = (uint8_t)clamp(CFG.fft_zoom + (side ? d : -d), 0, 7);
@@ -201,7 +243,7 @@ SLOW bool mf_ui_key(int key, unsigned repeat, bool full) {
 }
 
 static int text(int x, int y, const char *s, int colour) {
-    return gfx_text(x, y, ui_math_tr(s), &font_small, colour) + 5;
+    return math_overlay_text(x, y, s, colour) + 5;
 }
 
 static const char *format(char *s, float v, const char *unit) {
@@ -210,8 +252,7 @@ static const char *format(char *s, float v, const char *unit) {
 
 static void cell(int x, int y, const char *title, float v, const char *unit) {
     char s[32];
-    int start = text(x, y, title, UI_MUTED);
-    gfx_text_box(start, y - 1, 146 + x - start, 14, format(s, v, unit), &font_small, UI_TEXT, GFX_LEFT);
+    ui_scope_readout(x, y - 1, ui_math_readout_label(title), format(s, v, unit), UI_VIOLET);
 }
 
 static const char *setting(char *s, bool ready) {
@@ -226,13 +267,15 @@ static const char *setting(char *s, bool ready) {
     case SCALE: return CFG.fft_unit < M_FFT_RMS ? format(s, (float)range_db[CFG.fft_scale], "dB") :
                        format(s, (float)(1U << CFG.fft_scale), "x");
     case TRACK: return CFG.fft_track ? "On" : "Off";
+    case LABELS: return labels[math_pins.labels];
+    case PINS: return "F4";
     case REFERENCE: return ready && W.compare ? "Saved" : "Off";
     case CLEAR: return "Clear";
     default: return "";
     }
 }
 
-static void draw_overview(void) {
+static void draw_overview(bool pixel_frame) {
     if (!gfx_rows_visible(34, 46)) return;
     gfx_fill(10, 34, 302, 46, UI_BLACK);
     gfx_fill(12 + W.start_x, 35, W.end_x - W.start_x + 1, 42, UI_PANEL);
@@ -241,7 +284,7 @@ static void draw_overview(void) {
     int ink = CFG.fft_source == 2 ? UI_VIOLET : CFG.fft_source == 1 ? UI_CH2 : UI_CH1;
     // In the busiest split views each overview pixel pair shares its
     // extrema. The selected FFT still reads the original samples.
-    int pitch = controls.page == MF_WATERFALL || W.compare ? 2 : 1;
+    int pitch = !pixel_frame && (controls.page == MF_WATERFALL || W.compare || math_pin_height(true)) ? 2 : 1;
     for (int i = 0; i < MF_COLS; i += pitch) {
         struct span s = W.waveform[i];
         if (pitch == 2) {
@@ -253,7 +296,7 @@ static void draw_overview(void) {
         int lo = a, hi = b;
         if (i && a > end) lo = end;
         if (i && b < start) hi = start;
-        if (hi - lo < 3) gfx_fill(12 + i, lo, pitch, hi - lo + 1, ink);
+        if (pixel_frame || hi - lo < 3) gfx_fill(12 + i, lo, pitch, hi - lo + 1, ink);
         else { gfx_hline(12 + i, a, pitch, ink); gfx_hline(12 + i, b, pitch, ink); }
         start = a; end = b;
     }
@@ -261,7 +304,7 @@ static void draw_overview(void) {
     gfx_vline(12 + W.end_x, 35, 42, UI_VIOLET);
 }
 
-static void waterfall(int y) {
+static void waterfall(int y, bool pixel_frame) {
     if (!gfx_rows_visible(y, MF_ROWS)) return;
     static const uint8_t palette[] = {UI_BLACK, UI_BG, UI_BG, UI_PANEL, UI_PANEL, UI_SELECT, UI_SELECT, UI_CH2,
                                       UI_CH2, UI_GREEN, UI_GREEN, UI_ACCENT, UI_ACCENT, UI_RED, UI_PINK, UI_WHITE};
@@ -269,7 +312,7 @@ static void waterfall(int y) {
     for (int row = 0; row < W.rows; ++row) {
         if (!gfx_rows_visible(y + row, 1)) continue;
         const uint8_t *data = W.history[(W.head + MF_ROWS - 1 - row) % MF_ROWS];
-        int pitch = W.compare && CFG.fft_layout == MF_SPLIT ? 2 : 1;
+        int pitch = !pixel_frame && W.compare && CFG.fft_layout == MF_SPLIT ? 2 : 1;
         for (int x = 0; x < MF_WIDTH; x += pitch) {
             int v = (data[x / 2] >> ((x & 1) * 4)) & 15;
             if (pitch == 2 && (data[x / 2] >> 4) > v) v = data[x / 2] >> 4;
@@ -286,10 +329,10 @@ static int trace_y(float db, int top, int bottom) {
     return pos <= top ? top : pos >= bottom ? bottom : (int)(pos + 0.5f);
 }
 
-static void graph(int a, int b, int top, int bottom, bool overlay) {
+static void graph(int a, int b, int top, int bottom, bool overlay, bool compact, bool pixel_frame) {
     if (!gfx_rows_visible(top, bottom - top + 1)) return;
     bool ref = W.compare && W.ref_first == a && W.ref_end == b;
-    int limit = controls.page == MF_WATERFALL ? 2 : ref ? 3 : 5;
+    int limit = controls.page == MF_WATERFALL || compact ? 2 : ref ? 3 : 5;
     int previous = 0;
     int peak_x = R.peaks[0] && R.peaks[0] >= a && R.peaks[0] < b ? mf_x(R.peaks[0], a, b) : -1000;
     // At high zoom each bin spans several columns. Reserve enough vertical
@@ -298,25 +341,36 @@ static void graph(int a, int b, int top, int bottom, bool overlay) {
     int extra = 2 * (bottom - top);
     if (!overlay) {
         for (int i = 1; i < 5; ++i)
-            gfx_hdots(12, top + (bottom - top) * i / 5, 300, ref || controls.page == MF_WATERFALL ? 25 : 12, UI_FRAME);
+            gfx_hdots(12, top + (bottom - top) * i / 5, 300, !pixel_frame && (ref || controls.page == MF_WATERFALL) ? 25 : 12, UI_FRAME);
         for (int i = 1; i < 6; ++i) gfx_vline(12 + i * 50, bottom - 2, 3, UI_MUTED);
+    }
+    // Draw a complete reference behind the live curve on FreeHDS. Paint
+    // it first so even intersecting slopes leave the current trace visible.
+    if (pixel_frame && ref) {
+        int last = 0;
+        for (int i = 0; i < MF_COLS; i++) {
+            int y = trace_y(W.reference[i] / 128.0f, top, bottom);
+            if (!i) last = y;
+            gfx_vline(12 + i, last < y ? last : y, __builtin_abs(last - y) + 1, UI_MUTED);
+            last = y;
+        }
     }
     for (int i = 0; i < MF_COLS; ++i) {
         int x = 12 + i;
         int y = trace_y(mf_project(&W, a, b, i) / 128.0f, top, bottom);
         bool peak = i == peak_x;
-        if (ref && (controls.page != MF_WATERFALL ||
+        if (!pixel_frame && ref && ((!compact && controls.page != MF_WATERFALL) ||
                     W.reference[i] > W.reference[i ^ 1] || (!(i & 1) && W.reference[i] == W.reference[i + 1])))
             gfx_pixel(x, trace_y(W.reference[i] / 128.0f, top, bottom), UI_MUTED);
         int lo = previous < y ? previous : y, hi = previous > y ? previous : y;
         // Connect short changes and the strongest peak. Isolated columns
         // stay visible on a noisy floor without exceeding the LCD run limit.
         bool slope = radius && __builtin_abs(i - peak_x) <= radius && hi - lo <= extra;
-        if (i && (hi - lo < limit || slope || (peak && lo < top + 12))) {
+        if (i && (pixel_frame || hi - lo < limit || slope || (peak && lo < top + 12))) {
             if (hi - lo >= limit) extra -= hi - lo;
             gfx_vline(x, lo, hi - lo + 1, UI_VIOLET);
         } else gfx_pixel(x, y, UI_VIOLET);
-        if (peak && b - a >= MF_COLS)
+        if (!pixel_frame && peak && b - a >= MF_COLS)
             gfx_vline(x, y, bottom - y + 1, UI_VIOLET);
         previous = y;
     }
@@ -358,26 +412,170 @@ static void marker(int bin, int a, int b, int top, int bottom, const char *name,
     } else gfx_vline(x, y - 3, 3, UI_MUTED);
 }
 
-static void axis(int a, int b, int y) {
+static void axis(int a, int b, int y, bool cursors) {
+    if (!gfx_rows_visible(y, 15)) return;
     char s[32];
-    gfx_fill(0, y, GFX_W, 15, UI_BG);
     text(12, y + 1, format(s, hz((float)a), "Hz"), UI_MUTED);
-    gfx_text_box(100, y, 120, 15, format(s, hz((a + b) * 0.5f), "Hz"), &font_small, UI_VIOLET, GFX_CENTRE);
-    gfx_text_box(220, y, 90, 15, format(s, hz((float)b), "Hz"), &font_small, UI_MUTED, GFX_RIGHT);
+    if (!cursors) {
+        const char *mid = format(s, hz((a + b) * 0.5f), "Hz");
+        text(160 - gfx_text_width(mid, &font_small) / 2, y + 1, mid, UI_VIOLET);
+    }
+    const char *end = format(s, hz((float)b), "Hz");
+    text(310 - gfx_text_width(end, &font_small), y + 1, end, UI_MUTED);
+}
+
+// Decide every box from bin coordinates before painting. The LCD sends
+// five independent bands, so placement cannot depend on earlier pixels.
+enum { TAG_H = 26, TAG_PAD = 24 };
+struct tip { int16_t x, y; };
+struct peak_box { int16_t x, y, width; uint8_t rank, colour; };
+
+static bool locate(struct peak_box *p, int n, const struct tip *tips, int top, int bottom, bool axis_text, bool pixel_frame) {
+    struct peak_box *q = &p[n];
+    int px = tips[q->rank].x, py = tips[q->rank].y;
+    if (bottom - top < TAG_H) return false;
+    int best = 1000;
+    for (int side = 0; side < 3; side++) {
+        int left = side == 0 ? px + 7 : side == 1 ? px - q->width - 7 : px - q->width / 2;
+        int x = clamp(left, 12, 311 - q->width);
+        // Near a scale label use the closest free row. If even that
+        // won't fit, slide left of the scale instead of losing the peak.
+        int inset = axis_text && x + q->width > 262 ? 14 : 0;
+        if (bottom - top < TAG_H + 2 * inset) {
+            x = 262 - q->width;
+            inset = 0;
+        }
+        static const int8_t offset[] = {-TAG_H - 6, -TAG_H / 2, 7, -2 * TAG_H - 8, TAG_H + 9};
+        // When all five labels are allowed, a free row often starts
+        // exactly where another label ends, especially near the edges.
+        int rows = NUM(offset) + (pixel_frame ? 2 * n + 2 : 0);
+        for (int row = 0; row < rows; row++) {
+            int extra = row - NUM(offset);
+            int y = extra < 0 ? py + offset[row] : extra < 2 ? (extra ? bottom - TAG_H : top) :
+                    p[(extra - 2) / 2].y + ((extra & 1) ? TAG_H + 2 : -TAG_H - 2);
+            y = clamp(y, top + inset, bottom - TAG_H - inset);
+            int cost = __builtin_abs(x - left) + __builtin_abs(y + TAG_H + 6 - py) + (side == 2 ? 5 : 0);
+            if (cost >= best) continue;
+            // Avoid the other tips too, including peaks whose labels will
+            // be placed later. Never cover our own tip or a previous box.
+            for (int j = 0; j < NUM(R.peaks); ++j) {
+                if (tips[j].x >= x - 3 && tips[j].x < x + q->width + 3 && tips[j].y >= y - 3 && tips[j].y < y + TAG_H + 3)
+                    cost += j == q->rank ? 1000 : 150;
+            }
+            if (cost >= best) continue;
+            bool ok = true;
+            for (int j = 0; j < n; j++) {
+                if (x < p[j].x + p[j].width + 3 && p[j].x < x + q->width + 3 &&
+                    y < p[j].y + TAG_H + 2 && p[j].y < y + TAG_H + 2) {
+                    ok = false;
+                    break;
+                }
+            }
+            if (ok) {
+                best = cost;
+                q->x = (int16_t)x;
+                q->y = (int16_t)y;
+            }
+        }
+    }
+    return best < 1000;
+}
+
+static bool pinned_peak(int rank) {
+    for (unsigned i = 0; i < M_PIN_SLOTS; i++) {
+        int id = math_pins.item[1][i];
+        if (id && id < MF_THD && (id - MF_FIRST) / 2 == rank) return true;
+    }
+    return false;
+}
+
+static void peak_labels(int a, int b, int top, int bottom, bool axis_text, bool list, int limit, bool pixel_frame) {
+    if (!gfx_rows_visible(top, bottom - top + 1)) return;
+    struct peak_box p[NUM(R.peaks)];
+    struct tip tips[NUM(R.peaks)] = {0};
+    for (int i = 0; i < NUM(R.peaks); ++i) {
+        int bin = R.peaks[i];
+        if (bin && bin >= a && bin < b)
+            tips[i] = (struct tip){(int16_t)(12 + mf_x(bin, a, b)), (int16_t)trace_y(level(bin), top, bottom)};
+    }
+    int n = 0;
+    // Place the selected peak first, then pinned peaks, then the strongest
+    // remaining tones. A nearby label may yield, its measurement never does.
+    for (int order = 0; order < 3; order++) {
+        for (int i = 0; i < NUM(R.peaks) && n < limit; i++) {
+            int bin = R.peaks[i];
+            if (!tips[i].x) continue;
+            int priority = list && controls.select == i ? 0 : pinned_peak(i) ? 1 : 2;
+            if (priority != order) continue;
+            if (!list && priority == 2 && math_pins.labels == M_LABEL_AUTO &&
+                (n >= 3 || (n && W.db[bin] < W.db[R.peaks[0]] - 40 * 128))) continue;
+            float f, amp;
+            if (!mf_tone(i, &f, &amp)) continue;
+            char s[28];
+            int fw = gfx_text_width(format(s, f, "Hz"), &font_small);
+            int aw = gfx_text_width(format(s, amp, units[CFG.fft_unit]), &font_small);
+            p[n] = (struct peak_box){.width = (int16_t)(TAG_PAD + 4 + (fw > aw ? fw : aw)),
+                .rank = (uint8_t)i, .colour = !priority ? UI_PINK : i == 0 || priority == 1 ? UI_ACCENT : UI_TEXT};
+            if (locate(p, n, tips, top, bottom, axis_text, pixel_frame)) ++n;
+        }
+    }
+    // Keep secondary ranks discoverable when there is room only for the
+    // focused peak's full readout. Don't squeeze a number over another tip.
+    if (list || math_pins.labels == M_LABEL_ALL) {
+        for (int i = 0; i < NUM(R.peaks); ++i) {
+            struct tip t = tips[i];
+            if (!t.x) continue;
+            bool room = true;
+            int x = clamp(t.x - 4, 12, 302), y = t.y >= top + 15 ? t.y - 14 : t.y + 3;
+            if (axis_text && x + 10 > 262 && (y < top + 14 || y + 12 > bottom - 14)) continue;
+            for (int j = 0; j < n; j++) {
+                if (p[j].rank == i || (x < p[j].x + p[j].width + 2 && x + 11 > p[j].x &&
+                    y < p[j].y + TAG_H + 2 && y + 13 > p[j].y)) room = false;
+            }
+            for (int j = 0; j < NUM(R.peaks); ++j)
+                if (j != i && tips[j].x && __builtin_abs(t.x - tips[j].x) < 12) room = false;
+            if (!room) continue;
+            char digit[] = {(char)('1' + i), 0};
+            gfx_fill(x, y, 10, 12, UI_BLACK);
+            gfx_text_box(x, y, 10, 12, digit, &font_small, UI_TEXT, GFX_CENTRE);
+            gfx_hline(t.x - 1, t.y, 3, UI_VIOLET);
+        }
+    }
+    // Draw all leaders under all the text and the focused box last.
+    for (int i = n - 1; i >= 0; i--) {
+        const struct peak_box *q = p + i;
+        struct tip t = tips[q->rank];
+        int x = clamp(t.x, q->x, q->x + q->width - 1), y = clamp(t.y, q->y, q->y + TAG_H - 1);
+        gfx_line(t.x, t.y, x, y, q->colour);
+        gfx_fill(t.x - 1, clamp(t.y - 1, top, bottom - 2), 3, 3, q->colour);
+    }
+    for (int i = n - 1; i >= 0; i--) {
+        const struct peak_box *q = p + i;
+        if (!gfx_rows_visible(q->y, TAG_H)) continue;
+        float f, amp;
+        if (!mf_tone(q->rank, &f, &amp)) continue;
+        char rank[] = {'P', (char)('1' + q->rank), 0}, s[28];
+        gfx_fill(q->x, q->y, q->width, 13, UI_BLACK);
+        ui_tag(q->x + 1, q->y + 1, 12, rank, &font_small, q->colour, UI_BLACK);
+        gfx_text_box(q->x + TAG_PAD, q->y, q->width - TAG_PAD - 3, 13, format(s, f, "Hz"), &font_small, q->colour, GFX_RIGHT);
+        const char *value = format(s, amp, units[CFG.fft_unit]);
+        int w = gfx_text_width(value, &font_small) + 6;
+        gfx_fill(q->x + q->width - w, q->y + 13, w, 13, UI_BLACK);
+        gfx_text_box(q->x + 2, q->y + 12, q->width - 5, 13, value, &font_small, UI_TEXT, GFX_RIGHT);
+    }
 }
 
 static void readings(int a, int b, int top, int bottom) {
     int y = UI_KEYS_Y - 31;
     int unit = CFG.fft_unit;
     int page = controls.page;
-    gfx_fill(0, y - 2, GFX_W, 33, UI_BG);
     int k = R.peaks[0];
     if (controls.setup) {
         char s[32];
         cell(13, y, "Bin", hz(1), "Hz");
         cell(164, y, "Span", hz((float)(b - a)), "Hz");
         gfx_fill(6, y + 13, 308, 18, UI_PANEL);
-        text(12, y + 16, options[controls.option], UI_TEXT);
+        gfx_text(12, y + 16, ui_math_tr(options[controls.option]), &font_small, UI_TEXT);
         gfx_text_box(110, y + 14, 102, 16, ui_math_tr(setting(s, true)), &font_small, UI_VIOLET, GFX_CENTRE);
         gfx_text_box(214, y + 14, 95, 16, ui_math_tr(controls.option == REFERENCE ? "< Off   Save >" : "< / > change"),
                      &font_small, UI_MUTED, GFX_RIGHT);
@@ -392,7 +590,6 @@ static void readings(int a, int b, int top, int bottom) {
         cell(164, y + 15, "dB", W.db[u] == MF_FLOOR || W.db[v] == MF_FLOOR ?
              __builtin_nanf("") : level(v) - level(u), "dB");
     } else if (page == MF_DISTORTION) {
-        gfx_fill(10, y - 16, 302, 15, UI_BG);
         cell(13, y - 15, "THD", R.thd, "%");
         cell(164, y - 15, "THD+N", R.thdn, "%");
         cell(13, y, "SNR", R.snr, "dB");
@@ -406,7 +603,7 @@ static void readings(int a, int b, int top, int bottom) {
         int count = harmonics ? MF_HARMONICS : 5;
         // Keep the selected label readable even when ten harmonics fall in just a few pixels.
         int used[MF_HARMONICS], shown = 0;
-        for (int j = 0; j < count; ++j) {
+        for (int j = 0; j < count && (harmonics || math_pins.labels == M_LABEL_OFF); ++j) {
             int i = (c + j) % count;
             int bin = harmonics ? (int)(R.peak_bin * (i + 1) + 0.5f) : R.peaks[i];
             if (!bin || bin < a || bin >= b) continue;
@@ -420,17 +617,17 @@ static void readings(int a, int b, int top, int bottom) {
         }
         char label[6] = {harmonics ? 'H' : 'P'};
         ui_fmt_fixed(label + 1, c + 1, 0);
-        float f = harmonics ? R.peak_bin * (c + 1) : (float)R.peaks[c];
-        float v = harmonics ? R.harmonic[c] : mf_amplitude(&W, level(R.peaks[c]), unit);
-        bool valid = f > 0 && f < W.n / 2;
-        cell(13, y, label, valid ? hz(f) : __builtin_nanf(""), "Hz");
+        float f = hz(R.peak_bin * (c + 1)), v = R.harmonic[c];
+        bool valid = harmonics ? f > 0 && f < W.rate / 2 : mf_tone(c, &f, &v);
+        cell(13, y, label, valid ? f : __builtin_nanf(""), "Hz");
         cell(164, y, "Amp", valid ? v : __builtin_nanf(""), harmonics ? "dBc" : units[unit]);
         text(13, y + 15, "< Previous     Next >", UI_MUTED);
         cell(164, y + 15, "THD", R.thd, "%");
     } else {
         bool global = k && k >= a && k < b;
         if (!global) k = mf_peak(&W, a, b);
-        if (W.db[k] > MF_FLOOR) marker(k, a, b, top, bottom, "P", UI_ACCENT, false);
+        if (W.db[k] > MF_FLOOR && (math_pins.labels == M_LABEL_OFF || controls.page != MF_PEAK || !global))
+            marker(k, a, b, top, bottom, "P", UI_ACCENT, false);
         float f = global ? R.peak_bin : (float)k;
         float db = global ? R.peak_db : level(k);
         cell(13, y, "Peak", W.db[k] <= MF_FLOOR ? __builtin_nanf("") : hz(f), "Hz");
@@ -440,25 +637,26 @@ static void readings(int a, int b, int top, int bottom) {
     }
 }
 
-void mf_ui_draw(const char *error, bool ready, bool full, bool chooser) {
+void mf_ui_draw(const char *error, bool ready, bool full, bool chooser, int floor, bool cursors, bool pixel_frame) {
     int layout = CFG.fft_layout;
     if (full && layout == MF_OVERLAY) layout = MF_FULL;
     if (layout != MF_OVERLAY) gfx_fill(0, UI_GRID_Y, GFX_W, UI_GRID_H, UI_BLACK);
-    gfx_fill(0, UI_GRID_Y, GFX_W, 15, UI_BG);
     int y = UI_GRID_Y + 2;
     int x = ui_tag(12, y - 1, 14, "FFT", &font_small, UI_VIOLET, UI_BLACK) + 4;
     x = text(x, y, inputs[CFG.fft_source], CFG.fft_source == 2 ? UI_VIOLET : CFG.fft_source == 1 ? UI_CH2 : UI_CH1);
-    x = text(x, y, lengths[CFG.fft_len], UI_TEXT);
-    x = text(x, y, ui_math_windows[CFG.window], UI_MUTED);
-    x = text(x, y, modes[CFG.fft_run], UI_TEXT);
+    if (!cursors || pixel_frame) {
+        x = text(x, y, lengths[CFG.fft_len], UI_TEXT);
+        x = text(x, y, ui_math_windows[CFG.window], UI_MUTED);
+    }
+    if (!cursors || pixel_frame || CFG.fft_run) x = text(x, y, modes[CFG.fft_run], UI_TEXT);
     x = text(x, y, units[CFG.fft_unit], UI_VIOLET);
     if (!ready || error) {
         text(14, 75, error ? error : "Waiting for record", UI_ACCENT);
         if (controls.setup) {
             char s[32];
             gfx_fill(10, UI_KEYS_Y - 18, 302, 18, UI_PANEL);
-            text(13, UI_KEYS_Y - 15, options[controls.option], UI_TEXT);
-            text(125, UI_KEYS_Y - 15, setting(s, false), UI_VIOLET);
+            gfx_text(13, UI_KEYS_Y - 15, ui_math_tr(options[controls.option]), &font_small, UI_TEXT);
+            gfx_text(125, UI_KEYS_Y - 15, ui_math_tr(setting(s, false)), &font_small, UI_VIOLET);
         }
         return;
     }
@@ -467,15 +665,34 @@ void mf_ui_draw(const char *error, bool ready, bool full, bool chooser) {
     if (R.clipped) text(x, y, "CLIP", UI_RED);
     else if (W.compare) text(x, y, W.ref_first == a && W.ref_end == b ? "REF" : "REF?", UI_MUTED);
     else if (CFG.fft_track) text(x, y, "Track", UI_GREEN);
-    if (layout == MF_SPLIT) draw_overview();
+    if (layout == MF_SPLIT) draw_overview(pixel_frame);
     bool focus = (full || math_panel_active()) && !chooser;
     int top = layout == MF_SPLIT ? 81 : 36;
-    int base = UI_KEYS_Y - (focus ? 49 : 19);
+    bool plain = !chooser && !controls.setup && controls.page == MF_PEAK;
+    int pins = plain ? math_pin_height(true) : 0;
+    // The user-selected readouts replace the default two rows. The peak
+    // is already on the plot and Bin / Span are themselves pinnable.
+    int base = (focus ? UI_KEYS_Y : floor) - (focus && !pins ? 49 : 19) - pins;
     if (focus && !controls.setup && controls.page == MF_DISTORTION) base -= 15;
     bool water = focus && !controls.setup && controls.page == MF_WATERFALL;
+    if (base < top + 15) { top = 36; gfx_fill(10, 34, 302, 46, UI_BLACK); }
     int bottom = base - 1 - (water ? MF_ROWS : 0);
-    graph(a, b, top, bottom, layout == MF_OVERLAY);
-    if (water) waterfall(bottom + 1);
-    axis(a, b, base);
-    if (focus) readings(a, b, top, bottom);
+    bool compact = !focus && !chooser && floor < UI_KEYS_Y - 1;
+    graph(a, b, top, bottom, layout == MF_OVERLAY, compact, pixel_frame);
+    if (water) waterfall(bottom + 1, pixel_frame);
+    axis(a, b, base, cursors && !pixel_frame);
+    if (focus && !pins) readings(a, b, top, bottom);
+    bool list = focus && !controls.setup && controls.page == MF_LIST;
+    if (!cursors && math_pins.labels != M_LABEL_OFF && (plain || list)) {
+        // Each two-line label can take several hundred of the stock LCD's
+        // 8192 colour runs. Reserve room for the reference and readout rows.
+        int limit = NUM(R.peaks);
+        if (!pixel_frame) {
+            if ((compact && (pins || floor <= UI_KEYS_Y - 1 - 2 * UI_STRIP_H)) || (pins && (focus || W.compare))) limit = 1;
+            else if (pins || W.compare || layout == MF_SPLIT) limit = 2;
+            else if (focus || floor != UI_KEYS_Y - 1) limit = 3;
+        }
+        peak_labels(a, b, top, bottom, layout != MF_OVERLAY && !CFG.position[0], list, limit, pixel_frame);
+    }
+    if (pins) math_pin_draw(true, focus ? UI_KEYS_Y : floor);
 }

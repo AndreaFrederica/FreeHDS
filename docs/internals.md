@@ -529,6 +529,16 @@ square 4 divisions tall passes the limit from about 10 periods on the screen, 2 
 generator's preview of a host's table passes it from about 8 to 64 cycles in the table. Our gateware stores all
 19,200 words (`frame_store.v`), so it has no such limit.
 
+The scope caches the display capability at initialization. The FreeHDS IDs, READY and supported
+map version select the full pixel store even if the optional feature bits are zero. Loss of setup
+clears it until the backend initializes successfully again. The scope view carries that decision
+through all five bands. Math skips the stock run limits on curves, references, FFT labels and
+measurement rows on this backend. Both paths still check available space and avoid label collisions.
+On stock, when math pins share the screen with a toast, the toast takes the footer temporarily.
+The scope reserves a row for the live meter reading before placing math pins. FreeHDS can also
+fit meter statistics and a trend into the remaining space. Wide min/max envelopes still use
+extrema to keep the trace visible. Only the stock overlay has a colour-run budget.
+
 **Redraw cadence.** The frame is redrawn only when what it shows changes (keys, menus, SCPI, the FPGA's state, the 2 Hz
 measurements), checked every 10 ms and sent at most 20 times a second as a full frame (10 until 2026-12-02, 30 until 2026-12-10). The traces are
 the FPGA's own and come faster (the owner's bench script `fpgarate.py`, 2026-12-02, Auto free-running, every screen read-back new): about

@@ -2062,6 +2062,9 @@ SLOW static void fh_init(void) {
     fh.ref_idx = 0xFFFFU;  // a core-only reset may find REF_IDX anywhere
     uint16_t version = fpga_read(R_VERSION);
     fh.off = version != MAP_VERSION || BENCH_LOCKED;
+    // Map 1's frame_store holds 19,200 words even on early builds with
+    // no optional FEATURES. Never infer the display from the MCU or BIOS.
+    sc.pixel_frame = !fh.off;
     if (fh.off) {
         fh.down = down;  // the clock lost again meanwhile: not up yet, so gwfault.c goes on
         log_printf("FreeHDS gateware map %u, this build drives %u: left locked, nothing written", version,

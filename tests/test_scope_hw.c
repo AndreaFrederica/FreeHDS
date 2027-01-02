@@ -33,6 +33,7 @@ static bool logged_ours;
 
 static uint32_t clock_ms;  // a millisecond a call; a test may jump it
 static uint16_t acq_status;  // ours: ACQ_STATUS (1A)
+static uint16_t map_version = 1;
 uint32_t board_millis(void) { return clock_ms++; }
 void board_watchdog_feed(void) {}
 void log_printf(const char *fmt, ...) { logged_ours = logged_ours || strstr(fmt, "FreeHDS gateware") != NULL; }
@@ -46,7 +47,7 @@ void fpga_write(uint8_t r, uint16_t v) {
 uint16_t fpga_read(uint8_t r) {
     if (nreads < sizeof reads) reads[nreads] = r;
     nreads++;
-    if (ids[2] == 1 && (r == 0x05 || r == 0x1A)) return r == 0x05 ? 1 : acq_status;  // ours: map 1, the capture's state
+    if (ids[2] == 1 && (r == 0x05 || r == 0x1A)) return r == 0x05 ? map_version : acq_status;
     return r == 0x00 ? ids[0] : r == 0x04 ? ids[1] : r == 0x49 ? ids[2] : r == 0x3B || r == 0x4E ? 1 : 0;
 }
 
@@ -467,13 +468,13 @@ int main(int argc, char **argv) {
     for (unsigned i = 0; i < sizeof others / sizeof others[0]; i++) {
         CHECK(!scope_hw_ours(others[i][0], others[i][1], others[i][2]));
     }
-    CHECK(scope_hw == &scope_hw_stock);  // before the choice too: calls before scope_init
+    CHECK(scope_hw == &scope_hw_stock && !scope_has_pixel_frame());  // before the choice too
 
     ids[0] = 0x4648;  // our IDs but READY 0: stock's boot
     ids[1] = 0x4453;
     scope_init();
     CHECK(nreads >= 3 && reads[0] == 0x00 && reads[1] == 0x04 && reads[2] == 0x49);
-    CHECK(scope_hw == &scope_hw_stock && !logged_ours);
+    CHECK(scope_hw == &scope_hw_stock && !logged_ours && !scope_has_pixel_frame());
     struct scope_window w;
     memset(&w, 0x55, sizeof w);
     scope_window(&w);
@@ -499,6 +500,23 @@ int main(int argc, char **argv) {
 
     rate_table();
     cuts();
+
+    // No optional FEATURES bits are required. A missing or incompatible
+    // image must never retain the previous map's pixel-frame capability.
+    scope_init();
+    unsigned before = nreads;
+    CHECK(scope_has_pixel_frame() && nreads == before);
+    scope_down();
+    CHECK(!scope_has_pixel_frame());
+    map_version = 2;
+    scope_restore();
+    CHECK(!scope_has_pixel_frame());
+    map_version = 1;
+    scope_restore();
+    CHECK(scope_has_pixel_frame());
+    ids[0] = 0;
+    scope_init();
+    CHECK(!scope_has_pixel_frame());
 
     printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

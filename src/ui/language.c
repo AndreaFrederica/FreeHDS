@@ -33,8 +33,8 @@ static const char *const math_words[] __attribute__((section(".math_zh.index")))
 #undef MATH_WORD
 #undef MATH_JOIN_
 
-const char *ui_math_tr(const char *s) {
-    if (ui_language != UI_ZH_CN || !s || !*s) return s;
+static const char *math_chinese(const char *s) {
+    if (!s || !*s) return s;
 #ifdef EXTERNAL_FONTS
     if (!fontstore_ready()) return s;
 #endif
@@ -47,6 +47,18 @@ const char *ui_math_tr(const char *s) {
         else lo = mid + 1;
     }
     return s;
+}
+
+const char *ui_math_tr(const char *s) {
+    return ui_language == UI_ZH_CN ? math_chinese(s) : s;
+}
+
+static bool chinese_readouts(void) {
+    return ui_readout_language == READOUT_SYSTEM ? ui_language == UI_ZH_CN : ui_readout_language == READOUT_ZH_CN;
+}
+
+const char *ui_math_readout_label(const char *s) {
+    return chinese_readouts() ? math_chinese(s) : s;
 }
 
 static const char *const labels[] = {
@@ -113,8 +125,7 @@ const char *ui_tr(const char *label) {
 }
 
 const char *ui_readout_label(const char *label) {
-    bool chinese = ui_readout_language == READOUT_SYSTEM ? ui_language == UI_ZH_CN : ui_readout_language == READOUT_ZH_CN;
-    if (!chinese || !label) return label;
+    if (!chinese_readouts() || !label) return label;
     return !strcmp(label, "Vpp") ? chinese_label("Peak-peak") : chinese_label(label);
 }
 
