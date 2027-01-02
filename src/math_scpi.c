@@ -3,6 +3,7 @@
 #include "math_panel.h"
 #include "modes.h"
 #include "res.h"
+#include "refs_app.h"
 #include "scope_ui.h"
 #include "scope_workspace.h"
 #include "ui/menu_scope.h"
@@ -199,6 +200,14 @@ int math_set(const scpi_req_t *req) {
         } else W.compare = false;
         scope_ui_redraw();
         return SCPI_OK;
+    case MQ_SAVE: {
+        if (!integer(&p, 1, REF_SLOTS, &a) || *p) return RANGE;
+        if (!ready() || fft() || !math_cfg.expr[k].op || !math_raw_available()) return NO_DATA;
+        const char *error = math_save_reference((unsigned)a - 1, (unsigned)k);
+        if (error) return !strcmp(error, "Busy - retry") ? BUSY : SCPI_ERR_EXEC;
+        scope_ui_redraw();
+        return SCPI_OK;
+    }
     case MQ_ALIGN:
         if (!integer(&p, 0, 1, &a) || *p) return RANGE;
         if (!ready() || fft() || !math_auto_align(a != 0)) return NO_DATA;
@@ -327,12 +336,18 @@ int math_query(const scpi_req_t *req, scpi_out_t *out) {
     struct mx_formula f = c->expr[k];
     switch (cmd) {
     case MQ_CAP:
-        scpi_out_str(out, "MATH1,2,300,4096,MTH1,FFT1,FFT2,MTR1");
+        scpi_out_str(out, "MATH1,2,300,4096,MTH1,FFT1,FFT2,MTR1,REF4");
         return SCPI_OK;
     case MQ_STATE:
         scpi_out_str(out, !c->enabled ? "OFF" : modes_current() != MODE_SCOPE ? "INACTIVE" :
                      ready() ? fft() ? "FFT" : "TIME" : analysis_math_error() ? "ERROR" : "WAIT");
         if (c->enabled && analysis_math_error()) { comma(out); scpi_out_str(out, analysis_math_error()); }
+        return SCPI_OK;
+    case MQ_SLOTS:
+        for (unsigned n = 0; n < REF_SLOTS; ++n) {
+            if (n) comma(out);
+            scpi_out_str(out, refs_app_origin(n));
+        }
         return SCPI_OK;
     case MQ_OPS:
         for (int i = 0; i < MX_COUNT; ++i) {

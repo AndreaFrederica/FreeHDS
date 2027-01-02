@@ -635,7 +635,7 @@ static void test_refs_ours(void) {
     for (unsigned n = 0; n < 3; n++) {
         int8_t pts[REF_POINTS];
         memset(pts, (int)(20 * n) - 20, sizeof pts);
-        struct ref_info i = {0, 1, 4, 0, 9, 0, 0, 0, 0};
+        struct ref_info i = {0, 1, 4, 0, 9, 0, 0, 0, 0, 0};
         CHECK(refs_save(n, &i, pts) == REF_OK, "R%u saved", n + 1);
         refs_app_show(n, true);
     }
@@ -1278,7 +1278,7 @@ static void test_fine_vdiv(void) {
     sk_cursors_set(false);
 
     // R1 taken at 2.1 V/div from the 5 V range at +10: fixed, magnified about its 0 V; following, by the volts
-    struct ref_info i = {0, 1, 8, 0, 9, 10, 0, 0, (uint16_t)vdiv_code(true, 2100000)};
+    struct ref_info i = {0, 1, 8, 0, 9, 10, 0, 0, 0, (uint16_t)vdiv_code(true, 2100000)};
     int8_t pts[REF_POINTS] = {0};
     CHECK(refs_save(0, &i, pts) == REF_OK, "R1");
     float gain;
@@ -1802,7 +1802,13 @@ static void test_math_link(void) {
     CHECK(SCPI_REGISTER(commands), "MATH commands");
     may_read = true;
     scope_ui_set_setting(UI_DEC_PROTO, DECODE_OFF);
-    query_math("MATH:CAP?", "MATH1,2,300,4096");
+    query_math("MATH:CAP?", "MATH1,2,300,4096,MTH1,FFT1,FFT2,MTR1,REF4");
+    for (unsigned n = 0; n < REF_SLOTS; ++n) refs_app_clear(n);
+    query_math("MATH:REF?", "EMPTY,EMPTY,EMPTY,EMPTY");
+    execute_math("MATH:SAVE 1", -230);
+    execute_math("MATH:SAVE 0", -222);
+    execute_math("MATH:SAVE 5", -222);
+    execute_math("MATH:SAVE 2,1", -222);
     query_math("MATH:OPER?", "OFF,FFT,ADD,SUB,AVG,ENV,RSUB,MUL,DIV");
     query_math("MATH:STAT?", "OFF");
     execute_math("MATH:EXPR SUB,ABS,1", 0);
@@ -1845,6 +1851,8 @@ static void test_math_link(void) {
     frame();
     execute_math("MATH:POW?", 0);
     execute_math("MATH:AUTO", 0);
+    execute_math("MATH:SAVE 1", SCPI_ERR_EXEC);
+    CHECK(!refs_valid(0), "non-voltage results cannot be stored as volts");
     execute_math("MATH:EXPR SUB,OFF,1", 0);
     execute_math("MATH2:EXPR LP,OFF,2", 0);
     execute_math("MATH:PAR 1,0,1,1000,0.707,1,0,0,5,0,1,0", 0);
@@ -1852,6 +1860,56 @@ static void test_math_link(void) {
     frame();
     query_math("MATH:STAT?", "TIME");
     execute_math("MATH:ALIG?", 0);
+    may_read = false;
+    execute_math("MATH:SAVE 1", -221);
+    CHECK(!refs_valid(0), "busy save did not alter the reference");
+    may_read = true;
+    execute_math("MATH:SAVE 1", 0);
+    execute_math("MATH2:SAVE 4", 0);
+    query_math("MATH:REF?", "M1,EMPTY,EMPTY,M2");
+    query_math("MATH:REFERENCES?", "M1,EMPTY,EMPTY,M2");
+    char saved_message[32];
+    refs_app_text(saved_message, 3, REF_OK, true);
+    CHECK(!strncmp(saved_message, "Saved R4: M2 ", 13), "saved M2 origin: %s", saved_message);
+    CHECK(!refs_app_shown(3) && !refs_app_follows(3), "a saved result is a fixed, hidden reference");
+    struct ref_info stored;
+    CHECK(refs_info(3, &stored) && stored.ch == 2 && stored.math == 2, "M2 provenance and follow target");
+    float scale = (float)scope_range_mv(stored.range) * 0.001f / 25;
+    for (unsigned i = 0; i < stored.probe; ++i) scale *= 10;
+    for (int x = 0; x < MX_COLS; ++x) {
+        struct mx_span v = scope_work.math.dsp.lane[1].span[x];
+        CHECK(__builtin_fabsf(v.hi - ref_pts[3][x * 2] * scale) <= 0.501f * scale &&
+              __builtin_fabsf(v.lo - ref_pts[3][x * 2 + 1] * scale) <= 0.501f * scale, "reference quantization at %d", x);
+    }
+    unsigned signature = refs_signature();
+    struct mx_lane *target = &scope_work.math.dsp.lane[1];
+    target->stats.flags |= MX_CLIP;
+    execute_math("MATH2:SAVE 1", SCPI_ERR_EXEC);
+    target->stats.flags = 0;
+    struct mx_span saved_span = target->span[11];
+    target->span[11] = (struct mx_span){10, -10};
+    execute_math("MATH2:SAVE 1", SCPI_ERR_EXEC);
+    target->span[11] = (struct mx_span){0, 1e7f};
+    execute_math("MATH2:SAVE 1", SCPI_ERR_EXEC);
+    target->span[11] = saved_span;
+    CHECK(refs_signature() == signature, "all refused saves retain the old slot");
+    execute_math("MATH:PAR 1,0,1,1000,0.707,1,0,0,5,0,4,0", 0);
+    execute_math("MATH:EXPR REF,OFF,1", 0);
+    frame();
+    query_math("MATH:STAT?", "TIME");
+    for (int x = 0; x < MX_COLS; ++x) {
+        float midpoint = (ref_pts[3][x * 2] + ref_pts[3][x * 2 + 1]) * scale * 0.5f;
+        CHECK(__builtin_fabsf(math_value(0, x) - midpoint) < scale * 0.001f, "M2 -> R4 -> M1 column %d", x);
+    }
+    ref_inf[3].hoff++;
+    ++ref_sig;
+    frame();
+    query_math("MATH:STAT?", "ERROR,REF missing or time mismatch");
+    ref_inf[3].hoff--;
+    ++ref_sig;
+    execute_math("MATH:EXPR SUB,OFF,1", 0);
+    execute_math("MATH:PAR 1,0,1,1000,0.707,1,0,0,5,0,1,0", 0);
+    frame();
     may_read = false;
     execute_math("MATH:RAW?", -230);
     may_read = true;

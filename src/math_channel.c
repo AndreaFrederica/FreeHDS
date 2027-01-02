@@ -1,6 +1,8 @@
 #include "math_channel.h"
 #include "scope_workspace.h"
-#include "refs.h"
+#include "refs_app.h"
+#include "res.h"
+#include "analysis.h"
 #include "timebase.h"
 #include "hot.h"
 #include <string.h>
@@ -258,6 +260,8 @@ const char *math_capture(unsigned previous) {
     REC.segment = seg.shown;
     REC.trigger = (float)w.trig;
     REC.stops = si.stops;
+    REC.timebase = si.timebase;
+    REC.hoff = scope_hoff();
     REC.stride = stride;
     REC.start16 = start;
     REC.ref_pos = ref_pos;
@@ -355,10 +359,64 @@ bool math_raw_available(void) {
             (c.on && (c.rec_pos != REC.rec_pos[k] || c.rec_range != REC.rec_range[k]))) return false;
     }
     return !si.running && !si.stopping && si.stops == REC.stops && seg.shown == REC.segment &&
+        si.timebase == REC.timebase && scope_hoff() == REC.hoff &&
         scope_has_record() && !w.roll && !w.peak && w.len >= REC.first + REC.length &&
         REC.stride && (float)w.rate_hz == REC.rate && (float)w.trig == REC.trigger &&
         (w.col16 ? w.start16 : (int64_t)w.start * 65536) == REC.start16 &&
         (w.col16 ? w.col16 : w.step * 65536U) == REC.stride;
+}
+
+// R1..R4 use one signed 8-bit (high, low) pair per column. Choose the
+// smallest legacy scale that fits the entire envelope, independently of
+// the user's zoom. Never wrap a result or silently turn gaps into zeroes.
+SLOW const char *math_save_reference(unsigned slot, unsigned lane) {
+    if (slot >= REF_SLOTS || lane >= MX_LANES || !analysis_math_ready() || math_cfg.expr[0].op == MX_FFT ||
+        !math_cfg.expr[lane].op || !math_raw_available()) return "Stop on a valid trace";
+    if (!res_record_may_read()) return "Busy - retry";
+    const struct mx_lane *l = &DSP.lane[lane];
+    if (l->stats.unit != MX_V) return "Voltage traces only";
+    if (!l->stats.n || l->stats.flags) return "Gaps or clipping";
+    float peak = 0;
+    for (unsigned x = 0; x < MX_COLS; ++x) {
+        struct mx_span v = l->span[x];
+        if (!OK(v.lo) || !OK(v.hi) || v.lo > v.hi) return "Gaps or clipping";
+        if (ABS(v.lo) > peak) peak = ABS(v.lo);
+        if (ABS(v.hi) > peak) peak = ABS(v.hi);
+    }
+    unsigned probe = 0, range = 0, factor = 1;
+    float div;
+    for (;;) {
+        div = (float)(scope_range_mv(range) * factor) * 0.001f;
+        if (peak <= 4 * div) break;
+        if (++range == 10) {
+            if (++probe == 4) return "Outside REF range";
+            factor *= 10;
+            range = 7;  // 2 V/div at the BNC, after the preceding 10 V/div step
+        }
+    }
+    int8_t *pts = deep_buffer();
+    int lo = 127, hi = -128;
+    for (unsigned x = 0; x < MX_COLS; ++x) {
+        for (unsigned j = 0; j < 2; ++j) {
+            float y = (j ? l->span[x].lo : l->span[x].hi) * (25 / div);
+            int count = (int)(y + (y < 0 ? -0.5f : 0.5f));
+            if (count < lo) lo = count;
+            if (count > hi) hi = count;
+            pts[2 * x + j] = (int8_t)count;
+        }
+    }
+    if (lo == hi && ((peak && !hi) || l->stats.min != l->stats.max)) return "Outside REF range";
+    struct ref_info info = {
+        .ch = (uint8_t)(DSP.formula[lane].source + 1), .math = (uint8_t)(lane + 1),
+        .range = (uint8_t)range, .probe = (uint8_t)probe, .hoff = REC.hoff,
+        .timebase = (uint8_t)timebase_nearest(REC.timebase),
+        .tb_fine = timebase_is_fine(REC.timebase) ? (uint16_t)REC.timebase : 0,
+    };
+    enum ref_result result = refs_save(slot, &info, pts);
+    if (result != REF_OK) return result == REF_BUSY ? "Busy - retry" : "Save failed";
+    refs_app_set_follow(slot, false);
+    refs_app_show(slot, false);  // enabling a duplicate under M would hide the comparison
+    return NULL;
 }
 
 bool math_raw_chunk(int8_t *scratch, unsigned offset, unsigned count, uint8_t *out) {

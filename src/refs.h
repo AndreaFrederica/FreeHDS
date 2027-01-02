@@ -21,6 +21,7 @@ struct ref_info {
     uint8_t probe;     // index of 1X, 10X, 100X, 1000X
     uint8_t timebase;  // timebase.c's index: a fine one's nearest
     int16_t pos;       // counts, 25 per division
+    uint8_t math;      // 0 for CH, 1/2 for a voltage M trace. Header byte 13 was zero in earlier records.
     int32_t hoff;      // horizontal position, columns
     uint16_t tb_fine;  // a fine timebase (timebase.h), else 0; header bytes 24-25, which older builds write as 0
     uint16_t v_fine;   // a fine V/div it was taken at (vdiv_code), else 0; bytes 26-27 the same way. The points are

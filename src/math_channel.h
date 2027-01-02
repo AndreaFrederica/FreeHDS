@@ -23,7 +23,8 @@ struct math_record {
     int8_t reference[2 * MX_COLS];
     struct mx_alignment align;
     float div[2], seconds, origin, rate;
-    unsigned first, length, stride, stops;
+    unsigned first, length, stride, stops, timebase;
+    int32_t hoff;
     int64_t start16;
     float ref_scale, trigger;
     int ref_pos;
@@ -47,5 +48,7 @@ bool math_auto_align(bool match);
 float math_value(int lane, int column);
 unsigned math_export(void);
 bool math_raw_available(void);
+// Hold a complete, stopped voltage envelope. NULL means success.
+const char *math_save_reference(unsigned slot, unsigned lane);
 bool math_raw_chunk(int8_t *scratch, unsigned offset, unsigned count, uint8_t *out);
 #endif

@@ -5,7 +5,7 @@
 enum math_request {
     MQ_CAP, MQ_STATE, MQ_OPS, MQ_EXPR, MQ_VIEW, MQ_DISPLAY, MQ_PARAM, MQ_PAGE, MQ_MARK,
     MQ_MEAS, MQ_POWER, MQ_EVENTS, MQ_ALIGN, MQ_AUTO, MQ_RESET, MQ_RAW,
-    MQ_SETUP, MQ_RANGE, MQ_REF, MQ_PEAKS, MQ_HARMONICS, MQ_SPECTRUM
+    MQ_SETUP, MQ_RANGE, MQ_REF, MQ_PEAKS, MQ_HARMONICS, MQ_SPECTRUM, MQ_SAVE, MQ_SLOTS
 };
 
 int math_set(const scpi_req_t *req);
@@ -28,6 +28,8 @@ int math_query(const scpi_req_t *req, scpi_out_t *out);
     {":MATH:ALIGn", math_set, math_query, (void *)MQ_ALIGN}, \
     {":MATH#:AUTO", math_set, NULL, (void *)MQ_AUTO}, \
     {":MATH:RESet", math_set, NULL, (void *)MQ_RESET}, \
+    {":MATH#:SAVE", math_set, NULL, (void *)MQ_SAVE}, \
+    {":MATH:REFerences", NULL, math_query, (void *)MQ_SLOTS}, \
     {":MATH:RAW", NULL, math_query, (void *)MQ_RAW}, \
     {":MATH:FFT:SETup", math_set, math_query, (void *)MQ_SETUP}, \
     {":MATH:FFT:RANGe", math_set, math_query, (void *)MQ_RANGE}, \

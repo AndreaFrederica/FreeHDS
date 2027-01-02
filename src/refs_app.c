@@ -88,7 +88,7 @@ enum ref_result refs_app_save(unsigned n, int ch) {
     int8_t *pts = deep_buffer();
     if (scope_read_screen(ch, pts, REF_POINTS) != (int)REF_POINTS) return REF_FAILED;
     struct ref_info i = {0, (uint8_t)ch, c.rec_range, (uint8_t)sk_probe_idx(&c), (uint8_t)timebase_nearest(si.timebase),
-                         c.rec_pos, scope_hoff(), (uint16_t)(timebase_is_fine(si.timebase) ? si.timebase : 0U),
+                         c.rec_pos, 0, scope_hoff(), (uint16_t)(timebase_is_fine(si.timebase) ? si.timebase : 0U),
                          (uint16_t)(c.rec_uv == vdiv_step_uv(c.rec_range) ? 0U : vdiv_code(true, c.rec_uv))};
     enum ref_result r = refs_save(n, &i, pts);
     if (r == REF_OK) refs_app_show(n, true);
@@ -99,6 +99,13 @@ enum ref_result refs_app_clear(unsigned n) {
     enum ref_result r = refs_clear(n);
     if (r == REF_OK) refs_app_show(n, false);
     return r;
+}
+
+const char *refs_app_origin(unsigned n) {
+    struct ref_info i;
+    if (!refs_info(n, &i)) return "EMPTY";
+    if (i.math) return i.math == 2 ? "M2" : "M1";
+    return i.ch == 2 ? "CH2" : "CH1";
 }
 
 static void cat(char *buf, const char *s) {
@@ -116,7 +123,7 @@ void refs_app_text(char *buf, unsigned n, enum ref_result r, bool saved) {
         cat(buf, "Saved ");
         cat(buf, tag);
         cat(buf, ":");
-        cat(buf, ch);
+        cat(buf, i.math ? i.math == 2 ? " M2" : " M1" : ch);
         cat(buf, " ");
         uint32_t uv = ref_uv(&i);
         bool step = uv == vdiv_step_uv(i.range);
@@ -279,6 +286,8 @@ static int q_setup(const scpi_req_t *req, scpi_out_t *out) {
         scpi_out_str(out, "NONE");
         return SCPI_OK;
     }
+    // Keep the setup schema for readers using CH as the Follow target.
+    // MATH:REF? identifies voltage results stored by the math editor.
     scpi_out_str(out, i.ch == 2 ? "CHAN2," : "CHAN1,");
     scpi_out_sci(out, (double)((float)scope_range_mv(i.range) * 1e-3f * (float)probe_of(&i)), 3);
     scpi_out_str(out, ",");

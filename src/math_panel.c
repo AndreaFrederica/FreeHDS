@@ -22,12 +22,12 @@ enum parameter {
     PARAM_COUNT
 };
 enum action {
-    LAYOUT, SECOND, REFERENCE, COMPARE, SAVE, ALIGN, MATCH, FIND, FULL, RESET, ACTION_COUNT
+    LAYOUT, SECOND, REFERENCE, COMPARE, SAVE, SAVE_MATH, ALIGN, MATCH, FIND, FULL, RESET, ACTION_COUNT
 };
 
 static struct {
     bool focus, fine, dirty;
-    uint8_t lane, page, edit, param, action, cursor;
+    uint8_t lane, page, edit, param, action, cursor, target;
     int16_t x[2];
     const char *notice;
 } ui = {.x = {80, 220}};
@@ -40,7 +40,7 @@ static const char *const parameters[] = {
     "Shift B", "Reference", "Find", "Threshold"
 };
 static const char *const actions[] = {
-    "Layout", "Second trace", "Reference", "Compare A", "Save source", "Align time", "Match gain + time",
+    "Layout", "Second trace", "Reference", "Compare A", "Save source", "Save math", "Align time", "Match gain + time",
     "Find events", "Full screen", "Reset math"
 };
 static const char *const slots[] = {"R1", "R2", "R3", "R4"};
@@ -92,7 +92,12 @@ void math_panel_page(int page) {
     ui.notice = NULL;
     ui.dirty = true;
 }
-void math_panel_tools(void) { ui.edit = EDIT_TOOLS; ui.notice = NULL; ui.dirty = true; }
+void math_panel_tools(void) {
+    ui.target = math_cfg.params.ref;
+    ui.edit = EDIT_TOOLS;
+    ui.notice = NULL;
+    ui.dirty = true;
+}
 
 static bool has_op(int op) { return selected()->op == op || selected()->post == op; }
 
@@ -239,7 +244,9 @@ static void execute(bool full) {
         edit_params();
         analysis_math_restart();
         break;
-    case SAVE: ui.edit = EDIT_CONFIRM; break;
+    case SAVE: case SAVE_MATH:
+        ui.edit = EDIT_CONFIRM;
+        break;
     case ALIGN: case MATCH:
         if (!can_read() || !math_auto_align(ui.action == MATCH)) { ui.notice = "Stop with two similar inputs"; return; }
         if (ui.action == MATCH) math_change_op(ui.lane, MX_MATCH);
@@ -267,11 +274,16 @@ static bool editor_key(int key, bool full, int d) {
     bool horiz = key == KEY_LEFT || key == KEY_RIGHT;
     if (ui.edit == EDIT_CONFIRM) {
         if (key == KEY_F4) {
-            enum ref_result r = res_record_may_read() ? refs_app_save(math_cfg.params.ref, selected()->source + 1) : REF_BUSY;
-            ui.notice = r == REF_OK ? "Reference saved" : r == REF_BUSY ? "Busy - retry" : "Save failed";
+            if (ui.action == SAVE_MATH) {
+                ui.notice = math_save_reference(ui.target, ui.lane);
+                if (!ui.notice) ui.notice = "Reference saved";
+            } else {
+                enum ref_result r = res_record_may_read() ? refs_app_save(ui.target, selected()->source + 1) : REF_BUSY;
+                ui.notice = r == REF_OK ? "Reference saved" : r == REF_BUSY ? "Busy - retry" : "Save failed";
+            }
             ui.edit = EDIT_NONE;
         } else if (key == KEY_F1) ui.edit = EDIT_NONE;
-        else if (arrow) math_cfg.params.ref = (uint8_t)cycle(math_cfg.params.ref, d, 4);
+        else if (arrow) ui.target = (uint8_t)cycle(ui.target, d, 4);
     } else if (ui.edit == EDIT_FUNCTION) {
         if (arrow) change_op(d, horiz);
         else if (key == KEY_F1 || key == KEY_F2) change_op(key == KEY_F1 ? -1 : 1, true);
@@ -369,9 +381,10 @@ static void card_labels(ui_key_t k[4], bool full) {
         k[3] = (ui_key_t){tools ? "Action" : "Trace", tools ? "Apply" : "Done", UI_GREEN, true};
         if (ui.edit == EDIT_CONFIRM) {
             k[0] = (ui_key_t){"Back", "Cancel", UI_TEXT, true};
-            k[1] = (ui_key_t){"Input", source(), UI_CH1, true};
-            k[2] = (ui_key_t){"To", slots[math_cfg.params.ref], c, true};
-            k[3] = (ui_key_t){"Confirm", "Save", UI_RED, true};
+            k[1] = ui.action == SAVE_MATH ? (ui_key_t){"Trace", ui.lane ? "M2" : "M1", c, true} :
+                (ui_key_t){"Input", source(), selected()->source ? UI_CH2 : UI_CH1, true};
+            k[2] = (ui_key_t){"To", slots[ui.target], c, true};
+            k[3] = (ui_key_t){"Confirm", "Save", refs_valid(ui.target) ? UI_RED : UI_GREEN, true};
         }
         return;
     }
@@ -448,10 +461,20 @@ static void edit_strip(void) {
         name = actions[ui.action];
         value = ui.action == LAYOUT ? layouts[cycle(math_cfg.hide, 1, 4)] :
                 ui.action == SECOND ? (dual() ? "Remove M2" : "Add M2") :
-                ui.action == SAVE || ui.action == COMPARE || ui.action == REFERENCE ? slots[math_cfg.params.ref] : "";
+                ui.action == COMPARE || ui.action == REFERENCE ? slots[math_cfg.params.ref] :
+                ui.action == SAVE || ui.action == SAVE_MATH ? slots[ui.target] : "";
         hint = "Up/Dn select";
     } else if (ui.edit == EDIT_CONFIRM) {
-        name = "Overwrite reference?"; value = slots[math_cfg.params.ref]; hint = "< / > slot";
+        bool used = refs_valid(ui.target);
+        name = used ? "Overwrite reference?" : actions[ui.action];
+        value = slots[ui.target];
+        if (used) {
+            strcpy(text, value);
+            strcat(text, "  ");
+            strcat(text, refs_app_origin(ui.target));
+            value = text;
+        }
+        hint = "< / > slot";
     }
     if (!name) return;
     gfx_fill(5, y, 310, 18, UI_PANEL);

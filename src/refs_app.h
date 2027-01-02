@@ -13,6 +13,8 @@
 // (res_record_may_read) unless it runs inside a command.
 enum ref_result refs_app_save(unsigned n, int ch);
 enum ref_result refs_app_clear(unsigned n);   // and hidden
+// Stable source names shared by the overwrite prompt and MATH:REF?.
+const char *refs_app_origin(unsigned n);
 // "Saved R1: CH1 1V 100us", "R1: busy, try again", ...; BUF of 32 bytes
 void refs_app_text(char *buf, unsigned n, enum ref_result r, bool saved);
 

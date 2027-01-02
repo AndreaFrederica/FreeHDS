@@ -50,13 +50,13 @@ static void fresh(void) {
     idle();
 }
 
-static struct ref_info info(uint8_t ch, uint8_t range) { return (struct ref_info){0, ch, range, 1, 13, -50, 7, 0, 0}; }
+static struct ref_info info(uint8_t ch, uint8_t range) { return (struct ref_info){0, ch, range, 1, 13, -50, 0, 7, 0, 0}; }
 
 // Reference N holds the points of SEED and INFO's fields
 static bool holds(unsigned n, unsigned seed, uint8_t ch, uint8_t range) {
     make(seed);
     struct ref_info i;
-    if (!refs_info(n, &i) || i.ch != ch || i.range != range || i.probe != 1 || i.timebase != 13 || i.pos != -50 || i.hoff != 7) {
+    if (!refs_info(n, &i) || i.ch != ch || i.range != range || i.probe != 1 || i.timebase != 13 || i.pos != -50 || i.math || i.hoff != 7) {
         return false;
     }
     memset(got, 0, sizeof got);
@@ -102,6 +102,21 @@ static void basics(void) {
     CHECK(refs_info(2, &b) && b.tb_fine == 0x8D5B && b.v_fine == 0x7E5 && b.range == 8);
     idle();
     CHECK(save(2, 2, 2, 3) == REF_OK && refs_info(2, &b) && b.tb_fine == 0 && b.v_fine == 0 && refs_info(0, &a));
+    // The new provenance byte occupies formerly zero padding. CH stays a
+    // valid legacy Follow target, and returning to physical clears the tag.
+    idle();
+    a = info(1, 6);
+    a.math = 2;
+    make(4);
+    CHECK(refs_save(3, &a, pts) == REF_OK);
+    boot();
+    CHECK(refs_info(3, &b) && b.math == 2 && b.ch == 1 && b.hoff == 7 && b.pos == -50);
+    CHECK(refs_read(3, 0, got, REF_POINTS) && memcmp(got, pts, REF_POINTS) == 0);
+    idle();
+    CHECK(save(3, 8, 2, 4) == REF_OK && holds(3, 8, 2, 4));
+    idle();
+    CHECK(refs_clear(3) == REF_OK);
+    idle();
     // clear: an empty one at once, a full one through its spare, and it stays cleared after a reboot
     idle();
     CHECK(refs_clear(3) == REF_OK && refs_clear(1) == REF_OK && !refs_valid(1) && !refs_read(1, 0, got, 1));

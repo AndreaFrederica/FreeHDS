@@ -272,7 +272,7 @@ int main(void) {
     CHECK(spans_sine(1));
     // R3: a flat line at +60 counts, row 59, saved at CH1's range
     memset(store[2], 60, REF_POINTS);
-    store_info[2] = (struct ref_info){0, 1, 4, 0, 9, 0, 0, 0, 0};
+    store_info[2] = (struct ref_info){0, 1, 4, 0, 9, 0, 0, 0, 0, 0};
     held[2] = true;
     sig++;
     refs_app_show(2, true);
@@ -354,7 +354,7 @@ int main(void) {
 
     // A Single armed turns the trace layer off (LAYERS 1): R1-R3 all on the MCU's frame, the slots hidden
     memset(store[0], -40, REF_POINTS);  // R1 again: a flat line at -40 counts
-    store_info[0] = (struct ref_info){0, 1, 4, 0, 9, 0, 0, 0, 0};
+    store_info[0] = (struct ref_info){0, 1, 4, 0, 9, 0, 0, 0, 0, 0};
     held[0] = true;
     sig++;
     refs_app_show(0, true), refs_app_show(1, true), refs_app_show(2, true);
