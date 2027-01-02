@@ -705,18 +705,21 @@ void usb_poll(void) {
         attached = true;
     }
     if (need_flush) flush();
-    uint32_t now = board_millis();
     if (rd.more && !tx_busy) {  // a reset or halt dropped a streamed reply before its end
         reply_rd_drop(&rd);
         need_more = false;
     }
-    if (tx_busy && tx_ch == &cdc && now - tx_t > CDC_TX_STUCK_MS) {  // nobody reads the serial port: the reply is dropped
-        uint32_t m = irq_lock();
+    // tx_load() also runs in IRQ20. If a packet completes between reading
+    // now and tx_t, a newer timestamp would look like a 49-day timeout.
+    // Sample both and decide whether to cancel under the same short mask.
+    uint32_t guard = irq_lock();
+    uint32_t now = board_millis();
+    if (tx_busy && tx_ch == &cdc && now - tx_t > CDC_TX_STUCK_MS) {
         tx_busy = false;
         need_more = false;
         ep_tx_stat(USBD_EP_CDC, ST_NAK);
-        irq_unlock(m);
     }
+    irq_unlock(guard);
     if (need_more && rd.more) stream_refill();
     if (!configured) return;
     usbfs_poll(now, msc_last_activity(), msc_busy());
