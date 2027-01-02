@@ -86,6 +86,7 @@ const ui_item_t *ui_menu_item(const ui_menu_t *m);  // selected row, NULL when c
 uint32_t ui_menu_state(const ui_menu_t *m);  // depth | editing << 7 | selected row id << 16; 0 when closed
 // Panel between the status bar and the card keys, and the keys for the current row
 void ui_menu_draw(const ui_menu_t *m);
+void ui_menu_draw_preview(const ui_menu_t *m);  // analysis/channel pages with a live trace behind them
 void ui_menu_keys(const ui_menu_t *m, ui_key_t keys[4]);
 // The value text of an item (choice name, ON/OFF, formatted number); BUF holds at least 24 bytes
 const char *ui_menu_value(const ui_menu_t *m, const ui_item_t *it, char *buf);

@@ -78,6 +78,8 @@ void mf_ui_range_changed(void) {
     W.rows = W.head = 0;
     mf_waterfall(&W, a, b);
     if (CFG.fft_track && R.peaks[0]) W.marker[0] = (uint16_t)mf_peak(&W, a, b);
+    for (int i = 0; i < 2; ++i)
+        W.marker[i] = (uint16_t)clamp(W.marker[i], a, b - 1);
 }
 
 static void input(int d) {
@@ -199,7 +201,7 @@ SLOW bool mf_ui_key(int key, unsigned repeat, bool full) {
 }
 
 static int text(int x, int y, const char *s, int colour) {
-    return gfx_text(x, y, s, &font_small, colour) + 5;
+    return gfx_text(x, y, ui_math_tr(s), &font_small, colour) + 5;
 }
 
 static const char *format(char *s, float v, const char *unit) {
@@ -280,21 +282,29 @@ static void graph(int a, int b, int top, int bottom, bool overlay) {
     bool ref = W.compare && W.ref_first == a && W.ref_end == b;
     int limit = controls.page == MF_WATERFALL ? 2 : ref ? 3 : 5;
     int previous = 0;
+    int peak_x = R.peaks[0] && R.peaks[0] >= a && R.peaks[0] < b ? mf_x(R.peaks[0], a, b) : -1000;
+    // At high zoom each bin spans several columns. Reserve enough vertical
+    // runs to join the two slopes of the main lobe even on a noisy floor.
+    int radius = b - a < MF_COLS ? (2 * MF_COLS + b - a - 1) / (b - a) : 0;
+    int extra = 2 * (bottom - top);
     if (!overlay) {
         for (int i = 1; i < 5; ++i) gfx_hdots(12, top + (bottom - top) * i / 5, 300, 6, UI_FRAME);
         for (int i = 1; i < 6; ++i) gfx_vline(12 + i * 50, bottom - 2, 3, UI_MUTED);
     }
     for (int i = 0; i < MF_COLS; ++i) {
-        int x = 12 + i, bin = mf_column(&W, a, b, i, MF_COLS);
-        int y = trace_y(level(bin), top, bottom);
+        int x = 12 + i;
+        int y = trace_y(mf_project(&W, a, b, i) / 128.0f, top, bottom);
+        bool peak = i == peak_x;
         if (ref) gfx_pixel(x, trace_y(W.reference[i] / 128.0f, top, bottom), UI_MUTED);
         int lo = previous < y ? previous : y, hi = previous > y ? previous : y;
         // Connect short changes and the strongest peak. Isolated columns
         // stay visible on a noisy floor without exceeding the LCD run limit.
-        if (i && (hi - lo < limit || (bin == R.peaks[0] && lo < top + 12)))
+        bool slope = radius && __builtin_abs(i - peak_x) <= radius && hi - lo <= extra;
+        if (i && (hi - lo < limit || slope || (peak && lo < top + 12))) {
+            if (hi - lo >= limit) extra -= hi - lo;
             gfx_vline(x, lo, hi - lo + 1, UI_VIOLET);
-        else gfx_pixel(x, y, UI_VIOLET);
-        if (R.peaks[0] && bin == R.peaks[0] && (b - a >= MF_COLS || i == (bin - a) * MF_COLS / (b - a)))
+        } else gfx_pixel(x, y, UI_VIOLET);
+        if (peak && b - a >= MF_COLS)
             gfx_vline(x, y, bottom - y + 1, UI_VIOLET);
         previous = y;
     }
@@ -310,7 +320,7 @@ static void graph(int a, int b, int top, int bottom, bool overlay) {
 
 static void marker(int bin, int a, int b, int top, int bottom, const char *name, int ink, bool line) {
     if (bin < a || bin >= b) return;
-    int x = 12 + ((2 * (bin - a) + 1) * MF_COLS) / (2 * (b - a));
+    int x = 12 + mf_x(bin, a, b);
     int y = trace_y(level(bin), top, bottom);
     if (line) gfx_vline(x, top + 14, bottom - top - 13, ink);
     else {
@@ -346,8 +356,8 @@ static void readings(int a, int b, int top, int bottom) {
         cell(164, y, "Span", hz((float)(b - a)), "Hz");
         gfx_fill(6, y + 13, 308, 18, UI_PANEL);
         text(12, y + 16, options[controls.option], UI_TEXT);
-        gfx_text_box(110, y + 14, 102, 16, setting(s, true), &font_small, UI_VIOLET, GFX_CENTRE);
-        gfx_text_box(214, y + 14, 95, 16, controls.option == REFERENCE ? "< Off   Save >" : "< / > change",
+        gfx_text_box(110, y + 14, 102, 16, ui_math_tr(setting(s, true)), &font_small, UI_VIOLET, GFX_CENTRE);
+        gfx_text_box(214, y + 14, 95, 16, ui_math_tr(controls.option == REFERENCE ? "< Off   Save >" : "< / > change"),
                      &font_small, UI_MUTED, GFX_RIGHT);
     } else if (page == MF_CURSORS) {
         int u = W.marker[0], v = W.marker[1], m = W.marker[controls.marker];

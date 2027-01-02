@@ -16,6 +16,38 @@ void ui_set_readout_language(int value) {
 #ifndef FREEHDS_NO_CHINESE
 #include "translation_pool.h"
 #include "hanzi.inc"
+#include "math_hanzi.inc"
+
+// Keep the external FHDFONT1 index and all existing glyph numbers stable.
+// Only the additional math glyphs and short labels reside in application flash.
+#define MATH_JOIN_(a, b) a##b
+#define MATH_WORD(n) MATH_JOIN_(math_word_, n)
+#define LABEL(en, zh) static const char MATH_WORD(__LINE__)[] __attribute__((section(".math_zh.words"))) = en "\0" zh;
+#include "math_zh.inc"
+#undef LABEL
+static const char *const math_words[] __attribute__((section(".math_zh.index"))) = {
+#define LABEL(en, zh) MATH_WORD(__LINE__),
+#include "math_zh.inc"
+#undef LABEL
+};
+#undef MATH_WORD
+#undef MATH_JOIN_
+
+const char *ui_math_tr(const char *s) {
+    if (ui_language != UI_ZH_CN || !s || !*s) return s;
+#ifdef EXTERNAL_FONTS
+    if (!fontstore_ready()) return s;
+#endif
+    int lo = 0, hi = sizeof math_words / sizeof math_words[0];
+    while (lo < hi) {
+        int mid = (lo + hi) / 2;
+        int cmp = strcmp(s, math_words[mid]);
+        if (!cmp) return math_words[mid] + strlen(s) + 1;
+        if (cmp < 0) hi = mid;
+        else lo = mid + 1;
+    }
+    return s;
+}
 
 static const char *const labels[] = {
 #define LABEL(en, zh) en,
@@ -92,6 +124,22 @@ const char *ui_tr_value(const char *value) {
     return ui_tr(value);
 }
 
+static const uint8_t *unpack_rows(const uint8_t *src, unsigned bit, uint8_t rows[22]) {
+    uint32_t bits = *src++ >> (bit % 8);
+    unsigned available = 8 - bit % 8;
+    for (int i = 0; i < 22; i += 2) {
+        while (available < 11) {
+            bits |= (uint32_t)*src++ << available;
+            available += 8;
+        }
+        rows[i] = (uint8_t)(bits >> 3);
+        rows[i + 1] = (uint8_t)(bits << 5);
+        bits >>= 11;
+        available -= 11;
+    }
+    return rows;
+}
+
 const uint8_t *ui_hanzi(uint16_t code, uint8_t rows[22]) {
     int lo = 0, hi = sizeof glyph_codes / sizeof glyph_codes[0];
     while (lo < hi) {
@@ -110,21 +158,20 @@ const uint8_t *ui_hanzi(uint16_t code, uint8_t rows[22]) {
 #else
             const uint8_t *src = glyph_bits + bit / 8;
 #endif
-            uint32_t bits = *src++ >> (bit % 8);
-            unsigned available = 8 - bit % 8;
-            for (int i = 0; i < 22; i += 2) {
-                while (available < 11) {
-                    bits |= (uint32_t)*src++ << available;
-                    available += 8;
-                }
-                rows[i] = (uint8_t)(bits >> 3);
-                rows[i + 1] = (uint8_t)(bits << 5);
-                bits >>= 11;
-                available -= 11;
-            }
-            return rows;
+            return unpack_rows(src, bit, rows);
         }
         if (code < glyph_codes[mid]) hi = mid;
+        else lo = mid + 1;
+    }
+    lo = 0;
+    hi = sizeof math_glyph_codes / sizeof math_glyph_codes[0];
+    while (lo < hi) {
+        int mid = (lo + hi) / 2;
+        if (code == math_glyph_codes[mid]) {
+            unsigned bit = 121U * (unsigned)mid;
+            return unpack_rows(math_glyph_bits + bit / 8, bit, rows);
+        }
+        if (code < math_glyph_codes[mid]) hi = mid;
         else lo = mid + 1;
     }
     return NULL;

@@ -88,6 +88,7 @@ SECTIONS
     *(.slow.text*)  /* single functions marked SLOW (src/hot.h) */
     . = ALIGN(4);
     _cold_end = .;
+    *(.math_zh.*)
     *(.rodata*)
     . = ALIGN(4);
   } > FLASH

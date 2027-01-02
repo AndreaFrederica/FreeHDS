@@ -63,8 +63,20 @@ static const ui_num_t brightness = {1, 10, 0, 2, 0, false};
     {"BW limit", UI_ITEM_TOGGLE, base + 5, 0},                        \
     {"Fine", UI_ITEM_TOGGLE, base + 6, 0}
 
-static const ui_item_t ch1_items[] = {CHANNEL_ROWS(UI_CH1_ON), {"Display", UI_ITEM_TOGGLE, UI_CH1_ON, 0}};
-static const ui_item_t ch2_items[] = {{"Display", UI_ITEM_TOGGLE, UI_CH2_ON, 0}, CHANNEL_ROWS(UI_CH2_ON)};
+// Keep the physical settings at their familiar indices. From the first
+// row, Up wraps straight to the same math editor as holding CH1/2.
+static const ui_item_t ch1_items[] = {
+    CHANNEL_ROWS(UI_CH1_ON), {"Display", UI_ITEM_TOGGLE, UI_CH1_ON, 0},
+#ifndef FREEHDS_NO_ANALYSIS
+    {"MATH", UI_ITEM_ACTION, UI_MATH_FOCUS, 0},
+#endif
+};
+static const ui_item_t ch2_items[] = {
+    {"Display", UI_ITEM_TOGGLE, UI_CH2_ON, 0}, CHANNEL_ROWS(UI_CH2_ON),
+#ifndef FREEHDS_NO_ANALYSIS
+    {"MATH", UI_ITEM_ACTION, UI_MATH_FOCUS, 0},
+#endif
+};
 PAGE(ui_ch1_menu, "Channel 1", ch1_items);
 PAGE(ui_ch2_menu, "Channel 2", ch2_items);
 

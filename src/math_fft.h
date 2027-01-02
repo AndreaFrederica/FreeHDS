@@ -38,6 +38,9 @@ float mf_power(int db);
 int mf_peak(const struct mf_workspace *w, int first, int end);
 void mf_range(const struct mf_workspace *w, int zoom, int center, int *first, int *end);
 int mf_column(const struct mf_workspace *w, int first, int end, int x, int width);
+// Interpolate between actual bin locations only when horizontally magnified.
+int16_t mf_project(const struct mf_workspace *w, int first, int end, int x);
+int mf_x(int bin, int first, int end);
 void mf_reference(struct mf_workspace *w, int first, int end);
 void mf_waterfall(struct mf_workspace *w, int first, int end);
 const char *mf_read(void);

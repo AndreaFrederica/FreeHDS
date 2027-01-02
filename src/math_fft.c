@@ -120,12 +120,29 @@ int mf_column(const struct mf_workspace *w, int first, int end, int x, int width
     return mf_peak(w, a, b);
 }
 
+int mf_x(int bin, int first, int end) {
+    int width = end - first;
+    if (width < MF_COLS) return (bin - first) * MF_COLS / width;
+    return ((bin - first) * 2 + 1) * MF_COLS / (2 * width);
+}
+
+int16_t mf_project(const struct mf_workspace *w, int first, int end, int x) {
+    int width = end - first;
+    if (width >= MF_COLS) return w->db[mf_column(w, first, end, x, MF_COLS)];
+    // Screen x belongs to the bin whose left edge rounds down to x or
+    // earlier. Hit every measured level exactly, including narrow peaks.
+    int k = first + ((x + 1) * width - 1) / MF_COLS;
+    if (k + 1 >= end) return w->db[k];
+    int lo = mf_x(k, first, end), hi = mf_x(k + 1, first, end);
+    return (int16_t)(w->db[k] + (w->db[k + 1] - w->db[k]) * (x - lo) / (hi - lo));
+}
+
 void mf_reference(struct mf_workspace *w, int first, int end) {
     w->compare = true;
     w->ref_first = (uint16_t)first;
     w->ref_end = (uint16_t)end;
     for (int x = 0; x < MF_COLS; ++x)
-        w->reference[x] = w->db[mf_column(w, first, end, x, MF_COLS)];
+        w->reference[x] = mf_project(w, first, end, x);
 }
 
 void mf_waterfall(struct mf_workspace *w, int first, int end) {
@@ -243,7 +260,10 @@ void mf_transform(struct mf_workspace *w, int8_t *buf, int n, float ratio, unsig
     w->n = (uint16_t)n;
     unsigned count = mode == M_FFT_AVG4 ? 4 : mode == M_FFT_AVG16 ? 16 : 1;
     if (w->average < count) ++w->average;
-    if (!reset && mode != M_FFT_LIVE) clipped |= w->result.clipped;
+    // Never mix a clipped frame into a subsequent clean RMS average.
+    // Hold modes retain all earlier extrema until explicitly reset.
+    if (!reset && count > 1 && (clipped || w->result.clipped)) w->average = 1;
+    if (!reset && mode >= M_FFT_HOLD) clipped |= w->result.clipped;
     w->db[0] = MF_FLOOR;
     for (int k = 1; k < n / 2; ++k) {
         int j = k * 2, m = n - j;
@@ -259,6 +279,6 @@ void mf_transform(struct mf_workspace *w, int8_t *buf, int n, float ratio, unsig
         w->db[k] = db;
     }
     analyze(w, window, mode, clipped);
-    if (!w->marker[0]) w->marker[0] = w->result.peaks[0] ? w->result.peaks[0] : 1;
-    if (!w->marker[1]) w->marker[1] = w->result.peaks[1] ? w->result.peaks[1] : (uint16_t)(n / 4);
+    if (reset) w->marker[0] = w->result.peaks[0] ? w->result.peaks[0] : 1;
+    if (reset) w->marker[1] = w->result.peaks[1] ? w->result.peaks[1] : (uint16_t)(n / 4);
 }

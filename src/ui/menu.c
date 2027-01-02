@@ -342,7 +342,8 @@ int ui_menu_key(ui_menu_t *m, int key) {
 static void draw_title(const ui_menu_t *m, int x, int y, int w) {
     int tx = x + 6;
     // A four-level path can run into the row counter. Keep the parent and current page.
-    for (int i = m->depth > 2 ? m->depth - 2 : 0; i < m->depth; i++) {
+    int parents = w < UI_MENU_W ? 1 : 2;
+    for (int i = m->depth > parents ? m->depth - parents : 0; i < m->depth; i++) {
         bool last = i == m->depth - 1;
         int ty = gfx_text_top(y + 1, 16, &font_medium);  // the header: rows 1-16, its line at 17
         tx = gfx_text(tx, ty, ui_tr(m->stack[i].page->title), &font_medium, last ? UI_ACCENT : UI_MUTED);
@@ -369,7 +370,8 @@ static void draw_row(const ui_menu_t *m, const ui_item_t *it, int x, int y, int 
         gfx_fill(x, y, 2, UI_MENU_ROW, UI_ACCENT);
     }
     uint8_t nc = on ? UI_TEXT : UI_MUTED;
-    gfx_text_box(x + 6, y, w - 100, UI_MENU_ROW, ui_tr(it->name), &font_medium, nc, GFX_LEFT);  // name and value in one font
+    int right = it->kind == UI_ITEM_ACTION || it->kind == UI_ITEM_MENU ? 20 : it->kind == UI_ITEM_TOGGLE ? 51 : 100;
+    gfx_text_box(x + 6, y, w - right, UI_MENU_ROW, ui_tr(it->name), &font_medium, nc, GFX_LEFT);
     int vx = x + w - 6;  // right edge of the value column
     char buf[24];
     switch (it->kind) {
@@ -388,7 +390,8 @@ static void draw_row(const ui_menu_t *m, const ui_item_t *it, int x, int y, int 
         }
         // fall through
     case UI_ITEM_CHOICE: {
-        const char *v = it->kind == UI_ITEM_NUMBER && !on && it->id != UI_SYS_CAL_TAG ? "--" : ui_tr_value(ui_menu_value(m, it, buf));  // unused: no value
+        const char *value = it->kind == UI_ITEM_NUMBER && !on && it->id != UI_SYS_CAL_TAG ? "--" : ui_menu_value(m, it, buf);
+        const char *v = it->id == UI_MATH_MODE ? ui_math_tr(value) : ui_tr_value(value);
         uint8_t vc = !on ? UI_MUTED : sel ? UI_ACCENT : UI_TEXT;
         int ty = gfx_text_top(y, UI_MENU_ROW, &font_medium);  // values in font_medium, as the names
         if (sel && it->kind == UI_ITEM_CHOICE && on) {
@@ -407,7 +410,7 @@ static void draw_row(const ui_menu_t *m, const ui_item_t *it, int x, int y, int 
     }
 }
 
-void ui_menu_draw(const ui_menu_t *m) {
+static void draw_menu(const ui_menu_t *m, bool preview) {
     if (!m->depth) {
         return;
     }
@@ -419,7 +422,10 @@ void ui_menu_draw(const ui_menu_t *m) {
 #endif
     const ui_menu_level_t *s = &m->stack[m->depth - 1];
     int n = s->page->count;
-    const int x = UI_MENU_X, y = UI_MENU_Y, w = UI_MENU_W, h = 20 + (n < ROWS ? n : ROWS) * UI_MENU_ROW;
+    const int w = preview ? 204 : UI_MENU_W;
+    const int x = GFX_W - UI_MENU_X - w, h = 20 + (n < ROWS ? n : ROWS) * UI_MENU_ROW;
+    // Keep the live preview and both M legends clear on short pages.
+    int y = preview && UI_MENU_Y + 32 + h < UI_KEYS_Y ? UI_MENU_Y + 32 : UI_MENU_Y;
     gfx_fill(x + 3, y + 3, w, h, UI_BLACK);  // shadow over the trace
     ui_panel(x, y, w, h);
     draw_title(m, x, y, w);
@@ -436,6 +442,9 @@ void ui_menu_draw(const ui_menu_t *m) {
     ui_menu_keys(m, keys);
     ui_softkeys(keys, UI_KEYS_Y, UI_KEYS_H, -1);
 }
+
+void ui_menu_draw(const ui_menu_t *m) { draw_menu(m, false); }
+void ui_menu_draw_preview(const ui_menu_t *m) { draw_menu(m, true); }
 
 void ui_menu_keys(const ui_menu_t *m, ui_key_t keys[4]) {
     for (int i = 0; i < 4; i++) {

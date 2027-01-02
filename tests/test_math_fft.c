@@ -94,11 +94,26 @@ static void compare_modes(void) {
     buf[n - 1] = -128;
     mf_transform(&w, buf, n, 0, MF_HANN, M_FFT_LIVE, true);
     CHECK(w.result.clipped && isnan(w.result.thd) && isnan(w.result.snr));
+    w.marker[0] = 0;
+    w.marker[1] = 0;
+    wave(137, 80, 0.05f, false);
+    mf_transform(&w, buf, n, 0, MF_HANN, M_FFT_AVG4, false);
+    CHECK(!w.result.clipped && w.average == 1 && w.marker[0] == 0 && w.marker[1] == 0);
     int a, b;
     mf_range(&w, 5, 137, &a, &b);
     CHECK(a == 105 && b == 169 && mf_peak(&w, a, b) == 137);
     mf_reference(&w, a, b);
     CHECK(w.compare && w.reference[150] == w.db[137]);
+    for (int first = 3; first < 9; ++first) {
+        for (int width = 8; width < 300; width += 5) {
+            int end = first + width;
+            for (int k = first; k < end; ++k) {
+                int x = mf_x(k, first, end);
+                CHECK(x >= 0 && x < 300 && mf_project(&w, first, end, x) == w.db[k]);
+            }
+        }
+    }
+    CHECK(mf_project(&w, a, b, 151) < w.db[137] && mf_project(&w, a, b, 151) > w.db[138]);
     for (int i = 0; i < 41; ++i) mf_waterfall(&w, a, b);
     CHECK(w.rows == MF_ROWS && w.head == 41 % MF_ROWS && w.history[0][MF_WIDTH / 4]);
     for (int i = 0; i <= 7; ++i) {

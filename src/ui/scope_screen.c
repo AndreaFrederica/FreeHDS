@@ -1,4 +1,5 @@
 #include "scope_screen.h"
+#include "menu_scope.h"
 #include "language.h"
 #include <string.h>
 
@@ -541,7 +542,15 @@ void ui_scope_draw(const ui_scope_view_t *v, const ui_menu_t *menu) {
     bool menu_open = menu && ui_menu_is_open(menu);
     if (!menu_open && v->refs) references(v);
 
-    bool math = !menu_open && v->math_trace && !v->msg_title && !v->prog_title[0];
+    bool preview = !menu_open;
+#ifndef FREEHDS_NO_ANALYSIS
+    if (menu_open && v->math_trace) {
+        const ui_page_t *page = menu->stack[menu->depth - 1].page;
+        preview = page == &ui_analyze_menu || page->items[0].id == UI_MATH_MODE ||
+                  page == &ui_ch1_menu || page == &ui_ch2_menu;
+    }
+#endif
+    bool math = preview && v->math_trace && !v->msg_title && !v->prog_title[0];
     if (math) v->math_trace();
     markers(v, math ? v->math_hidden : 0);
     if (!v->trig_hidden && (!math || !v->math_hidden)) position_marker(v->trig_x, UI_GRID_Y + (math ? 15 : 0), trig_colour(v));
@@ -572,7 +581,8 @@ void ui_scope_draw(const ui_scope_view_t *v, const ui_menu_t *menu) {
     }
 
     if (menu_open) {
-        ui_menu_draw(menu);
+        if (math) ui_menu_draw_preview(menu);
+        else ui_menu_draw(menu);
     } else {
         ui_key_t k[4];
         for (int i = 0; i < 4; i++) {  // between key presses the values alone, under the grid (owner, 2026-12-05)

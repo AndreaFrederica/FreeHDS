@@ -1612,18 +1612,25 @@ static void test_analysis(void) {
 static void verify_math_frame(int op) {
     static uint8_t pixels[GFX_FRAME_BYTES], part[48 * GFX_W / 2];
     gfx_init(pixels);
-    ui_scope_draw(&drawn, NULL);
+    ui_scope_draw(&drawn, drawn_menu);
+    if (drawn_menu && ui_menu_is_open(drawn_menu)) {
+        int ink = 0;
+        for (int y = UI_GRID_Y + 30; y < UI_KEYS_Y; ++y)
+            for (int x = UI_TRACE_X0; x < UI_TRACE_X0 + 300; ++x) ink += gfx_get(x, y) == UI_VIOLET;
+        CHECK(ink > 20, "live M preview in the menu, %d pixels", ink);
+    }
     int end, runs = lcd_runs(pixels, &end);
     CHECK(runs <= LCD_RUNS_MAX, "math mode %d: %d LCD runs", op, runs);
     for (int y = 0; y < GFX_H; y += 48) {
         gfx_band(part, y, 48);
-        ui_scope_draw(&drawn, NULL);
+        ui_scope_draw(&drawn, drawn_menu);
         CHECK(!memcmp(part, pixels + y * GFX_W / 2, sizeof part), "math %d band %d", op, y);
     }
     gfx_init(pixels);
 }
 
 static void test_math_channel(void) {
+    ui_language = UI_EN;
     ours = false;
     scope_init();
     math_defaults();
@@ -1645,12 +1652,41 @@ static void test_math_channel(void) {
     CHECK(scope_work.math.dsp.lane[0].stats.n > 300 && scope_work.math.dsp.lane[0].stats.rms < 0.00001f,
           "identical input voltages cancel after range, probe and position conversion");
     verify_math_frame(MX_SUB);
+    key(KEY_BACK); key(KEY_F4); key(KEY_UP); frame();
+    CHECK(drawn_menu && drawn_menu->depth == 1 && ui_menu_item(drawn_menu)->kind == UI_ITEM_MENU, "Analyze > MATH");
+    verify_math_frame(3001);
+    key(KEY_RIGHT); frame();
+    CHECK(scope_ui_state() >> 16 == UI_MATH_MODE, "MATH settings menu");
+    verify_math_frame(3002);
+    key(KEY_RIGHT); frame();
+    CHECK(math_cfg.expr[0].op == MX_AVG && analysis_math_ready(), "live preview while changing operation");
+    verify_math_frame(3003);
+    key(KEY_LEFT); key(KEY_BACK); key(KEY_BACK); frame();
+    CHECK(math_cfg.expr[0].op == MX_SUB && !math_panel_active(), "back from menu");
+    scope_ui_hold(KEY_CH12, now);
+    scope_ui_set_menu_first(false);
+    for (int ch = 1; ch <= 2; ++ch) {
+        sk_select(ch);
+        key(KEY_CH12); key(KEY_F4); key(KEY_UP); frame();
+        CHECK(scope_ui_state() >> 16 == UI_MATH_FOCUS, "CH%d math shortcut", ch);
+        key(KEY_RIGHT); frame();
+        CHECK(math_panel_active() && analysis_math_ready() && !analysis_active() && !scope_ui_state(),
+              "CH%d enters math panel without opening the standalone plot", ch);
+        if (ch == 1) scope_ui_hold(KEY_CH12, now);
+    }
     unsigned before = analysis_reads;
     key(KEY_UP); key(KEY_RIGHT); frame();
     CHECK(math_cfg.position[0] == 1 && math_cfg.div[0] == 1 && analysis_reads == before, "one pixel, 1-2-5, no reread");
     key(KEY_AUTO); key(KEY_MEASURE); frame();
     CHECK(!math_cfg.position[0] && analysis_reads == before && !strcmp(drawn.key_value[2], "Measure"), "M Auto + Measure");
+    ui_language = UI_ZH_CN;
+    frame();
+    CHECK(!strcmp(drawn.key_value[2], "测量") && !strcmp(drawn.key_value[1], "参数"), "localized measurement cards");
+    CHECK(!strcmp(ui_math_tr("Square"), "平方") && !strcmp(ui_tr("Square"), "方波"), "square in math vs generator");
+    CHECK(!strcmp(ui_math_tr("Integral"), "积分") && ui_hanzi(0x79ef, (uint8_t[22]){0}), "additional glyph in app");
     key(KEY_MEASURE); key(KEY_RIGHT); frame();
+    CHECK(!strcmp(drawn.key_value[2], "光标"), "M time cursors in Chinese");
+    ui_language = UI_EN; frame();
     CHECK(!strcmp(drawn.key_value[2], "Cursors"), "M time cursors");
     verify_math_frame(MX_SUB);
     key(KEY_BACK); key(KEY_F1); key(KEY_DOWN); frame();
@@ -1704,6 +1740,10 @@ static void test_math_channel(void) {
     CHECK(math_cfg.fft_zoom == 1, "HOR then right zooms");
     key(KEY_MEASURE); key(KEY_RIGHT); frame();
     CHECK(!math_cfg.fft_track && !strcmp(drawn.key_value[2], "Markers"), "manual marker stops tracking");
+    ui_language = UI_ZH_CN; frame();
+    CHECK(!strcmp(drawn.key_value[2], "双光标") && !math_cfg.fft_track, "localizing a marker preserves tracking state");
+    verify_math_frame(887);
+    ui_language = UI_EN;
     key(KEY_AUTO); frame();
     CHECK(math_cfg.fft_track, "Auto restores tracking");
     key(KEY_CH12); key(KEY_CH12); frame();

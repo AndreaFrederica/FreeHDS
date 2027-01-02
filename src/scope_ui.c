@@ -820,10 +820,12 @@ SLOW static void op_action(uint16_t id) {
         return;
     }
 #ifndef FREEHDS_NO_ANALYSIS
-    if (id == UI_MATH_OPEN) {
+    if (id == UI_MATH_OPEN || id == UI_MATH_FOCUS) {
         menu.depth = 0;
+        quick = 0;
+        if (id == UI_MATH_FOCUS && !math_cfg.enabled) op_set(UI_MATH_MODE, math_cfg.expr[0].op);
         math_panel_focus(0);
-        analysis_math_open();
+        if (id == UI_MATH_OPEN) analysis_math_open();
         force = true;
         return;
     }
@@ -922,6 +924,7 @@ SLOW static void op_action(uint16_t id) {
 
 static bool op_enabled(uint16_t id) {
 #ifndef FREEHDS_NO_ANALYSIS
+    if (id == UI_MATH_FOCUS) return true;
     if (id >= UI_MATH_MODE && id <= UI_MATH_OPEN) {
         int mode = analysis_math_get(UI_MATH_MODE);
         if (id == UI_MATH_MODE) return true;

@@ -151,8 +151,9 @@ include(cmake/translations.cmake)
 # Keep offline builds independent of the full BDF while checking every label.
 add_custom_command(OUTPUT hanzi.checked
   COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tools/ui_hanzi.py --check
+  COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tools/ui_hanzi.py --math --check
   COMMAND ${CMAKE_COMMAND} -E touch hanzi.checked
-  DEPENDS tools/ui_hanzi.py src/ui/zh_cn.inc src/ui/hanzi.inc VERBATIM)
+  DEPENDS tools/ui_hanzi.py src/ui/zh_cn.inc src/ui/hanzi.inc src/ui/math_zh.inc src/ui/math_hanzi.inc VERBATIM)
 add_custom_target(check_hanzi DEPENDS hanzi.checked)
 
 # Stage 0 (src/stage0/): the page Owon's bootloader jumps to, never updated; it picks a loader slot. One per board, its
