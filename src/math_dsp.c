@@ -446,47 +446,83 @@ void mx_end(struct mx_engine *e) {
     }
 }
 
+// An unknown trigger phase can put the first sample inside a rising edge.
+// Use fixed midlevels from the whole block, with 40/60% hysteresis. Pair
+// edges near the correlation lag so the boundary cannot add an entire period.
+static float nearest_rise(const int8_t *p, unsigned n, int lo, int hi, float target) {
+    int sum = lo + hi, span = hi - lo;
+    if (!span) return BAD;
+    int previous = 2 * p[0] - sum;
+    bool armed = 5 * previous <= -span;
+    float candidate = BAD, best = BAD;
+    for (unsigned i = 1; i < n; ++i) {
+        int v = 2 * p[i] - sum;
+        if (5 * v <= -span) { armed = true; candidate = BAD; }
+        if (armed && previous < 0 && v >= 0) candidate = i - (float)v / (v - previous);
+        if (armed && 5 * v >= span && OK(candidate)) {
+            if (!OK(best) || ABS(candidate - target) < ABS(best - target)) best = candidate;
+            if (candidate >= target) break;
+            armed = false;
+        }
+        previous = v;
+    }
+    return best;
+}
+
 // Normalised correlation on identical overlap for each lag. No assumption of
 // equal probe gain or DC offset. The caller supplies up to 2048 raw samples.
 bool mx_align(const int8_t *a, const int8_t *b, unsigned n, struct mx_alignment *r) {
     if (n < 2 * MX_SKEW + 16 || n > 2048) return false;
-    int aa = 0, sa = 0;
-    float scores[2 * MX_SKEW + 1];
-    struct mx_edges ea = {0}, eb = {0};
+    int aa = 0, sa = 0, bb = 0, sb = 0;
+    int al = 127, ah = -128, bl = 127, bh = -128;
+    const int size = (int)n - 2 * MX_SKEW;
     for (unsigned i = 0; i < n; ++i) {
-        edges(&ea, a[i], i);
-        edges(&eb, b[i], i);
+        if (a[i] < al) al = a[i];
+        if (a[i] > ah) ah = a[i];
+        if (b[i] < bl) bl = b[i];
+        if (b[i] > bh) bh = b[i];
         if (i >= MX_SKEW && i < n - MX_SKEW) { aa += a[i] * a[i]; sa += a[i]; }
+        if (i < (unsigned)size) { bb += b[i] * b[i]; sb += b[i]; }
     }
-    float count = (float)(n - 2 * MX_SKEW), va = (float)aa - (float)sa * sa / count;
+    float count = (float)size, va = (float)aa - (float)sa * sa / count;
     if (va < count * 0.25f) return false;
     int best = 0;
     float score = -2, gain = 0, offset = 0;
+    float previous = -2, left = -2, right = -2;
     for (int lag = -MX_SKEW; lag <= MX_SKEW; ++lag) {
-        int sb = 0, bb = 0, ab = 0;
-        for (int i = MX_SKEW; i < (int)n - MX_SKEW; ++i) {
-            int y = b[i + lag];
-            sb += y;
-            bb += y * y;
-            ab += a[i] * y;
+        const int8_t *x = a + MX_SKEW, *y = b + (lag + MX_SKEW);
+        // Adjacent lags share every B sample except the two end points.
+        if (lag > -MX_SKEW) {
+            int out = y[-1], in = y[size - 1];
+            sb += in - out;
+            bb += in * in - out * out;
         }
+        int ab = 0, i = 0;
+        for (; i + 3 < size; i += 4)
+            ab += x[i] * y[i] + x[i+1] * y[i+1] + x[i+2] * y[i+2] + x[i+3] * y[i+3];
+        for (; i < size; ++i) ab += x[i] * y[i];
         float vb = (float)bb - (float)sb * sb / count, cov = (float)ab - (float)sa * sb / count;
         float c = vb < count * 0.25f ? -2 : cov / root(va * vb);
-        scores[lag + MX_SKEW] = c;
+        if (c > 1) c = 1;
+        if (lag == best + 1) right = c;
         if (c > score + 1e-5f || (ABS(c - score) <= 1e-5f && lag * lag < best * best)) {
             best = lag;
             score = c;
+            left = previous;
             gain = cov / vb;
             offset = ((float)sa - gain * sb) / count;
         }
+        previous = c;
     }
     if (score < 0.3f) return false;
     float x = (float)best;
-    if (best > -MX_SKEW && best < MX_SKEW) {
-        float l = scores[best + MX_SKEW - 1], h = scores[best + MX_SKEW + 1];
-        float d = l + h - 2 * score;
-        if (d < -1e-6f) x += 0.5f * (l - h) / d;
+    if (best > -MX_SKEW && best < MX_SKEW && left > -2 && right > -2) {
+        float d = left + right - 2 * score;
+        if (d < -1e-6f && score >= left && score >= right) x += 0.5f * (left - right) / d;
     }
-    *r = (struct mx_alignment){x, score, gain, offset, ea.n && eb.n ? eb.first - ea.first : BAD};
+    float ea = nearest_rise(a, n, al, ah, 0.5f * (n - x));
+    float eb = OK(ea) ? nearest_rise(b, n, bl, bh, ea + x) : BAD;
+    float edge = eb - ea;
+    *r = (struct mx_alignment){x, score, gain, offset, ABS(edge) <= MX_SKEW + 0.5f ? edge : BAD};
     return true;
 }

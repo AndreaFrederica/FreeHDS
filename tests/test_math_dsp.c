@@ -156,6 +156,30 @@ static void power(void) {
     NEAR(r.correlation, 1, 0.001f);
     NEAR(r.gain, 0.5f, 1e-6f);
     NEAR(r.bias, -5.5f, 1e-6f);
+    NEAR(r.edge, 6, 0.01f);
+    // Cross the edges of the acquisition at different phases and exercise
+    // every lag, all four unroll tails and both ends of the search.
+    for (int lag = -MX_SKEW; lag <= MX_SKEW; ++lag) {
+        for (int phase = 0; phase < 4; ++phase) {
+            int count = 1024 - phase;
+            for (int i = 0; i < count; ++i) {
+                int t = i + phase * 17;
+                a[i] = (int8_t)(48 * sinf(tau * t / 101) + 9);
+                b[i] = (int8_t)(48 * sinf(tau * (t - lag) / 101) + 9);
+            }
+            CHECK(mx_align(a, b, (unsigned)count, &r));
+            NEAR(r.samples, lag, 0.02f);
+            NEAR(r.edge, lag, 0.01f);
+            NEAR(r.correlation, 1, 1e-5f);
+        }
+    }
+    for (int i = 0; i < 1024; ++i) {
+        a[i] = (int8_t)lroundf(25 * sinf(tau * (i + 4) / 100) + 50);
+        b[i] = (int8_t)lroundf(20 * sinf(tau * (i + 4 - 6.25f) / 100) - 50);
+    }
+    CHECK(mx_align(a, b, 1024, &r));
+    NEAR(r.samples, 6.25f, .25f);
+    NEAR(r.edge, 6.25f, .7f);
     memset(b, 7, sizeof b);
     CHECK(!mx_align(a, b, 1024, &r));
 }
