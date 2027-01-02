@@ -1718,6 +1718,15 @@ static void test_math_density(void) {
 }
 
 static void test_math_channel(void) {
+    char number[28];
+    CHECK(!strcmp(math_readout(number, 0.92048669f, ""), "0.9205"), "power factor uses decimal notation");
+    CHECK(!strcmp(math_readout(number, 0.99950284f, ""), "0.9995"), "correlation near unity");
+    CHECK(!strcmp(math_readout(number, -0.24f, "dBc"), "-0.24dBc"), "sub-dB remains in dB");
+    CHECK(!strcmp(math_readout(number, 0.75968397f, "bit"), "0.7597bit"), "ENOB below one bit");
+    CHECK(!strcmp(math_readout(number, 0.002f, "%"), "0.002%"), "small distortion");
+    CHECK(!strcmp(math_readout(number, 0.02f, "V"), "20mV"), "voltage still uses SI");
+    CHECK(!strcmp(math_readout(number, 1e18f, "V/s"), "1e18V/s"), "beyond the SI formatter's prefix table");
+    CHECK(!strcmp(math_readout(number, __builtin_nanf(""), "dBV"), "--"), "missing data");
     ui_language = UI_EN;
     ours = false;
     scope_init();

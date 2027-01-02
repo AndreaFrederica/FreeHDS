@@ -17,4 +17,6 @@ void math_panel_tools(void);
 void math_panel_presets(void);
 void math_panel_page(int page);
 bool math_panel_pending(void);
+// out holds at least 28 bytes. Keep ratios, percentages and dB unprefixed.
+const char *math_readout(char *out, float value, const char *unit);
 #endif

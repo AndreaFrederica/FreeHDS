@@ -470,15 +470,39 @@ void math_panel_cards(ui_scope_view_t *v) {
     v->meter.mode = NULL;
 }
 
+const char *math_readout(char *out, float v, const char *u) {
+    if (!OK(v)) return "--";
+    float a = __builtin_fabsf(v);
+    // A fractional PF, correlation or effective bit count reads as a
+    // decimal. Engineering prefixes would turn 0.92 into a misleading 920m.
+    bool scalar = !*u || *u == '%' || *u == 'x' || *u == 'd' || *u == 'b' || *u == 'S';
+    if (!scalar && (!a || (a >= 1e-12f && a < 9.9995e11f))) return ui_fmt_si_short(out, v, u);
+    int power = 0;
+    if (a && (a < 0.0001f || a >= 1e7f)) {
+        while (a && a < 1) { a *= 10; --power; }
+        while (a >= 10) { a *= 0.1f; ++power; }
+    }
+    int decimals = a < 1 ? 4 : a < 10 ? 3 : a < 100 ? 2 : a < 1000 ? 1 : 0;
+    static const int factors[] = {1, 10, 100, 1000, 10000};
+    int n = (int)(a * factors[decimals] + 0.5f);
+    while (decimals && n % 10 == 0) { n /= 10; --decimals; }
+    ui_fmt_fixed(out, v < 0 ? -n : n, (uint8_t)decimals);
+    if (power) {
+        strcat(out, "e");
+        ui_fmt_fixed(out + strlen(out), power, 0);
+    }
+    return strcat(out, u);
+}
+
 static const char *parameter_value(char *s) {
     const struct mx_params *p = &math_cfg.params;
     switch (ui.param) {
     case SOURCE: return source();
     case POST: return op_name(selected()->post);
     case FREQUENCY: return ui_fmt_si_short(s, p->cutoff, "Hz");
-    case QUALITY: return ui_fmt_si_short(s, p->q, "");
+    case QUALITY: return math_readout(s, p->q, "");
     case TAPS: return ui_fmt_fixed(s, p->taps, 0);
-    case GAIN: return ui_fmt_si_short(s, p->gain, "x");
+    case GAIN: return math_readout(s, p->gain, "x");
     case BIAS: return ui_fmt_si_short(s, p->bias, "V");
     case DB_REF: return ui_fmt_si_short(s, p->reference, "V");
     case SENSE: return p->current_probe ? "Probe" : "Shunt";
@@ -486,7 +510,7 @@ static const char *parameter_value(char *s) {
     case DESKEW: return ui_fmt_fixed(s, (int)(p->skew * 100 + (p->skew < 0 ? -0.5f : 0.5f)), 2);
     case SLOT: return slots[p->ref];
     case EVENT: return events[p->event];
-    case THRESHOLD: return ui_fmt_si_short(s, p->threshold, unit(ui.lane));
+    case THRESHOLD: return math_readout(s, p->threshold, unit(ui.lane));
     default: return "";
     }
 }
@@ -602,7 +626,7 @@ static void curve(int k, bool physical, int center, int scale) {
 static void cell(int x, int y, const char *label, float value, const char *u) {
     char text[28];
     int left = tell(x, y, label, UI_MUTED);
-    const char *s = OK(value) ? ui_fmt_si_short(text, value, u) : "--";
+    const char *s = math_readout(text, value, u);
     gfx_text_box(left, y - 1, x + 148 - left, 14, s, &font_small, UI_TEXT, GFX_LEFT);
 }
 
@@ -697,7 +721,7 @@ static void legend(int k, int y, bool ready, const char *error) {
     if (s->flags & MX_NYQUIST) { tell(x, y + 2, "Cutoff >= Fs/2", UI_ACCENT); return; }
     if (s->flags & MX_EMPTY) { tell(x, y + 2, "No valid samples", UI_ACCENT); return; }
     char text[28];
-    x = tell(x + 2, y + 2, ui_fmt_si_short(text, math_division(k), unit(k)), UI_TEXT);
+    x = tell(x + 2, y + 2, math_readout(text, math_division(k), unit(k)), UI_TEXT);
     x = tell(x - 4, y + 2, "/div", UI_MUTED);
     if (s->flags & MX_CLIP) tell(x, y + 2, "CLIP", UI_RED);
     else if (s->flags & (MX_DOMAIN | MX_GAP)) tell(x, y + 2, "GAP", UI_ACCENT);

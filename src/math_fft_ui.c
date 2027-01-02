@@ -205,7 +205,7 @@ static int text(int x, int y, const char *s, int colour) {
 }
 
 static const char *format(char *s, float v, const char *unit) {
-    return OK(v) ? ui_fmt_si_short(s, v, unit) : "--";
+    return math_readout(s, v, unit);
 }
 
 static void cell(int x, int y, const char *title, float v, const char *unit) {
